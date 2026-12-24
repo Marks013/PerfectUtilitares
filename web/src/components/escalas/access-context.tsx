@@ -3,7 +3,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { ESCALA_OPERATOR_CAPABILITIES, type EscalaCapability } from "@/lib/escalas/access/permissions";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 
 const AccessContext = createContext<EscalaClientAccess | null>(null);
 
@@ -12,7 +12,9 @@ export function EscalaAccessProvider({ value, children }: { value: EscalaClientA
   return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>;
 }
 
-export function useEscalaClientAccess() { return useContext(AccessContext); }
+export function useEscalaClientAccess() {
+  return useContext(AccessContext);
+}
 
 export function isEscalaAdministrator(access: EscalaClientAccess | null): boolean {
   return access?.channel === "ACCOUNT" && access.administrator && access.allBranches;
@@ -29,6 +31,5 @@ export function canDisplayEscalaAction(access: EscalaClientAccess | null, capabi
 
 /** Read operational coverage in the same branch as proposal generation; no administrative report grant. */
 export function canReadEscalaCoverage(access: EscalaClientAccess | null, branchCode?: string): boolean {
-  return canDisplayEscalaAction(access, "report.analytics", branchCode)
-    || canDisplayEscalaAction(access, "schedule.generate", branchCode);
+  return canDisplayEscalaAction(access, "report.analytics", branchCode) || canDisplayEscalaAction(access, "schedule.generate", branchCode);
 }

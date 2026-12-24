@@ -11,28 +11,32 @@ function row({ matricula = "", nome = "", cargo = "", marcador = "", horas = [""
   cells[2] = nome;
   cells[4] = cargo;
   cells[7] = marcador;
-  [8, 10, 11, 13].forEach((column, index) => { cells[column] = horas[index]; });
+  [8, 10, 11, 13].forEach((column, index) => {
+    cells[column] = horas[index];
+  });
   return cells;
 }
 
 describe("linhas individuais da validação em lote", () => {
   it("não confunde o sobrenome Quadros com o cabeçalho e mantém o sábado da própria pessoa", () => {
-    const linhas = lerLinhasParaValidacao([
-      row({ matricula: "1", nome: "ANA SILVA", cargo: "CAIXA", horas: ["08:00", "12:00", "14:00", "18:00"] }),
-      row({ matricula: "2", nome: "JOSE DE QUADROS", cargo: "REPOSITOR", horas: ["09:00", "12:00", "13:00", "18:00"] }),
-      row({ marcador: "Sábado", horas: ["09:00", "13:00", "", ""] }),
-    ], config);
-    expect(linhas.map((linha) => [linha.matricula, linha.nome])).toEqual([
-      ["1", "ANA SILVA"], ["2", "JOSE DE QUADROS"], ["2", "JOSE DE QUADROS"],
+    const linhas = lerLinhasParaValidacao(
+      [
+        row({ matricula: "1", nome: "ANA SILVA", cargo: "CAIXA", horas: ["08:00", "12:00", "14:00", "18:00"] }),
+        row({ matricula: "2", nome: "JOSE DE QUADROS", cargo: "REPOSITOR", horas: ["09:00", "12:00", "13:00", "18:00"] }),
+        row({ marcador: "Sábado", horas: ["09:00", "13:00", "", ""] }),
+      ],
+      config,
+    );
+    expect(linhas.map(linha => [linha.matricula, linha.nome])).toEqual([
+      ["1", "ANA SILVA"],
+      ["2", "JOSE DE QUADROS"],
+      ["2", "JOSE DE QUADROS"],
     ]);
   });
 
-  it.each(["Nome", "NOME DO FUNCIONÁRIO", "Quadro de Horários", "QUADRO", "Funcionários", "Horários"])(
-    "continua ignorando o cabeçalho %s",
-    (nome) => {
-      expect(lerLinhasParaValidacao([row({ nome, horas: ["08:00", "12:00", "", ""] })], config)).toEqual([]);
-    },
-  );
+  it.each(["Nome", "NOME DO FUNCIONÁRIO", "Quadro de Horários", "QUADRO", "Funcionários", "Horários"])("continua ignorando o cabeçalho %s", nome => {
+    expect(lerLinhasParaValidacao([row({ nome, horas: ["08:00", "12:00", "", ""] })], config)).toEqual([]);
+  });
 
   it.each([
     ["saídas vazias", ["08:00", "", "12:00", ""]],

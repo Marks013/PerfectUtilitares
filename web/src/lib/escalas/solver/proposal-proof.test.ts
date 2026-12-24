@@ -3,10 +3,20 @@ import { signEscalaProposal, verifyEscalaProposal, type EscalaProposalScope } fr
 import type { EscalaInput } from "../types";
 afterEach(() => vi.unstubAllEnvs());
 describe("server signed proposal scope", () => {
-  const scope: EscalaProposalScope = { tenantId: "t", principal: "operator:o", session: "session", workspaceId: "w",
-    revision: 1, approvalId: "approval", accessVersion: "version-1" };
+  const scope: EscalaProposalScope = {
+    tenantId: "t",
+    principal: "operator:o",
+    session: "session",
+    workspaceId: "w",
+    revision: 1,
+    approvalId: "approval",
+    accessVersion: "version-1",
+  };
   const input = { assignments: [] } as unknown as EscalaInput;
-  function proof() { vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-proposal-test-material-000000"); return signEscalaProposal(scope, input, 1000); }
+  function proof() {
+    vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-proposal-test-material-000000");
+    return signEscalaProposal(scope, input, 1000);
+  }
   it("accepts exact content and scope without calling a solver", () => {
     expect(() => verifyEscalaProposal(proof(), scope, structuredClone(input), 2000)).not.toThrow();
   });

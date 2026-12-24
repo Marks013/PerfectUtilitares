@@ -1,38 +1,15 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
-import {
-  degrees,
-  PDFDocument,
-  type PDFFont,
-  rgb,
-  StandardFonts,
-} from "pdf-lib";
-import {
-  displayPointToPdf,
-  displayRectToPdf,
-  displaySize,
-  normalizeQuarterTurn,
-} from "@/lib/pdf/geometry";
+import { degrees, PDFDocument, type PDFFont, rgb, StandardFonts } from "pdf-lib";
+import { displayPointToPdf, displayRectToPdf, displaySize, normalizeQuarterTurn } from "@/lib/pdf/geometry";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 
 function parseColor(color: string) {
-  return rgb(
-    Number.parseInt(color.slice(1, 3), 16) / 255,
-    Number.parseInt(color.slice(3, 5), 16) / 255,
-    Number.parseInt(color.slice(5, 7), 16) / 255,
-  );
+  return rgb(Number.parseInt(color.slice(1, 3), 16) / 255, Number.parseInt(color.slice(3, 5), 16) / 255, Number.parseInt(color.slice(5, 7), 16) / 255);
 }
 
-export async function applyPdfAnnotations({
-  annotations,
-  manifest,
-  pdfBytes,
-}: {
-  annotations: PdfAnnotation[];
-  manifest: PdfManifest;
-  pdfBytes: Uint8Array;
-}) {
+export async function applyPdfAnnotations({ annotations, manifest, pdfBytes }: { annotations: PdfAnnotation[]; manifest: PdfManifest; pdfBytes: Uint8Array }) {
   if (!annotations.length) return pdfBytes;
 
   const document = await PDFDocument.load(pdfBytes, {
@@ -40,16 +17,11 @@ export async function applyPdfAnnotations({
     updateMetadata: false,
   });
   const pages = document.getPages();
-  const needsFont = annotations.some(
-    (annotation) => annotation.type === "TEXT",
-  );
+  const needsFont = annotations.some(annotation => annotation.type === "TEXT");
   let annotationFont: PDFFont | undefined;
   if (needsFont) {
     try {
-      const fontPath =
-        process.env.PDF_FONT_PATH ?? path.join(
-          process.cwd(), "node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf",
-        );
+      const fontPath = process.env.PDF_FONT_PATH ?? path.join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf");
       document.registerFontkit(fontkit);
       annotationFont = await document.embedFont(await readFile(fontPath), {
         subset: true,
@@ -58,9 +30,7 @@ export async function applyPdfAnnotations({
       annotationFont = await document.embedFont(StandardFonts.Helvetica);
     }
   }
-  const outputIndexByPageId = new Map(
-    manifest.pages.map((instruction, index) => [instruction.id, index]),
-  );
+  const outputIndexByPageId = new Map(manifest.pages.map((instruction, index) => [instruction.id, index]));
 
   for (const annotation of annotations) {
     const outputIndex = outputIndexByPageId.get(annotation.pageId);
@@ -78,10 +48,7 @@ export async function applyPdfAnnotations({
       const position = displayPointToPdf(
         {
           x: annotation.x,
-          y: Math.min(
-            1,
-            annotation.y + (annotationFont?.heightAtSize(annotation.fontSize, { descender: false }) ?? annotation.fontSize) / visibleSize.height,
-          ),
+          y: Math.min(1, annotation.y + (annotationFont?.heightAtSize(annotation.fontSize, { descender: false }) ?? annotation.fontSize) / visibleSize.height),
         },
         visibleBox,
         rotation,

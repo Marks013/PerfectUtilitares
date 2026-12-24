@@ -1,0 +1,139 @@
+/* Lista de fotos. */
+
+.fileList {
+  min-width: 0;
+  border: 1px solid var(--photo-border);
+  border-radius: var(--photo-radius);
+  background: var(--app-surface);
+  padding: clamp(0.75rem, 1.5vw, 1.2rem);
+}
+
+.fileList h2 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.fileListHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.fileRowDownload {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid var(--photo-border);
+  border-radius: var(--app-control-radius);
+  background: var(--app-card);
+  padding: 0.42rem 0.75rem;
+  color: var(--app-fg);
+  text-align: center;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.fileRowDownload {
+  width: 2.75rem;
+  padding: 0;
+}
+
+.fileListHeader {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--photo-border);
+  margin-bottom: 0.6rem;
+  padding-bottom: 0.6rem;
+}
+
+.fileListItems {
+  display: grid;
+  gap: 0.65rem;
+  max-height: min(41rem, 70dvh);
+  overflow: auto;
+  padding: 0.25rem;
+}
+
+.fileRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.4rem;
+}
+
+.fileRowSelect {
+  position: relative;
+  grid-column: 1 / -1;
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--photo-border);
+  border-radius: 0.5rem;
+  background: var(--app-card);
+  text-align: start;
+}
+
+.fileRowActive .fileRowSelect {
+  border-color: var(--photo-accent);
+  box-shadow: inset 0 0 0 1px var(--photo-accent);
+}
+
+.fileRowThumbnail {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.fileRowIndex {
+  position: absolute;
+  top: 0.3rem;
+  left: 0.3rem;
+  border-radius: 0.35rem;
+  background: var(--app-card);
+  padding: 0.12rem 0.38rem;
+  color: var(--app-fg);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.fileRowName {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.35rem 0.45rem;
+  color: var(--app-fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.76rem;
+}
+
+.fileRowMeta {
+  display: grid;
+  color: var(--photo-file-meta);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.fileRowActive .fileRowMeta {
+  color: var(--photo-file-meta-active);
+}
+
+.fileRowMeta small {
+  font-size: inherit;
+}
+
+@media (max-width: 930px) {
+  .fileList {
+    grid-column: 1 / -1;
+  }
+
+  .fileListItems {
+    grid-auto-flow: column;
+    grid-auto-columns: clamp(7rem, 19vw, 9rem);
+    max-height: none;
+  }
+}

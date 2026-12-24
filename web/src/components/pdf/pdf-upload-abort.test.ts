@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 
-function upload(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal?: AbortSignal,
-  claimedArtifactIds?: Set<string>,
-) {
+function upload(jobId: string, file: File, onProgress: (progress: number) => void, signal?: AbortSignal, claimedArtifactIds?: Set<string>) {
   return uploadPdfInput({
     claimedArtifactIds,
     contentType: "application/pdf",
@@ -51,8 +45,7 @@ describe("cancelamento do envio", () => {
     vi.stubGlobal("XMLHttpRequest", UploadRequest);
     const controller = new AbortController();
     controller.abort();
-    await expect(upload("job-1", new File(["%PDF"], "outro.pdf"), vi.fn(), controller.signal))
-      .rejects.toMatchObject({ name: "AbortError" });
+    await expect(upload("job-1", new File(["%PDF"], "outro.pdf"), vi.fn(), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(UploadRequest.latest.send).not.toHaveBeenCalled();
   });
 
@@ -185,8 +178,7 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
     }
   }
 
-  const jobWith = (artifacts: object[]) =>
-    Response.json({ job: { artifacts } });
+  const jobWith = (artifacts: object[]) => Response.json({ job: { artifacts } });
 
   afterEach(() => {
     instances.length = 0;
@@ -203,13 +195,7 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
     );
     vi.stubGlobal("fetch", fetcher);
     vi.stubGlobal("XMLHttpRequest", TrackedRequest);
-    const result = upload(
-      "job-1",
-      new File(["%PDF"], "a.pdf"),
-      vi.fn(),
-      undefined,
-      new Set(["antigo"]),
-    );
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn(), undefined, new Set(["antigo"]));
 
     instances[0].status = 499;
     instances[0].responseText = "";
@@ -217,10 +203,7 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
 
     await expect(result).resolves.toBe("novo");
     expect(instances).toHaveLength(1);
-    expect(fetcher).toHaveBeenCalledWith(
-      "/api/pdf/jobs/job-1",
-      expect.objectContaining({ cache: "no-store" }),
-    );
+    expect(fetcher).toHaveBeenCalledWith("/api/pdf/jobs/job-1", expect.objectContaining({ cache: "no-store" }));
   });
 
   it("reenvia quando o servidor não gravou o arquivo", async () => {
@@ -242,12 +225,7 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
   });
 
   it("também adota quando a resposta de sucesso chega ilegível", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        jobWith([{ id: "x", kind: "INPUT", originalName: "a.pdf", sizeBytes: "4" }]),
-      ),
-    );
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jobWith([{ id: "x", kind: "INPUT", originalName: "a.pdf", sizeBytes: "4" }])));
     vi.stubGlobal("XMLHttpRequest", TrackedRequest);
     const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
 
@@ -261,8 +239,10 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
 
   it("não adota o arquivo de mesmo tamanho que pertence a outro item", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", vi.fn(async () =>
-      jobWith([{ id: "a", kind: "INPUT", originalName: "a.jpg", sizeBytes: "4" }])));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jobWith([{ id: "a", kind: "INPUT", originalName: "a.jpg", sizeBytes: "4" }])),
+    );
     vi.stubGlobal("XMLHttpRequest", TrackedRequest);
     const claimed = new Set<string>();
     const result = upload("job-1", new File(["%PDF"], "b.jpg"), vi.fn(), undefined, claimed);
@@ -284,8 +264,10 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
     [`${"Relatório ".repeat(20)}.pdf`, `${"Relatório ".repeat(20).slice(0, 176)}.pdf`],
     ["foto.jpeg", "foto.jpg"],
   ])("reconhece o nome que o servidor normalizou: %s", async (sent, stored) => {
-    vi.stubGlobal("fetch", vi.fn(async () =>
-      jobWith([{ id: "gravado", kind: "INPUT", originalName: stored, sizeBytes: "4" }])));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jobWith([{ id: "gravado", kind: "INPUT", originalName: stored, sizeBytes: "4" }])),
+    );
     vi.stubGlobal("XMLHttpRequest", TrackedRequest);
     const result = upload("job-1", new File(["%PDF"], sent), vi.fn());
 

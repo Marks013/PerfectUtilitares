@@ -11,10 +11,16 @@ describe("editor draft persistence", () => {
     let release!: () => void;
     const first = enqueue(async () => {
       events.push("old");
-      await new Promise<void>((resolve) => { release = resolve; });
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
     });
-    const final = enqueue(async () => { events.push("latest"); });
-    const exportJob = final.then(() => { events.push("export"); });
+    const final = enqueue(async () => {
+      events.push("latest");
+    });
+    const exportJob = final.then(() => {
+      events.push("export");
+    });
     await Promise.resolve();
     expect(events).toEqual(["old"]);
     release();
@@ -23,26 +29,25 @@ describe("editor draft persistence", () => {
   });
 
   it("allows retry after a network rejection", async () => {
-    const fetch = vi.fn().mockRejectedValueOnce(new TypeError("offline"))
-      .mockResolvedValueOnce(Response.json({
-        job: { id: "draft", status: "DRAFT", artifacts: [], progress: 0, options: { title: "latest" } },
-      }));
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(
+        Response.json({
+          job: { id: "draft", status: "DRAFT", artifacts: [], progress: 0, options: { title: "latest" } },
+        }),
+      );
     vi.stubGlobal("fetch", fetch);
     const enqueue = createEditorPersistenceQueue();
-    await expect(enqueue(() => savePdfEditingDraft("draft", '{"title":"old"}')))
-      .rejects.toThrow("Tente novamente");
-    await expect(enqueue(() => savePdfEditingDraft("draft", '{"title":"latest"}')))
-      .resolves.toBeUndefined();
+    await expect(enqueue(() => savePdfEditingDraft("draft", '{"title":"old"}'))).rejects.toThrow("Tente novamente");
+    await expect(enqueue(() => savePdfEditingDraft("draft", '{"title":"latest"}'))).resolves.toBeUndefined();
     expect(fetch.mock.calls[1][1].body).toBe('{"title":"latest"}');
   });
 
   it("surfaces a 401 failure and does not queue an export", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
-      JSON.stringify({ error: { message: "Sessão expirada" } }), { status: 401 },
-    )));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: "Sessão expirada" } }), { status: 401 })));
     const queueExport = vi.fn();
-    await expect(savePdfEditingDraft("draft", "{}").then(queueExport))
-      .rejects.toThrow("Confira sua sessão");
+    await expect(savePdfEditingDraft("draft", "{}").then(queueExport)).rejects.toThrow("Confira sua sessão");
     expect(queueExport).not.toHaveBeenCalled();
   });
 });

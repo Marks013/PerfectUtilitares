@@ -1,11 +1,4 @@
-import {
-  enforceSharedRateLimit,
-  jsonError,
-  methodNotAllowed,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforceSharedRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { getPdfOwnerContext } from "@/lib/pdf/access";
 import { getPdfInputFileLimit, MAX_PDF_FILE_BYTES } from "@/lib/pdf/constants";
@@ -68,28 +61,16 @@ export async function POST(request: Request, context: RouteContext) {
     mimeType: "application/pdf",
     owner,
     jobTooLargeMessage: "O conjunto de arquivos ultrapassa o limite de 500 MB.",
-    unexpectedFailureMessage:
-      "O servidor não conseguiu receber este PDF. Tente novamente em instantes; se repetir, avise o suporte.",
+    unexpectedFailureMessage: "O servidor não conseguiu receber este PDF. Tente novamente em instantes; se repetir, avise o suporte.",
     refuse(job) {
       if (job.status !== "DRAFT" || !PDF_INPUT_OPERATIONS.has(job.operation)) {
-        return jsonError(
-          409,
-          "PDF_JOB_LOCKED",
-          "Este trabalho não aceita novos arquivos PDF.",
-        );
+        return jsonError(409, "PDF_JOB_LOCKED", "Este trabalho não aceita novos arquivos PDF.");
       }
       const limit = getPdfInputFileLimit(job.operation);
-      return job._count.artifacts >= limit
-        ? jsonError(
-            409,
-            "PDF_FILE_LIMIT",
-            `Este trabalho aceita até ${limit} arquivos.`,
-          )
-        : null;
+      return job._count.artifacts >= limit ? jsonError(409, "PDF_FILE_LIMIT", `Este trabalho aceita até ${limit} arquivos.`) : null;
     },
-    readOriginalName: () =>
-      sanitizePdfFileName(request.headers.get("x-file-name")),
-    write: (jobId) => writePdfUpload(request.body, jobId, requestBytes),
+    readOriginalName: () => sanitizePdfFileName(request.headers.get("x-file-name")),
+    write: jobId => writePdfUpload(request.body, jobId, requestBytes),
   });
 }
 

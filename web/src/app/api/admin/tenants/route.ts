@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -11,9 +10,12 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { tenantCreateSchema, zodIssueDetails } from "@/lib/users/schema";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
 
 export const runtime = "nodejs";
+
+const tenantFields = ["id", "name", "slug", "createdAt", "updatedAt"] as const;
 
 export async function GET() {
   const guard = await requireAdmin();
@@ -21,12 +23,12 @@ export async function GET() {
     return guard.response;
   }
 
-  const tenants = await prisma.tenant.findMany({
-    include: { _count: { select: { users: true } } },
-    orderBy: { name: "asc" },
-  });
+  const tenants = await db.orm.public.Tenant.select(...tenantFields)
+    .include("users", users => users.count())
+    .orderBy(tenant => tenant.name.asc())
+    .all();
 
-  return NextResponse.json(tenants);
+  return NextResponse.json(tenants.map(({ users, ...tenant }) => ({ ...tenant, _count: { users } })));
 }
 
 export function PATCH() {
@@ -74,40 +76,26 @@ export async function POST(request: Request) {
 
   const parsed = tenantCreateSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise os dados da empresa.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise os dados da empresa.", zodIssueDetails(parsed.error));
   }
 
   try {
-    const tenant = await prisma.$transaction(async (tx) => {
-      const created = await tx.tenant.create({ data: parsed.data });
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "CREATE",
-          entity: "Tenant",
-          entityId: created.id,
-          metadata: parsed.data,
-        },
+    const tenant = await db.transaction(async tx => {
+      const created = await tx.orm.public.Tenant.select(...tenantFields).create(parsed.data);
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "CREATE",
+        entity: "Tenant",
+        entityId: created.id,
+        metadata: parsed.data,
       });
       return created;
     });
 
     return NextResponse.json(tenant, { status: 201 });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return jsonError(
-        409,
-        "TENANT_SLUG_EXISTS",
-        "Já existe uma empresa com este identificador. Escolha outro identificador.",
-      );
+    if (isUniqueViolation(error)) {
+      return jsonError(409, "TENANT_SLUG_EXISTS", "Já existe uma empresa com este identificador. Escolha outro identificador.");
     }
 
     throw error;

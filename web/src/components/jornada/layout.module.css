@@ -1,0 +1,37 @@
+/* Moldura do módulo Jornada. */
+
+.module {
+  min-width: 0;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface);
+  padding: clamp(0.8rem, 2vw, 1.5rem);
+}
+
+.moduleHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border-bottom: 1px solid var(--app-border);
+  padding: 0 0 0.85rem;
+  color: var(--app-fg);
+}
+
+.moduleHeading strong {
+  font-size: 1.2rem;
+}
+
+.moduleHeading span {
+  color: var(--app-muted); font-size: 0.85rem;
+}
+
+.modulePage {
+  min-width: 0; padding-top: 1.2rem;
+}
+
+.module :is(a, button, input, summary):focus-visible {
+  outline: 2px solid var(--app-teal);
+  outline-offset: 2px;
+}

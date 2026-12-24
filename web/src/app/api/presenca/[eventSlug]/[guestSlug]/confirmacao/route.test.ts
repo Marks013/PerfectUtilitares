@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { resolvePresenceSessionMock, updateConfirmationMock } = vi.hoisted(
-  () => ({
-    resolvePresenceSessionMock: vi.fn(),
-    updateConfirmationMock: vi.fn(),
-  }),
-);
+const { resolvePresenceSessionMock, updateConfirmationMock } = vi.hoisted(() => ({
+  resolvePresenceSessionMock: vi.fn(),
+  updateConfirmationMock: vi.fn(),
+}));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
@@ -67,10 +65,11 @@ describe("presence confirmation route", () => {
       adultCount: 2,
       childCount: 1,
     });
-    expect(updateConfirmationMock).toHaveBeenCalledWith(
-      expect.objectContaining({ eventId: "event-1", guestId: "guest-1" }),
-      { status: "CONFIRMED", adultCount: 2, childCount: 1 },
-    );
+    expect(updateConfirmationMock).toHaveBeenCalledWith(expect.objectContaining({ eventId: "event-1", guestId: "guest-1" }), {
+      status: "CONFIRMED",
+      adultCount: 2,
+      childCount: 1,
+    });
   });
 
   it("reports a closed confirmation period", async () => {

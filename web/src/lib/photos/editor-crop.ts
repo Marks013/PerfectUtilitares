@@ -1,9 +1,4 @@
-import {
-  getInitialCropFromCroppedAreaPixels,
-  type Area,
-  type MediaSize,
-  type Size,
-} from "react-easy-crop";
+import { getInitialCropFromCroppedAreaPixels, type Area, type MediaSize, type Size } from "react-easy-crop";
 
 type PhotoCropGeometry = {
   key: string | null;
@@ -18,29 +13,10 @@ type PendingFaceCropInput = {
   geometry: PhotoCropGeometry;
 };
 
-export function getPendingFaceCropInitialization({
-  selectedKey,
-  cropMode,
-  pendingFaceArea,
-  geometry,
-}: PendingFaceCropInput) {
-  if (
-    !selectedKey ||
-    cropMode !== "manual" ||
-    !pendingFaceArea ||
-    geometry.key !== selectedKey ||
-    !geometry.mediaSize ||
-    !geometry.cropSize
-  ) {
+export function getPendingFaceCropInitialization({ selectedKey, cropMode, pendingFaceArea, geometry }: PendingFaceCropInput) {
+  if (!selectedKey || cropMode !== "manual" || !pendingFaceArea || geometry.key !== selectedKey || !geometry.mediaSize || !geometry.cropSize) {
     return null;
   }
 
-  return getInitialCropFromCroppedAreaPixels(
-    pendingFaceArea,
-    geometry.mediaSize,
-    0,
-    geometry.cropSize,
-    1,
-    3,
-  );
+  return getInitialCropFromCroppedAreaPixels(pendingFaceArea, geometry.mediaSize, 0, geometry.cropSize, 1, 3);
 }

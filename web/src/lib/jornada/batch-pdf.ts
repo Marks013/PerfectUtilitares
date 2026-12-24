@@ -1,14 +1,6 @@
 import PDFDocument from "pdfkit";
 import type { JornadaBatchReport } from "./batch-types";
-import {
-  drawDetailedSchedules,
-  drawErrors,
-  drawFooter,
-  drawFrequentSchedules,
-  drawHeader,
-  drawNoErrors,
-  drawSummary,
-} from "./batch-pdf-render";
+import { drawDetailedSchedules, drawErrors, drawFooter, drawFrequentSchedules, drawHeader, drawNoErrors, drawSummary } from "./batch-pdf-render";
 
 export {
   formatBatchLineLabel,
@@ -19,10 +11,7 @@ export type JornadaBatchPdfOptions = {
   detalhado?: boolean;
 };
 
-export function generateJornadaBatchReportPdf(
-  report: JornadaBatchReport,
-  options: JornadaBatchPdfOptions = {},
-) {
+export function generateJornadaBatchReportPdf(report: JornadaBatchReport, options: JornadaBatchPdfOptions = {}) {
   if (report.totalLinhas === 0) {
     return Promise.reject(new Error("Não é possível emitir um relatório sem jornadas conferidas."));
   }
@@ -46,10 +35,7 @@ export function generateJornadaBatchReportPdf(
     drawSummary(doc, report, 124);
 
     let y = 240;
-    y =
-      report.linhasComErro.length > 0
-        ? drawErrors(doc, report, y)
-        : drawNoErrors(doc, y);
+    y = report.linhasComErro.length > 0 ? drawErrors(doc, report, y) : drawNoErrors(doc, y);
     if (options.detalhado) {
       drawDetailedSchedules(doc, report, y + 10);
     } else {

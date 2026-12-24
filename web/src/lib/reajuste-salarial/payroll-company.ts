@@ -2,22 +2,24 @@ import { SalaryAdjustmentError } from "./errors";
 import { MAX_EVENT_IDENTITY_LENGTH } from "./limits";
 
 function normalizeCompany(value: string) {
-  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "")
-    .replace(/\s+/g, " ").trim().toLocaleUpperCase("pt-BR");
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleUpperCase("pt-BR");
 }
 
 type PayrollSource = { sourceFile: string; sourceSheet: string };
 
 function invalidCompany(source: PayrollSource, message: string, row?: number): never {
-  throw new SalaryAdjustmentError("REAJUSTE_STRUCTURE_INVALID", message, [
-    { file: source.sourceFile, sheet: source.sourceSheet, message, row },
-  ]);
+  throw new SalaryAdjustmentError("REAJUSTE_STRUCTURE_INVALID", message, [{ file: source.sourceFile, sheet: source.sourceSheet, message, row }]);
 }
 
 export function readPayrollCompany(rows: unknown[][], source: PayrollSource, firstPayrollRow: number) {
   let company: string | null = null;
   for (const [index, row] of rows.entries()) {
-    if (!row?.some((cell) => /^PAG(?:INA)?\.?\s*:$/.test(normalizeCompany(String(cell ?? ""))))) continue;
+    if (!row?.some(cell => /^PAG(?:INA)?\.?\s*:$/.test(normalizeCompany(String(cell ?? ""))))) continue;
     const code = String(row[0] ?? "").trim();
     const firstNameCell = String(row[1] ?? "").trim();
     const name = firstNameCell === "-" ? String(row[2] ?? "").trim() : firstNameCell;

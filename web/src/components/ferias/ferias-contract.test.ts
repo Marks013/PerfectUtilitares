@@ -17,7 +17,9 @@ describe("Ferias client boundary", () => {
   });
 
   it("uses structured messages and safe fallbacks, never raw responses", async () => {
-    expect(await readResponseError(Response.json({ error: { code: "BASE_MISSING", message: "Fatura de setembro não publicada." } }, { status: 422 }))).toBe("Fatura de setembro não publicada.");
+    expect(await readResponseError(Response.json({ error: { code: "BASE_MISSING", message: "Fatura de setembro não publicada." } }, { status: 422 }))).toBe(
+      "Fatura de setembro não publicada.",
+    );
     expect(await readResponseError(new Response("<h1>internal stack trace</h1>", { status: 409 }))).toContain("bases foram atualizadas");
     expect(await readResponseError(new Response("", { status: 403 }))).toContain("conta administrativa");
     expect(await readResponseError(new Response("", { status: 429 }))).toContain("conferência em andamento");

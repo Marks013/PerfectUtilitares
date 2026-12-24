@@ -24,10 +24,12 @@ describe("photo border settings", () => {
     const settings = { width: 100, height: 190, addBorder: true };
     expect(photoSettingsSchema.safeParse({ ...settings, borderWidth: 49 }).success).toBe(true);
     const result = photoSettingsSchema.safeParse({ ...settings, borderWidth: 50 });
-    expect(result.error?.issues).toMatchObject([{
-      path: ["borderWidth"],
-      message: "A borda máxima para estas dimensões é 49px.",
-    }]);
+    expect(result.error?.issues).toMatchObject([
+      {
+        path: ["borderWidth"],
+        message: "A borda máxima para estas dimensões é 49px.",
+      },
+    ]);
     expect(photoSettingsSchema.safeParse({ ...settings, addBorder: false, borderWidth: 50 }).success).toBe(true);
   });
 

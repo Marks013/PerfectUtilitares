@@ -10,7 +10,9 @@ import FeriasPage, { metadata } from "@/app/(app)/admin/ferias/page";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.redirect.mockImplementation(() => { throw new Error("NEXT_REDIRECT"); });
+  mocks.redirect.mockImplementation(() => {
+    throw new Error("NEXT_REDIRECT");
+  });
 });
 
 describe("Ferias admin page", () => {
@@ -19,7 +21,7 @@ describe("Ferias admin page", () => {
     { user: { role: "USER", status: "ACTIVE", tenantId: "tenant" } },
     { user: { role: "ADMIN", status: "BLOCKED", tenantId: "tenant" } },
     { user: { role: "ADMIN", status: "ACTIVE", tenantId: null } },
-  ])("rejects an unauthorized session: %j", async (session) => {
+  ])("rejects an unauthorized session: %j", async session => {
     mocks.auth.mockResolvedValue(session);
     await expect(FeriasPage()).rejects.toThrow("NEXT_REDIRECT");
     expect(mocks.redirect).toHaveBeenCalledWith("/dashboard");

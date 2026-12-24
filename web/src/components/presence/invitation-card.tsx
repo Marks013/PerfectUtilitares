@@ -37,7 +37,10 @@ type CardData = {
 };
 
 export function InvitationCard({
-  event, guestName, preview = false, guestSlug,
+  event,
+  guestName,
+  preview = false,
+  guestSlug,
 }: {
   event: CardData;
   guestName: string;
@@ -47,10 +50,9 @@ export function InvitationCard({
   const { theme } = event;
   const cover = presenceCover(theme.cover);
   const Heading = preview ? "h3" : "h1";
-  const photoPath = preview ? "/api/admin/presencas/capas"
-    : `/api/presenca/${encodeURIComponent(event.eventSlug)}/${encodeURIComponent(guestSlug ?? "")}/capa`;
+  const photoPath = preview ? "/api/admin/presencas/capas" : `/api/presenca/${encodeURIComponent(event.eventSlug)}/${encodeURIComponent(guestSlug ?? "")}/capa`;
   const image = theme.coverPhotoId ? `${photoPath}?id=${encodeURIComponent(theme.coverPhotoId)}` : cover.image;
-  const layout = image ? theme.layout ?? "POSTER" : "POSTCARD";
+  const layout = image ? (theme.layout ?? "POSTER") : "POSTCARD";
   const focus = `${theme.focusX ?? 55}% ${theme.focusY ?? 58}%`;
   return (
     <article
@@ -64,10 +66,15 @@ export function InvitationCard({
       <header className={styles.cover}>
         {image && (
           <div className={styles.photo}>
-            <Image src={image} alt={theme.coverPhotoId ? "" : cover.alt}
-              unoptimized={Boolean(theme.coverPhotoId)} fill priority
+            <Image
+              src={image}
+              alt={theme.coverPhotoId ? "" : cover.alt}
+              unoptimized={Boolean(theme.coverPhotoId)}
+              fill
+              preload
               style={{ objectPosition: focus, transformOrigin: focus, transform: `scale(${(theme.zoom ?? 100) / 100})` }}
-              sizes={preview ? "(max-width: 700px) 94vw, 560px" : "(max-width: 900px) 100vw, 900px"} />
+              sizes={preview ? "(max-width: 700px) 94vw, 560px" : "(max-width: 900px) 100vw, 900px"}
+            />
           </div>
         )}
         <div className={styles.inscription}>
@@ -81,7 +88,10 @@ export function InvitationCard({
         <section className={styles.details} aria-label="Detalhes do evento">
           <div>
             <CalendarDays aria-hidden="true" />
-            <div><strong>Quando</strong><p>{invitationDate(event.startsAt, event.timeZone)}</p></div>
+            <div>
+              <strong>Quando</strong>
+              <p>{invitationDate(event.startsAt, event.timeZone)}</p>
+            </div>
           </div>
           {(event.venueName || event.venueAddress || theme.directions) && (
             <div>
@@ -98,7 +108,10 @@ export function InvitationCard({
           {theme.dressCode && (
             <div>
               <Shirt aria-hidden="true" />
-              <div><strong>Traje</strong><p>{theme.dressCode}</p></div>
+              <div>
+                <strong>Traje</strong>
+                <p>{theme.dressCode}</p>
+              </div>
             </div>
           )}
         </section>

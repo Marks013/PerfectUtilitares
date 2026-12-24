@@ -12,7 +12,9 @@ const saved = {
 describe("presence event update rules", () => {
   it("keeps the saved dates that were not sent and clears the ones sent empty", () => {
     expect(resolveEventUpdate(saved, { reminderAt: null })).toEqual({
-      ok: true, ...saved, reminderAt: null,
+      ok: true,
+      ...saved,
+      reminderAt: null,
     });
   });
 

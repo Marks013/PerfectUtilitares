@@ -13,12 +13,7 @@ type PublicMetadataInput = {
   keywords?: string[];
 };
 
-export function buildPublicMetadata({
-  title,
-  description,
-  path,
-  keywords,
-}: PublicMetadataInput): Metadata {
+export function buildPublicMetadata({ title, description, path, keywords }: PublicMetadataInput): Metadata {
   const canonical = new URL(path, getSiteUrl()).toString();
 
   return {
@@ -66,12 +61,7 @@ type WebApplicationInput = PublicMetadataInput & {
   features: string[];
 };
 
-export function buildWebApplicationJsonLd({
-  title,
-  description,
-  path,
-  features,
-}: WebApplicationInput) {
+export function buildWebApplicationJsonLd({ title, description, path, features }: WebApplicationInput) {
   return {
     "@context": "https://schema.org",
     "@type": "WebApplication",

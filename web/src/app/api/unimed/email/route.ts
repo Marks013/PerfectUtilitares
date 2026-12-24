@@ -9,11 +9,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
-import {
-  sendUnimedExclusionEmail,
-  UnimedEmailDeliveryUncertainError,
-  UnimedEmailInProgressError,
-} from "@/lib/unimed/email";
+import { sendUnimedExclusionEmail, UnimedEmailDeliveryUncertainError, UnimedEmailInProgressError } from "@/lib/unimed/email";
 import { getUnimedEmailServiceFailure } from "@/lib/unimed/email-feedback";
 import { UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED } from "@/lib/unimed/email-reconciliation";
 import { unimedEmailRequestSchema, zodIssueDetails } from "@/lib/unimed/schema";
@@ -49,12 +45,7 @@ export async function POST(request: Request) {
 
   const parsed = unimedEmailRequestSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "UNIMED_EMAIL_CONFIRMATION_REQUIRED",
-      "Confirme o envio e selecione um beneficiário válido.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "UNIMED_EMAIL_CONFIRMATION_REQUIRED", "Confirme o envio e selecione um beneficiário válido.", zodIssueDetails(parsed.error));
   }
 
   try {
@@ -71,11 +62,7 @@ export async function POST(request: Request) {
     return response;
   } catch (error) {
     if (error instanceof UnimedEmailInProgressError) {
-      return jsonError(
-        409,
-        "UNIMED_EMAIL_IN_PROGRESS",
-        "Este envio já está em processamento.",
-      );
+      return jsonError(409, "UNIMED_EMAIL_IN_PROGRESS", "Este envio já está em processamento.");
     }
     if (error instanceof UnimedEmailDeliveryUncertainError) {
       return jsonError(
@@ -93,18 +80,10 @@ export async function POST(request: Request) {
       return jsonError(409, code, "Esta confirmação pertence a outro envio.");
     }
     if (code === "UNIMED_EMAIL_DISABLED") {
-      return jsonError(
-        422,
-        "UNIMED_EMAIL_DISABLED",
-        "O envio de e-mail está desabilitado ou não há destinatários configurados no módulo Unimed.",
-      );
+      return jsonError(422, "UNIMED_EMAIL_DISABLED", "O envio de e-mail está desabilitado ou não há destinatários configurados no módulo Unimed.");
     }
     if (code === "UNIMED_BENEFICIARY_NOT_FOUND") {
-      return jsonError(
-        422,
-        "UNIMED_BENEFICIARY_NOT_FOUND",
-        "O beneficiário não possui CPF válido ou não pertence às duas competências disponíveis.",
-      );
+      return jsonError(422, "UNIMED_BENEFICIARY_NOT_FOUND", "O beneficiário não possui CPF válido ou não pertence às duas competências disponíveis.");
     }
     const failure = getUnimedEmailServiceFailure(code);
     return jsonError(

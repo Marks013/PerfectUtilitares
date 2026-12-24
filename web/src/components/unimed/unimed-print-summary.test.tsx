@@ -1,13 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  UnimedPrintCopy,
-  type UnimedPrintSummaryData,
-} from "./unimed-print-summary";
+import { UnimedPrintCopy, type UnimedPrintSummaryData } from "./unimed-print-summary";
 
-function printData(
-  overrides: Partial<UnimedPrintSummaryData> = {},
-): UnimedPrintSummaryData {
+function printData(overrides: Partial<UnimedPrintSummaryData> = {}): UnimedPrintSummaryData {
   return {
     employeeName: "Pessoa Titular",
     cpf: "529.982.247-25",
@@ -102,9 +97,7 @@ function text(markup: string) {
 
 describe("Unimed printable payroll loans", () => {
   it("prints the total and every contract below the plan legend", () => {
-    const markup = renderToStaticMarkup(
-      <UnimedPrintCopy copy={1} data={printData()} />,
-    );
+    const markup = renderToStaticMarkup(<UnimedPrintCopy copy={1} data={printData()} />);
     const content = text(markup);
     expect(content).toContain("Legenda de Planos");
     expect(content).toContain("Consignado digital");
@@ -122,23 +115,14 @@ describe("Unimed printable payroll loans", () => {
   });
 
   it("prints C when the source branch is Castelo Branco", () => {
-    const markup = renderToStaticMarkup(
-      <UnimedPrintCopy
-        copy={1}
-        data={printData({ branchCode: "Castelo Branco" })}
-      />,
-    );
+    const markup = renderToStaticMarkup(<UnimedPrintCopy copy={1} data={printData({ branchCode: "Castelo Branco" })} />);
     expect(markup).toContain("<td>C</td>");
     expect(text(markup)).not.toContain("Castelo Branco");
   });
 
   it("states explicitly when the CPF has no digital payroll loan", () => {
-    const markup = renderToStaticMarkup(
-      <UnimedPrintCopy copy={1} data={printData({ payrollLoans: null })} />,
-    );
-    expect(text(markup)).toContain(
-      "Não há consignado digital para o CPF consultado.",
-    );
+    const markup = renderToStaticMarkup(<UnimedPrintCopy copy={1} data={printData({ payrollLoans: null })} />);
+    expect(text(markup)).toContain("Não há consignado digital para o CPF consultado.");
   });
 
   it("states explicitly when the imported competence has no contracts", () => {
@@ -154,18 +138,11 @@ describe("Unimed printable payroll loans", () => {
         })}
       />,
     );
-    expect(text(markup)).toContain(
-      "Não há consignado digital na competência 08/2026.",
-    );
+    expect(text(markup)).toContain("Não há consignado digital na competência 08/2026.");
   });
 
   it("omits payroll loans when the remembered preference is disabled", () => {
-    const markup = renderToStaticMarkup(
-      <UnimedPrintCopy
-        copy={1}
-        data={printData({ includePayrollLoans: false })}
-      />,
-    );
+    const markup = renderToStaticMarkup(<UnimedPrintCopy copy={1} data={printData({ includePayrollLoans: false })} />);
     const content = text(markup);
     expect(content).not.toContain("Empréstimo Consignado");
     expect(content).not.toContain("Consignado digital");
@@ -245,11 +222,7 @@ describe("Unimed printable payroll loans", () => {
     expect(holderRow).toContain("<td>—</td><td>—</td><td>R$ 0,00</td>");
     expect(holderRow).not.toContain("R$ 100,00");
     expect(holderRow).not.toContain("R$ 61,26");
-    expect(markup).toContain(
-      "Inclusão: <strong>01/01/2022</strong>",
-    );
-    expect(markup).toContain(
-      "CPF do Titular: <strong>529.982.247-25</strong>",
-    );
+    expect(markup).toContain("Inclusão: <strong>01/01/2022</strong>");
+    expect(markup).toContain("CPF do Titular: <strong>529.982.247-25</strong>");
   });
 });

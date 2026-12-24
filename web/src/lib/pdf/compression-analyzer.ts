@@ -2,30 +2,16 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
-import {
-  selectCompressionSamplePages,
-  summarizeSelectableTextPages,
-} from "./compression-detection";
+import { selectCompressionSamplePages, summarizeSelectableTextPages } from "./compression-detection";
 import { PdfToolError, type PdfCompressionColorMode } from "./compression-types";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
 import { pageUserUnit } from "./page-units";
 import { toolProcessEnvironment } from "./office-process-environment";
 // PERFECT_PDF_FULL32_V2_2
 
-type PdfCompressionContentKind =
-  | "VECTOR"
-  | "MIXED"
-  | "SCANNED"
-  | "SCANNED_OCR";
+type PdfCompressionContentKind = "VECTOR" | "MIXED" | "SCANNED" | "SCANNED_OCR";
 
-type PdfImageEncoding =
-  | "JBIG2"
-  | "CCITT"
-  | "JPEG"
-  | "JPX"
-  | "FLATE"
-  | "OTHER"
-  | null;
+type PdfImageEncoding = "JBIG2" | "CCITT" | "JPEG" | "JPX" | "FLATE" | "OTHER" | null;
 
 export type PdfCompressionProfile = {
   pageCount: number;
@@ -89,14 +75,7 @@ function runCommand(executable: string, args: string[], timeoutMs = 30_000) {
     const timeout = setTimeout(() => {
       if (abortSignal?.aborted) return;
       child.kill("SIGKILL");
-      finish(() =>
-        reject(
-          new PdfToolError(
-            "PDF_ANALYSIS_TIMEOUT",
-            "A análise automática do PDF excedeu o tempo permitido.",
-          ),
-        ),
-      );
+      finish(() => reject(new PdfToolError("PDF_ANALYSIS_TIMEOUT", "A análise automática do PDF excedeu o tempo permitido.")));
     }, timeoutMs);
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -106,28 +85,19 @@ function runCommand(executable: string, args: string[], timeoutMs = 30_000) {
     child.stderr.on("data", (chunk: string) => {
       if (stderr.length < 8_000) stderr += chunk;
     });
-    child.once("error", (error) => {
+    child.once("error", error => {
       finish(() =>
         reject(
           error && "code" in error && error.code === "ENOENT"
-            ? new PdfToolError(
-                "PDF_ANALYZER_UNAVAILABLE",
-                "O analisador Poppler não está instalado no servidor.",
-              )
+            ? new PdfToolError("PDF_ANALYZER_UNAVAILABLE", "O analisador Poppler não está instalado no servidor.")
             : error,
         ),
       );
     });
-    child.once("close", (code) => {
+    child.once("close", code => {
       finish(() => {
         if (code === 0) return resolve(stdout);
-        reject(
-          new PdfToolError(
-            "PDF_ANALYSIS_FAILED",
-            "Não foi possível analisar a estrutura de imagens do PDF.",
-            stderr.trim(),
-          ),
-        );
+        reject(new PdfToolError("PDF_ANALYSIS_FAILED", "Não foi possível analisar a estrutura de imagens do PDF.", stderr.trim()));
       });
     });
   });
@@ -146,9 +116,7 @@ function median(values: number[]) {
   return lower === undefined ? upper : (lower + upper) / 2;
 }
 
-function weightedMode<T extends string | number>(
-  values: Array<{ value: T; weight: number }>,
-): T | null {
+function weightedMode<T extends string | number>(values: Array<{ value: T; weight: number }>): T | null {
   const weights = new Map<T, number>();
   for (const item of values) {
     weights.set(item.value, (weights.get(item.value) ?? 0) + item.weight);
@@ -227,14 +195,7 @@ async function readSelectableText(sourceBytes: Buffer, pageNumbers: number[]) {
       const page = await document.getPage(pageNumber);
       try {
         const text = await page.getTextContent();
-        characterCounts.push(text.items.reduce(
-          (total, item) =>
-            total +
-            ("str" in item && typeof item.str === "string"
-              ? item.str.trim().length
-              : 0),
-          0,
-        ));
+        characterCounts.push(text.items.reduce((total, item) => total + ("str" in item && typeof item.str === "string" ? item.str.trim().length : 0), 0));
       } finally {
         page.cleanup();
       }
@@ -245,10 +206,7 @@ async function readSelectableText(sourceBytes: Buffer, pageNumbers: number[]) {
   return summarizeSelectableTextPages(characterCounts);
 }
 
-export async function analyzePdfCompressionProfile(
-  inputPath: string,
-  loaded?: { bytes: Buffer; document: PDFDocument },
-): Promise<PdfCompressionProfile> {
+export async function analyzePdfCompressionProfile(inputPath: string, loaded?: { bytes: Buffer; document: PDFDocument }): Promise<PdfCompressionProfile> {
   const sourceBytes = loaded?.bytes ?? (await readFile(inputPath));
   const source = loaded?.document ?? (await PDFDocument.load(sourceBytes, { updateMetadata: false }));
   const pageCount = source.getPageCount();
@@ -256,11 +214,8 @@ export async function analyzePdfCompressionProfile(
     throw new PdfToolError("PDF_EMPTY", "O PDF não possui páginas para analisar.");
   }
   const sampledPages = selectCompressionSamplePages(pageCount);
-  const [imageList, textLayer] = await Promise.all([
-    runCommand("pdfimages", ["-list", inputPath]),
-    readSelectableText(sourceBytes, sampledPages),
-  ]);
-  const rows = parsePdfImagesList(imageList).filter((row) => row.page <= pageCount);
+  const [imageList, textLayer] = await Promise.all([runCommand("pdfimages", ["-list", inputPath]), readSelectableText(sourceBytes, sampledPages)]);
+  const rows = parsePdfImagesList(imageList).filter(row => row.page <= pageCount);
   const rowsByPage = new Map<number, PdfImageRow[]>();
   for (const row of rows) {
     const pageRows = rowsByPage.get(row.page) ?? [];
@@ -279,10 +234,7 @@ export async function analyzePdfCompressionProfile(
     for (const row of pageRows) {
       const widthPoints = (row.width * 72) / row.xPpi;
       const heightPoints = (row.height * 72) / row.yPpi;
-      const coverage = Math.max(
-        0,
-        Math.min(1, (widthPoints * heightPoints) / pageArea),
-      );
+      const coverage = Math.max(0, Math.min(1, (widthPoints * heightPoints) / pageArea));
       if (!best || coverage > best.coverage) best = { ...row, coverage };
     }
     if (best) {
@@ -294,33 +246,23 @@ export async function analyzePdfCompressionProfile(
   const fullPageImageRatio = fullPageImages / pageCount;
   const imageCoverageRatio = coverageSum / pageCount;
   const scanLike = fullPageImageRatio >= 0.8;
-  const contentKind: PdfCompressionContentKind =
-    rows.length === 0
-      ? "VECTOR"
-      : scanLike
-        ? textLayer.representative
-          ? "SCANNED_OCR"
-          : "SCANNED"
-        : "MIXED";
+  const contentKind: PdfCompressionContentKind = rows.length === 0 ? "VECTOR" : scanLike ? (textLayer.representative ? "SCANNED_OCR" : "SCANNED") : "MIXED";
   const relevantRows = dominantRows.length ? dominantRows : rows;
   // pdfimages measures in page coordinates. Coverage uses the same coordinates,
   // but the resolution target is expressed in physical inches.
-  const dpis = relevantRows.map((row) => {
-    const unit = pageUserUnit(source.getPage(row.page - 1));
-    return Math.min(row.xPpi, row.yPpi) / unit;
-  }).filter((dpi) => Number.isFinite(dpi) && dpi > 0);
+  const dpis = relevantRows
+    .map(row => {
+      const unit = pageUserUnit(source.getPage(row.page - 1));
+      return Math.min(row.xPpi, row.yPpi) / unit;
+    })
+    .filter(dpi => Number.isFinite(dpi) && dpi > 0);
   const sourceDpiValue = median(dpis);
-  const roundedDpis = dpis.map((dpi) => Math.round(dpi));
-  const weightedRows = relevantRows.map((row) => ({
+  const roundedDpis = dpis.map(dpi => Math.round(dpi));
+  const weightedRows = relevantRows.map(row => ({
     row,
     weight: Math.max(1, row.width * row.height),
   }));
-  const colorMode: PdfCompressionColorMode = weightedRows.some(
-    ({ row }) =>
-      row.color.includes("rgb") ||
-      row.color.includes("cmyk") ||
-      row.components >= 3,
-  )
+  const colorMode: PdfCompressionColorMode = weightedRows.some(({ row }) => row.color.includes("rgb") || row.color.includes("cmyk") || row.components >= 3)
     ? "COLOR"
     : weightedRows.some(({ row }) => row.bitsPerComponent > 1)
       ? "GRAYSCALE"
@@ -338,8 +280,7 @@ export async function analyzePdfCompressionProfile(
     })),
   );
   const sourceDpi = sourceDpiValue === null ? null : Math.round(sourceDpiValue);
-  const scanContent =
-    contentKind === "SCANNED" || contentKind === "SCANNED_OCR";
+  const scanContent = contentKind === "SCANNED" || contentKind === "SCANNED_OCR";
   const optimizedMono =
     scanContent &&
     fullPageImageRatio >= 0.8 &&
@@ -348,34 +289,30 @@ export async function analyzePdfCompressionProfile(
     sourceDpi !== null &&
     sourceDpi >= 120 &&
     sourceDpi <= 300 &&
-    (predominantImageEncoding === "JBIG2" ||
-      predominantImageEncoding === "CCITT");
+    (predominantImageEncoding === "JBIG2" || predominantImageEncoding === "CCITT");
   const optimizedPhotoScan =
     scanContent &&
     fullPageImageRatio >= 0.8 &&
     sourceDpi !== null &&
     sourceDpi >= 120 &&
     sourceDpi <= 220 &&
-    (predominantImageEncoding === "JPEG" ||
-      predominantImageEncoding === "JPX");
+    (predominantImageEncoding === "JPEG" || predominantImageEncoding === "JPX");
   const alreadyOptimized = optimizedMono || optimizedPhotoScan;
-  const optimizationClass: PdfCompressionProfile["optimizationClass"] =
-    optimizedMono
-      ? "OPTIMIZED_MONO"
-      : optimizedPhotoScan && predominantImageEncoding === "JPX"
-        ? "OPTIMIZED_JPX"
-        : optimizedPhotoScan
-          ? "OPTIMIZED_JPEG"
-          : contentKind === "MIXED" && imageCoverageRatio >= 0.35
-            ? "MIXED_WITH_HEAVY_IMAGES"
-            : sourceDpi !== null && sourceDpi >= 260
-              ? "OVERSIZED_SCAN"
-              : predominantImageEncoding === "JPEG"
-                ? "RECOMPRESSIBLE_JPEG"
-                : predominantImageEncoding === "FLATE" ||
-                    predominantImageEncoding === "OTHER"
-                  ? "RECOMPRESSIBLE_FLATE"
-                  : "UNKNOWN";
+  const optimizationClass: PdfCompressionProfile["optimizationClass"] = optimizedMono
+    ? "OPTIMIZED_MONO"
+    : optimizedPhotoScan && predominantImageEncoding === "JPX"
+      ? "OPTIMIZED_JPX"
+      : optimizedPhotoScan
+        ? "OPTIMIZED_JPEG"
+        : contentKind === "MIXED" && imageCoverageRatio >= 0.35
+          ? "MIXED_WITH_HEAVY_IMAGES"
+          : sourceDpi !== null && sourceDpi >= 260
+            ? "OVERSIZED_SCAN"
+            : predominantImageEncoding === "JPEG"
+              ? "RECOMPRESSIBLE_JPEG"
+              : predominantImageEncoding === "FLATE" || predominantImageEncoding === "OTHER"
+                ? "RECOMPRESSIBLE_FLATE"
+                : "UNKNOWN";
   return {
     pageCount,
     sampledPages,

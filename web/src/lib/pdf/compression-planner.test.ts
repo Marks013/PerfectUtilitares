@@ -62,21 +62,22 @@ describe("planPdfCompression full32", () => {
 
   it("honors an explicit automatic override and keeps legacy SOURCE semantics", () => {
     const request = pdfCompressionOptionsSchema.parse({
-      quality: "AUTOMATIC", dpi: 120, imageQuality: 83,
+      quality: "AUTOMATIC",
+      dpi: 120,
+      imageQuality: 83,
     });
     expect(planPdfCompression(request, profile).effectiveOptions).toMatchObject({
-      dpi: 120, imageQuality: 83,
+      dpi: 120,
+      imageQuality: 83,
     });
-    expect(planPdfCompression(options({ quality: "SOURCE", dpi: 120 }), profile)
-      .effectiveOptions.dpi).toBe(120);
+    expect(planPdfCompression(options({ quality: "SOURCE", dpi: 120 }), profile).effectiveOptions.dpi).toBe(120);
   });
 
   it("mantém a tonalidade detectada", () => {
-    expect(planPdfCompression(options(), profile).effectiveOptions.colorMode)
-      .toBe("GRAYSCALE");
+    expect(planPdfCompression(options(), profile).effectiveOptions.colorMode).toBe("GRAYSCALE");
   });
 
-  it.each([120, 150, 220])("mantém o alvo de %i DPI em PDFs com imagens de resoluções diferentes", (dpi) => {
+  it.each([120, 150, 220])("mantém o alvo de %i DPI em PDFs com imagens de resoluções diferentes", dpi => {
     const plan = planPdfCompression(options({ dpi }), {
       ...profile,
       contentKind: "MIXED",
@@ -89,32 +90,34 @@ describe("planPdfCompression full32", () => {
     expect(plan.effectiveOptions.dpi).toBe(dpi);
   });
 
-  it.each(["SCANNED", "SCANNED_OCR"] as const)(
-    "targets oversized JPEG pages in %s even when the median scan is already optimized",
-    (contentKind) => {
-      const scan = {
-        ...profile, contentKind, pageCount: 3, imageCount: 3,
-        minimumDpi: 120, sourceDpi: 120, maximumDpi: 300,
-        alreadyOptimized: true, optimizationClass: "OPTIMIZED_JPEG" as const,
-      };
-      for (const quality of ["AUTOMATIC", "BALANCED", "PRINT"] as const) {
-        const dpi = quality === "PRINT" ? 220 : 150;
-        const plan = planPdfCompression(options({ quality, dpi }), scan);
-        expect(plan.strategy).toBe("IMAGE_RECOMPRESSION");
-        expect(plan.effectiveOptions.dpi).toBe(dpi);
-        expect(plan.preservesSemantics).toBe(true);
-      }
-      expect(planPdfCompression(options({ method: "LOSSLESS" }), scan).strategy).toBe("STRUCTURAL");
-      expect(planPdfCompression(options({ dpi: 300 }), scan).strategy).toBe("SKIP");
-      expect(planPdfCompression(options(), { ...scan, predominantImageEncoding: "JPX" }).strategy).toBe("SKIP");
-    },
-  );
+  it.each(["SCANNED", "SCANNED_OCR"] as const)("targets oversized JPEG pages in %s even when the median scan is already optimized", contentKind => {
+    const scan = {
+      ...profile,
+      contentKind,
+      pageCount: 3,
+      imageCount: 3,
+      minimumDpi: 120,
+      sourceDpi: 120,
+      maximumDpi: 300,
+      alreadyOptimized: true,
+      optimizationClass: "OPTIMIZED_JPEG" as const,
+    };
+    for (const quality of ["AUTOMATIC", "BALANCED", "PRINT"] as const) {
+      const dpi = quality === "PRINT" ? 220 : 150;
+      const plan = planPdfCompression(options({ quality, dpi }), scan);
+      expect(plan.strategy).toBe("IMAGE_RECOMPRESSION");
+      expect(plan.effectiveOptions.dpi).toBe(dpi);
+      expect(plan.preservesSemantics).toBe(true);
+    }
+    expect(planPdfCompression(options({ method: "LOSSLESS" }), scan).strategy).toBe("STRUCTURAL");
+    expect(planPdfCompression(options({ dpi: 300 }), scan).strategy).toBe("SKIP");
+    expect(planPdfCompression(options(), { ...scan, predominantImageEncoding: "JPX" }).strategy).toBe("SKIP");
+  });
 
   it("não usa a tonalidade predominante para converter a página inteira ao rasterizar com preservação de cor", () => {
     const raster = options({ method: "RASTER", preserveTextLayer: false, allowSemanticLoss: true });
     expect(planPdfCompression(raster, profile).effectiveOptions.colorMode).toBe("COLOR");
-    expect(planPdfCompression({ ...raster, colorMode: "GRAYSCALE" }, profile).effectiveOptions.colorMode)
-      .toBe("GRAYSCALE");
+    expect(planPdfCompression({ ...raster, colorMode: "GRAYSCALE" }, profile).effectiveOptions.colorMode).toBe("GRAYSCALE");
   });
 
   it("nunca rasteriza OCR em AUTO", () => {
@@ -211,9 +214,7 @@ describe("planPdfCompression full32", () => {
       minimumDpi: 150,
       maximumDpi: 150,
     };
-    expect(planPdfCompression(options(), mixed).strategy).toBe(
-      "IMAGE_RECOMPRESSION",
-    );
+    expect(planPdfCompression(options(), mixed).strategy).toBe("IMAGE_RECOMPRESSION");
   });
 
   it("scan JPEG/JPX já otimizado pode ser preservado sem override", () => {
@@ -227,9 +228,7 @@ describe("planPdfCompression full32", () => {
       minimumDpi: 150,
       maximumDpi: 150,
     };
-    expect(planPdfCompression(options({ dpi: 150 }), optimized).strategy).toBe(
-      "SKIP",
-    );
+    expect(planPdfCompression(options({ dpi: 150 }), optimized).strategy).toBe("SKIP");
   });
 
   it("não ignora override de cor", () => {

@@ -10,9 +10,7 @@ const temporaryDirectories: string[] = [];
 const originalRenderer = process.env.PDF_RENDERER;
 
 async function tempPaths() {
-  const directory = await mkdtemp(
-    path.join(tmpdir(), "perfect-pdf-semantic-"),
-  );
+  const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-semantic-"));
   temporaryDirectories.push(directory);
   return {
     source: path.join(directory, "source.pdf"),
@@ -26,11 +24,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   process.env.PDF_RENDERER = originalRenderer;
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
 describe("validateSemanticCandidate", () => {
@@ -41,8 +35,7 @@ describe("validateSemanticCandidate", () => {
     await writeFile(files.candidate, await document.save());
     page.node.set(PDFName.of("UserUnit"), PDFNumber.of(2));
     await writeFile(files.source, await document.save());
-    await expect(validateSemanticCandidate(files.source, files.candidate, { visual: false }))
-      .rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
+    await expect(validateSemanticCandidate(files.source, files.candidate, { visual: false })).rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
   });
 
   it("rejects a chart-key recoloring invisible to grayscale comparison", async () => {
@@ -56,10 +49,8 @@ describe("validateSemanticCandidate", () => {
     await writeFile(files.source, await documentWithColor(rgb(1, 0, 0)));
     await writeFile(files.candidate, await documentWithColor(rgb(0, 148 / 255, 0)));
 
-    await expect(validateSemanticCandidate(files.source, files.candidate))
-      .rejects.toMatchObject({ code: "PDF_VISUAL_INTEGRITY_FAILED" });
-    await expect(validateSemanticCandidate(files.source, files.candidate, { visualColor: "LUMINANCE" }))
-      .resolves.toBeUndefined();
+    await expect(validateSemanticCandidate(files.source, files.candidate)).rejects.toMatchObject({ code: "PDF_VISUAL_INTEGRITY_FAILED" });
+    await expect(validateSemanticCandidate(files.source, files.candidate, { visualColor: "LUMINANCE" })).resolves.toBeUndefined();
   });
 
   it("aceita uma cópia semanticamente equivalente", async () => {
@@ -78,9 +69,7 @@ describe("validateSemanticCandidate", () => {
     await writeFile(files.source, await document.save());
     await writeFile(files.candidate, await readFile(files.source));
 
-    await expect(
-      validateSemanticCandidate(files.source, files.candidate),
-    ).resolves.toBeUndefined();
+    await expect(validateSemanticCandidate(files.source, files.candidate)).resolves.toBeUndefined();
   });
 
   it("aceita pequeno deslocamento visual causado por reamostragem", async () => {
@@ -110,9 +99,7 @@ describe("validateSemanticCandidate", () => {
     await writeFile(files.source, await source.save());
     await writeFile(files.candidate, await candidate.save());
 
-    await expect(
-      validateSemanticCandidate(files.source, files.candidate),
-    ).resolves.toBeUndefined();
+    await expect(validateSemanticCandidate(files.source, files.candidate)).resolves.toBeUndefined();
   });
 
   it("rejeita remoção real de conteúdo visual", async () => {
@@ -142,9 +129,7 @@ describe("validateSemanticCandidate", () => {
     await writeFile(files.source, await source.save());
     await writeFile(files.candidate, await candidate.save());
 
-    await expect(
-      validateSemanticCandidate(files.source, files.candidate),
-    ).rejects.toMatchObject({ code: "PDF_VISUAL_INTEGRITY_FAILED" });
+    await expect(validateSemanticCandidate(files.source, files.candidate)).rejects.toMatchObject({ code: "PDF_VISUAL_INTEGRITY_FAILED" });
   });
 
   it("rejeita perda de camada textual mesmo quando o texto é invisível", async () => {
@@ -178,9 +163,7 @@ describe("validateSemanticCandidate", () => {
     });
     await writeFile(files.candidate, await candidate.save());
 
-    await expect(
-      validateSemanticCandidate(files.source, files.candidate),
-    ).rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
+    await expect(validateSemanticCandidate(files.source, files.candidate)).rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
   });
 
   it("rejeita perda de formulário mesmo com a página preservada", async () => {
@@ -204,9 +187,7 @@ describe("validateSemanticCandidate", () => {
     candidate.catalog.delete(PDFName.of("AcroForm"));
     await writeFile(files.candidate, await candidate.save());
 
-    await expect(
-      validateSemanticCandidate(files.source, files.candidate),
-    ).rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
+    await expect(validateSemanticCandidate(files.source, files.candidate)).rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
   });
 
   it("rejeita alteração de metadata documental", async () => {
@@ -222,8 +203,6 @@ describe("validateSemanticCandidate", () => {
     candidate.setTitle("Título alterado");
     await writeFile(files.candidate, await candidate.save());
 
-    await expect(
-      validateSemanticCandidate(files.source, files.candidate),
-    ).rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
+    await expect(validateSemanticCandidate(files.source, files.candidate)).rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
   });
 });

@@ -6,7 +6,8 @@ vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: async () => ({ ok: true, tenantId: access.tenantId }),
 }));
 
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { toDbDecimal } from "@/lib/db-values";
 import { POST } from "@/app/api/unimed/calculation/route";
 import {
   updateUserWithAdminInvariant,
@@ -17,7 +18,7 @@ let holderId: string;
 let dependentIds: string[];
 let foreignHolderId: string;
 let originalPost: typeof POST | undefined;
-const date = (value: string) => new Date(value + "T00:00:00.000Z");
+const orm = db.orm.public;
 
 beforeAll(async () => {
   const url = new URL(process.env.DATABASE_URL ?? "");
@@ -27,109 +28,106 @@ beforeAll(async () => {
     const baseline = "./unimed-before.ts";
     originalPost = (await import(baseline)).POST;
   }
-  const tenant = await prisma.tenant.create({
-    data: { name: "Architecture", slug: "architecture-unimed" },
+  const tenant = await orm.Tenant.create({
+    name: "Architecture",
+    slug: "architecture-unimed",
   });
   access.tenantId = tenant.id;
   const tenantId = tenant.id;
-  const competency = await prisma.unimedCompetency.create({
-    data: { tenantId, year: 2026, month: 9, status: "ACTIVE" },
+  const competency = await orm.UnimedCompetency.create({
+    tenantId,
+    year: 2026,
+    month: 9,
+    status: "ACTIVE",
   });
-  await prisma.unimedExclusionReason.createMany({
-    data: [1, 8].map((code) => ({
+  await orm.UnimedExclusionReason.createAndCount(
+    [1, 8].map((code) => ({
       tenantId,
       code,
       label: "Synthetic",
       documentKind: "INACTIVE_TERM" as const,
     })),
+  );
+  const bracket = await orm.UnimedAgeBracket.create({
+    tenantId,
+    code: "ALL",
+    label: "All",
+    minAge: 0,
+    sortOrder: 1,
   });
-  const bracket = await prisma.unimedAgeBracket.create({
-    data: { tenantId, code: "ALL", label: "All", minAge: 0, sortOrder: 1 },
-  });
-  await prisma.unimedPlanPriceVersion.createMany({
-    data: [
-      {
-        tenantId,
-        ageBracketId: bracket.id,
-        planCode: "A",
-        companyAmount: "200.00",
-        employeeAmount: "150.00",
-        validFrom: date("2026-09-01"),
-        validTo: date("2026-09-30"),
-      },
-      {
-        tenantId,
-        ageBracketId: bracket.id,
-        planCode: "A",
-        companyAmount: "300.00",
-        employeeAmount: "220.00",
-        validFrom: date("2026-10-01"),
-      },
-    ],
-  });
-  await prisma.unimedBillingSetting.create({
-    data: {
+  await orm.UnimedPlanPriceVersion.createAndCount([
+    {
       tenantId,
-      closure: "AUTOMATIC_DAY_25",
-      closingDay: 25,
-      validFrom: date("2026-09-01"),
-    },
-  });
-  const holder = await prisma.unimedBeneficiary.create({
-    data: {
-      tenantId,
-      competencyId: competency.id,
-      sourceKey: "holder",
-      fullName: "Synthetic Holder",
-      cpf: "000.000.000-00",
-      birthDate: date("1990-01-01"),
-      inclusionDate: date("2020-01-01"),
-      category: "HOLDER",
+      ageBracketId: bracket.id,
       planCode: "A",
+      companyAmount: toDbDecimal("200.00"),
+      employeeAmount: toDbDecimal("150.00"),
+      validFrom: "2026-09-01",
+      validTo: "2026-09-30",
     },
+    {
+      tenantId,
+      ageBracketId: bracket.id,
+      planCode: "A",
+      companyAmount: toDbDecimal("300.00"),
+      employeeAmount: toDbDecimal("220.00"),
+      validFrom: "2026-10-01",
+    },
+  ]);
+  await orm.UnimedBillingSetting.create({
+    tenantId,
+    closure: "AUTOMATIC_DAY_25",
+    closingDay: 25,
+    validFrom: "2026-09-01",
+  });
+  const holder = await orm.UnimedBeneficiary.create({
+    tenantId,
+    competencyId: competency.id,
+    sourceKey: "holder",
+    fullName: "Synthetic Holder",
+    cpf: "000.000.000-00",
+    birthDate: "1990-01-01",
+    inclusionDate: "2020-01-01",
+    category: "HOLDER",
+    planCode: "A",
   });
   holderId = holder.id;
   dependentIds = [];
   for (const [index, sourceKey] of ["z-dependent", "a-dependent"].entries()) {
-    const dependent = await prisma.unimedBeneficiary.create({
-      data: {
-        tenantId,
-        competencyId: competency.id,
-        holderId,
-        sourceKey,
-        fullName: "Synthetic Dependent",
-        birthDate: date("2010-01-01"),
-        inclusionDate: date(index ? "2026-09-10" : "2020-01-01"),
-        category: "DEPENDENT",
-        planCode: "A",
-      },
+    const dependent = await orm.UnimedBeneficiary.create({
+      tenantId,
+      competencyId: competency.id,
+      holderId,
+      sourceKey,
+      fullName: "Synthetic Dependent",
+      birthDate: "2010-01-01",
+      inclusionDate: index ? "2026-09-10" : "2020-01-01",
+      category: "DEPENDENT",
+      planCode: "A",
     });
     dependentIds.push(dependent.id);
   }
-  const foreignTenant = await prisma.tenant.create({
-    data: { name: "Other", slug: "architecture-other" },
+  const foreignTenant = await orm.Tenant.create({
+    name: "Other",
+    slug: "architecture-other",
   });
-  const foreignCompetency = await prisma.unimedCompetency.create({
-    data: {
-      tenantId: foreignTenant.id,
-      year: 2026,
-      month: 9,
-      status: "ACTIVE",
-    },
+  const foreignCompetency = await orm.UnimedCompetency.create({
+    tenantId: foreignTenant.id,
+    year: 2026,
+    month: 9,
+    status: "ACTIVE",
   });
   foreignHolderId = (
-    await prisma.unimedBeneficiary.create({
-      data: {
-        tenantId: foreignTenant.id,
-        competencyId: foreignCompetency.id,
-        sourceKey: "foreign",
-        fullName: "Foreign Holder",
-        category: "HOLDER",
-      },
+    await orm.UnimedBeneficiary.create({
+      tenantId: foreignTenant.id,
+      competencyId: foreignCompetency.id,
+      sourceKey: "foreign",
+      fullName: "Foreign Holder",
+      category: "HOLDER",
     })
   ).id;
-  await prisma.unimedPayrollLoan.createMany({
-    data: [
+  await orm.UnimedPayrollLoan.createAndCount(
+    [
       {
         tenantId,
         competencyId: competency.id,
@@ -139,7 +137,7 @@ beforeAll(async () => {
         cpfNormalized: "00000000000",
         employeeName: "Synthetic",
         contractNumber: "A",
-        installmentAmount: "12.34",
+        installmentAmount: toDbDecimal("12.34"),
         startCompetence: "2026-01",
         endCompetence: "2026-12",
         bankCode: "001",
@@ -154,7 +152,7 @@ beforeAll(async () => {
         cpfNormalized: "00000000000",
         employeeName: "Synthetic",
         contractNumber: "B",
-        installmentAmount: "0.01",
+        installmentAmount: toDbDecimal("0.01"),
         startCompetence: "2026-01",
         endCompetence: "2026-12",
         bankCode: "001",
@@ -169,17 +167,17 @@ beforeAll(async () => {
         cpfNormalized: "00000000000",
         employeeName: "Synthetic",
         contractNumber: "ENDED",
-        installmentAmount: "999.99",
+        installmentAmount: toDbDecimal("999.99"),
         startCompetence: "2026-01",
         endCompetence: "2026-08",
         bankCode: "001",
         bankName: "Synthetic",
       },
     ],
-  });
+  );
 });
 afterAll(async () => {
-  await prisma.$disconnect();
+  await db.close();
 });
 
 function input(overrides: Record<string, unknown> = {}) {
@@ -341,15 +339,13 @@ test("duplicate IDs and future manual inclusion remain invalid input", async () 
 test("real concurrent admin mutations preserve the last active admin", async () => {
   const admins = await Promise.all(
     ["first", "second"].map((name) =>
-      prisma.user.create({
-        data: {
-          tenantId: access.tenantId,
-          name,
-          email: name + "@architecture.invalid",
-          passwordHash: "unusable-synthetic-hash",
-          role: "ADMIN",
-          status: "ACTIVE",
-        },
+      orm.User.create({
+        tenantId: access.tenantId,
+        name,
+        email: name + "@architecture.invalid",
+        passwordHash: "unusable-synthetic-hash",
+        role: "ADMIN",
+        status: "ACTIVE",
       }),
     ),
   );
@@ -366,9 +362,10 @@ test("real concurrent admin mutations preserve the last active admin", async () 
   expect(results.filter((result) => !result.ok)).toEqual([
     { ok: false, reason: "LAST_ACTIVE_ADMIN" },
   ]);
-  const remaining = await prisma.user.findMany({
-    where: { role: "ADMIN", status: "ACTIVE" },
-  });
+  const remaining = await orm.User.where({
+    role: "ADMIN",
+    status: "ACTIVE",
+  }).all();
   expect(remaining).toHaveLength(1);
   expect(
     await deleteAccountWithAdminInvariant({

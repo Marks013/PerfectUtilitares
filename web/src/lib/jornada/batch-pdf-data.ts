@@ -1,7 +1,4 @@
-import type {
-  JornadaBatchLine,
-  JornadaBatchReport,
-} from "./batch-types";
+import type { JornadaBatchLine, JornadaBatchReport } from "./batch-types";
 
 export function formatBatchLineLabel(line: Pick<JornadaBatchLine, "matricula" | "nome">) {
   const matricula = line.matricula.trim();
@@ -16,14 +13,11 @@ function batchLinePersonKey(line: Pick<JornadaBatchLine, "matricula" | "nome">) 
 }
 
 export function getBatchDetailedScheduleGroups(report: JornadaBatchReport) {
-  const byPerson = new Map<
-    string,
-    { principal?: JornadaBatchLine; sabado?: JornadaBatchLine }
-  >();
+  const byPerson = new Map<string, { principal?: JornadaBatchLine; sabado?: JornadaBatchLine }>();
 
   report.linhas
-    .filter((line) => line.jornadaCompleta && line.horarios.length >= 2)
-    .forEach((line) => {
+    .filter(line => line.jornadaCompleta && line.horarios.length >= 2)
+    .forEach(line => {
       const key = batchLinePersonKey(line);
       const current = byPerson.get(key) ?? {};
 
@@ -36,7 +30,7 @@ export function getBatchDetailedScheduleGroups(report: JornadaBatchReport) {
       byPerson.set(key, current);
     });
 
-  const collaborators = [...byPerson.values()].map((entry) => {
+  const collaborators = [...byPerson.values()].map(entry => {
     const principal = entry.principal ?? entry.sabado;
     const sabado = entry.sabado;
 
@@ -50,7 +44,7 @@ export function getBatchDetailedScheduleGroups(report: JornadaBatchReport) {
   });
 
   const groups = new Map<string, typeof collaborators>();
-  collaborators.forEach((collaborator) => {
+  collaborators.forEach(collaborator => {
     const list = groups.get(collaborator.horarioPrincipal) ?? [];
     list.push(collaborator);
     groups.set(collaborator.horarioPrincipal, list);
@@ -59,16 +53,7 @@ export function getBatchDetailedScheduleGroups(report: JornadaBatchReport) {
   return [...groups.entries()]
     .map(([horarioPrincipal, colaboradores]) => ({
       horarioPrincipal,
-      colaboradores: colaboradores.sort(
-        (a, b) =>
-          a.nome.localeCompare(b.nome, "pt-BR") ||
-          a.matricula.localeCompare(b.matricula, "pt-BR"),
-      ),
+      colaboradores: colaboradores.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.matricula.localeCompare(b.matricula, "pt-BR")),
     }))
-    .sort(
-      (a, b) =>
-        b.colaboradores.length - a.colaboradores.length ||
-        a.horarioPrincipal.localeCompare(b.horarioPrincipal, "pt-BR"),
-    );
+    .sort((a, b) => b.colaboradores.length - a.colaboradores.length || a.horarioPrincipal.localeCompare(b.horarioPrincipal, "pt-BR"));
 }
-

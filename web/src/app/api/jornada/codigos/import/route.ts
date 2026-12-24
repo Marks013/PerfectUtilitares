@@ -13,7 +13,7 @@ import {
 } from "@/lib/api/security";
 import { type CodigoImportParseResult, parseCodigoImportBuffer, parseCodigoJson } from "@/lib/codigos/importer";
 import { persistCodigoImport } from "@/lib/codigos/repository";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 
 export const runtime = "nodejs";
@@ -22,9 +22,7 @@ const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 const MAX_MULTIPART_BYTES = MAX_IMPORT_BYTES + 64 * 1024;
 const ACCEPTED_IMPORT_EXTENSIONS = [".xlsx", ".csv", ".json"] as const;
 
-type ImportInput =
-  | { ok: true; parse: () => Promise<CodigoImportParseResult> }
-  | { ok: false; response: NextResponse };
+type ImportInput = { ok: true; parse: () => Promise<CodigoImportParseResult> } | { ok: false; response: NextResponse };
 
 async function readImportInput(request: Request, isJson: boolean): Promise<ImportInput> {
   if (isJson) {
@@ -42,7 +40,7 @@ async function readImportInput(request: Request, isJson: boolean): Promise<Impor
   }
 
   const fileName = file.name.toLowerCase();
-  if (!ACCEPTED_IMPORT_EXTENSIONS.some((extension) => fileName.endsWith(extension))) {
+  if (!ACCEPTED_IMPORT_EXTENSIONS.some(extension => fileName.endsWith(extension))) {
     return { ok: false, response: jsonError(400, "CODIGO_IMPORT_FAILED", "Formato não suportado. Use .xlsx, .csv ou .json.") };
   }
   if (file.size === 0) {
@@ -83,10 +81,7 @@ export async function POST(request: Request) {
       return limited;
     }
 
-    const contentTypeError = requireContentType(request, [
-      "application/json",
-      "multipart/form-data",
-    ]);
+    const contentTypeError = requireContentType(request, ["application/json", "multipart/form-data"]);
     if (contentTypeError) return contentTypeError;
 
     const mediaType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
@@ -111,7 +106,7 @@ export async function POST(request: Request) {
       return jsonError(400, "CODIGO_IMPORT_FAILED", "Não foi possível ler os códigos. Confira o formato e o conteúdo e tente novamente.");
     }
 
-    const result = await persistCodigoImport(prisma, parsed, guard.session.user.id);
+    const result = await persistCodigoImport(db, parsed, guard.session.user.id);
 
     return NextResponse.json({
       totalLido: result.totalLido,
@@ -122,10 +117,6 @@ export async function POST(request: Request) {
       erros: result.erros,
     });
   } catch {
-    return jsonError(
-      500,
-      "CODIGO_IMPORT_FAILED",
-      "Não foi possível concluir a importação. Tente novamente mais tarde.",
-    );
+    return jsonError(500, "CODIGO_IMPORT_FAILED", "Não foi possível concluir a importação. Tente novamente mais tarde.");
   }
 }

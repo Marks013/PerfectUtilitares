@@ -1,23 +1,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  methodNotAllowed,
-} from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
+import { enforcePersistentRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
+import { and, db, or } from "@/lib/db";
+import { fromNullableDateOnly } from "@/lib/db-values";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import { isValidUnimedBeneficiaryQuery } from "@/lib/unimed/beneficiary-search-query";
 import { findWithPreviousCompetencyFallback } from "@/lib/unimed/competency-fallback";
 import { getUnimedConfiguration } from "@/lib/unimed/configuration";
-import { resolveUnimedPlanPrice } from "@/lib/unimed/pricing";
+import { resolvePlanPrice } from "@/lib/health-plan/pricing";
 import { dateOnlySchema, zodIssueDetails } from "@/lib/unimed/schema";
 
 export const runtime = "nodejs";
 
 const searchSchema = z.object({
   q: z.string().trim().max(100).refine(isValidUnimedBeneficiaryQuery, {
-    message: "Informe uma matrícula numérica ou ao menos dois caracteres do nome.",
+    error: "Informe uma matrícula numérica ou ao menos dois caracteres do nome.",
   }),
   referenceDate: dateOnlySchema.optional(),
 });
@@ -43,9 +40,68 @@ export function classifyBeneficiarySearch(query: string): {
 
 function currentUtcDate() {
   const now = new Date();
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+/** A competência mais recente com beneficiários; `excludedId` pede a anterior. */
+function findCompetency(tenantId: string, excludedId?: string) {
+  const published = db.orm.public.UnimedCompetency.where(competency =>
+    and(competency.tenantId.eq(tenantId), competency.status.in(["ACTIVE", "PREVIOUS"]), competency.beneficiaries.some()),
   );
+  return (excludedId ? published.where(competency => competency.id.neq(excludedId)) : published)
+    .select("id", "year", "month")
+    .orderBy([competency => competency.year.desc(), competency => competency.month.desc()])
+    .first();
+}
+
+function withPersonDates<T extends { birthDate: string | null; inclusionDate: string | null }>(person: T) {
+  return { ...person, birthDate: fromNullableDateOnly(person.birthDate), inclusionDate: fromNullableDateOnly(person.inclusionDate) };
+}
+
+async function findBeneficiaries(tenantId: string, competencyId: string, search: ReturnType<typeof classifyBeneficiarySearch>) {
+  const holders = db.orm.public.UnimedBeneficiary.where({ tenantId, competencyId, category: "HOLDER" });
+  const pattern = `%${search.value}%`;
+  const matching = holders.where(beneficiary => {
+    if (search.mode === "CPF")
+      return or(
+        beneficiary.cpf.eq(search.value),
+        beneficiary.dependents.some(dependent => dependent.cpf.eq(search.value)),
+      );
+    // A matrícula corporativa é autoridade do cadastro de
+    // endereço. O vínculo existe somente após conciliação por CPF.
+    if (search.mode === "REGISTRATION") return and(beneficiary.registration.eq(search.value), beneficiary.address.some());
+    return or(
+      beneficiary.fullName.ilike(pattern),
+      beneficiary.dependents.some(dependent => dependent.fullName.ilike(pattern)),
+    );
+  });
+  const rows = await matching
+    .select(
+      "id",
+      "registration",
+      "fullName",
+      "cpf",
+      "birthDate",
+      "inclusionDate",
+      "category",
+      "relationship",
+      "planCode",
+      "planName",
+      "accommodation",
+      "hasAddon",
+    )
+    .include("branch", branch => branch.select("code", "name"))
+    .include("holder", holder => holder.select("id", "fullName"))
+    .include("dependents", dependents =>
+      dependents
+        .select("id", "fullName", "birthDate", "inclusionDate", "category", "relationship", "planCode", "planName", "hasAddon")
+        .orderBy(dependent => dependent.fullName.asc()),
+    )
+    .include("address", address => address.select("addressLine", "number", "complement", "district", "postalCode", "city", "state"))
+    .orderBy(beneficiary => beneficiary.fullName.asc())
+    .limit(20)
+    .all();
+  return rows.map(row => ({ ...withPersonDates(row), dependents: row.dependents.map(withPersonDates) }));
 }
 
 export async function GET(request: Request) {
@@ -65,148 +121,30 @@ export async function GET(request: Request) {
     referenceDate: url.searchParams.get("referenceDate") || undefined,
   });
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "UNIMED_SEARCH_INVALID",
-      "Informe uma matrícula numérica ou ao menos dois caracteres do nome.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "UNIMED_SEARCH_INVALID", "Informe uma matrícula numérica ou ao menos dois caracteres do nome.", zodIssueDetails(parsed.error));
   }
 
   const search = classifyBeneficiarySearch(parsed.data.q);
-  const referenceDate = parsed.data.referenceDate
-    ? new Date(`${parsed.data.referenceDate}T00:00:00.000Z`)
-    : currentUtcDate();
-  const [initialCompetency, configuration] = await Promise.all([
-    prisma.unimedCompetency.findFirst({
-      where: {
-        tenantId: access.tenantId,
-        status: { in: ["ACTIVE", "PREVIOUS"] },
-        beneficiaries: { some: {} },
-      },
-      orderBy: [{ year: "desc" }, { month: "desc" }],
-      select: { id: true, year: true, month: true },
-    }),
-    getUnimedConfiguration(access.tenantId, referenceDate),
-  ]);
-  const findBeneficiaries = (competencyId: string) =>
-    prisma.unimedBeneficiary.findMany({
-        where: {
-          tenantId: access.tenantId,
-          competencyId,
-          category: "HOLDER",
-          ...(search.mode === "CPF"
-            ? {
-                OR: [
-                  { cpf: search.value },
-                  { dependents: { some: { cpf: search.value } } },
-                ],
-              }
-            : search.mode === "REGISTRATION"
-              ? {
-                  registration: search.value,
-                  // A matrícula corporativa é autoridade do cadastro de
-                  // endereço. O vínculo existe somente após conciliação por CPF.
-                  address: { isNot: null },
-                }
-              : {
-                  OR: [
-                    {
-                      fullName: {
-                        contains: search.value,
-                        mode: "insensitive" as const,
-                      },
-                    },
-                    {
-                      dependents: {
-                        some: {
-                          fullName: {
-                            contains: search.value,
-                            mode: "insensitive" as const,
-                          },
-                        },
-                      },
-                    },
-                  ],
-                }),
-        },
-        select: {
-          id: true,
-          registration: true,
-          fullName: true,
-          cpf: true,
-          birthDate: true,
-          inclusionDate: true,
-          category: true,
-          relationship: true,
-          planCode: true,
-          planName: true,
-          accommodation: true,
-          hasAddon: true,
-          branch: { select: { code: true, name: true } },
-          holder: { select: { id: true, fullName: true } },
-          dependents: {
-            select: {
-              id: true,
-              fullName: true,
-              birthDate: true,
-              inclusionDate: true,
-              category: true,
-              relationship: true,
-              planCode: true,
-              planName: true,
-              hasAddon: true,
-            },
-            orderBy: { fullName: "asc" },
-          },
-          address: {
-            select: {
-              addressLine: true,
-              number: true,
-              complement: true,
-              district: true,
-              postalCode: true,
-              city: true,
-              state: true,
-            },
-          },
-        },
-                orderBy: { fullName: "asc" },
-        take: 20,
-      });
-  const { competency, items: beneficiaries } =
-    await findWithPreviousCompetencyFallback(
-      initialCompetency,
-      findBeneficiaries,
-      (currentCompetency) =>
-        prisma.unimedCompetency.findFirst({
-          where: {
-            tenantId: access.tenantId,
-            status: { in: ["ACTIVE", "PREVIOUS"] },
-            beneficiaries: { some: {} },
-            id: { not: currentCompetency.id },
-          },
-          orderBy: [{ year: "desc" }, { month: "desc" }],
-          select: { id: true, year: true, month: true },
-        }),
-    );
-  const ageBrackets = configuration.ageBrackets.map((bracket) => ({
-
+  const referenceDate = parsed.data.referenceDate ? new Date(`${parsed.data.referenceDate}T00:00:00.000Z`) : currentUtcDate();
+  const [initialCompetency, configuration] = await Promise.all([findCompetency(access.tenantId), getUnimedConfiguration(access.tenantId, referenceDate)]);
+  const { competency, items: beneficiaries } = await findWithPreviousCompetencyFallback(
+    initialCompetency,
+    competencyId => findBeneficiaries(access.tenantId, competencyId, search),
+    currentCompetency => findCompetency(access.tenantId, currentCompetency.id),
+  );
+  const ageBrackets = configuration.ageBrackets.map(bracket => ({
     code: bracket.code,
     minAge: bracket.minAge,
     maxAge: bracket.maxAge,
   }));
-  const prices = configuration.planPrices.map((price) => ({
+  const prices = configuration.planPrices.map(price => ({
     planCode: price.planCode,
     ageBracketCode: price.ageBracket.code,
     companyAmount: price.companyAmount.toFixed(2),
     employeeAmount: price.employeeAmount.toFixed(2),
   }));
-  const pricingFor = (beneficiary: {
-    birthDate: Date | null;
-    planCode: string | null;
-  }) =>
-    resolveUnimedPlanPrice({
+  const pricingFor = (beneficiary: { birthDate: Date | null; planCode: string | null }) =>
+    resolvePlanPrice({
       birthDate: beneficiary.birthDate,
       referenceDate,
       planCode: beneficiary.planCode,
@@ -216,21 +154,19 @@ export async function GET(request: Request) {
 
   const response = NextResponse.json({
     searchMode: search.mode,
-    beneficiaries: beneficiaries.map((beneficiary) => ({
+    beneficiaries: beneficiaries.map(beneficiary => ({
       ...beneficiary,
       pricing: pricingFor(beneficiary),
-      dependents: beneficiary.dependents.map((dependent) => ({
+      dependents: beneficiary.dependents.map(dependent => ({
         ...dependent,
         pricing: pricingFor(dependent),
       })),
     })),
     pricingContext: {
       referenceDate: referenceDate.toISOString().slice(0, 10),
-      dataCompetency: competency
-        ? { year: competency.year, month: competency.month }
-        : null,
+      dataCompetency: competency ? { year: competency.year, month: competency.month } : null,
       billingClosure: configuration.billing?.closure ?? null,
-      addonPrices: configuration.addonPrices.map((price) => ({
+      addonPrices: configuration.addonPrices.map(price => ({
         code: price.code,
         label: price.label,
         amount: price.amount.toFixed(2),

@@ -5,9 +5,7 @@ import { UnimedEmailFeedback } from "./unimed-email-feedback";
 
 describe("UnimedEmailFeedback", () => {
   it("shows server-confirmed delivery as an accessible status", () => {
-    const html = renderToStaticMarkup(
-      <UnimedEmailFeedback sent error={null} />,
-    );
+    const html = renderToStaticMarkup(<UnimedEmailFeedback sent error={null} />);
 
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-live="polite"');
@@ -15,9 +13,7 @@ describe("UnimedEmailFeedback", () => {
   });
 
   it("stays hidden before delivery", () => {
-    expect(
-      renderToStaticMarkup(<UnimedEmailFeedback sent={false} error={null} />),
-    ).toBe("");
+    expect(renderToStaticMarkup(<UnimedEmailFeedback sent={false} error={null} />)).toBe("");
   });
 
   it("distinguishes partial delivery from failure", () => {
@@ -31,13 +27,16 @@ describe("UnimedEmailFeedback", () => {
 
   it("renders only an allowlisted administrative diagnostic, never server text", async () => {
     const response = (diagnosticCode: string) =>
-      Response.json({
-        error: {
-          code: "UNIMED_EMAIL_ACCESS_REJECTED",
-          message: "raw message with private@example.com",
-          details: { diagnosticCode, instruction: "untrusted instruction" },
+      Response.json(
+        {
+          error: {
+            code: "UNIMED_EMAIL_ACCESS_REJECTED",
+            message: "raw message with private@example.com",
+            details: { diagnosticCode, instruction: "untrusted instruction" },
+          },
         },
-      }, { status: 503 });
+        { status: 503 },
+      );
 
     const known = await readUnimedEmailFailure(response("SMTP_AUTH_ERROR"));
     const html = renderToStaticMarkup(<UnimedEmailFeedback sent={false} error={known} />);

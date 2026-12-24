@@ -1,12 +1,6 @@
-import {
-  presenceConfirmationContractSchema,
-  type PresenceStateContract,
-} from "@/lib/presence/public-contract";
+import { presenceConfirmationContractSchema, type PresenceStateContract } from "@/lib/presence/public-contract";
 
-type SavedAttendance = Pick<
-  PresenceStateContract["guest"],
-  "rsvpStatus" | "adultCount" | "childCount"
->;
+type SavedAttendance = Pick<PresenceStateContract["guest"], "rsvpStatus" | "adultCount" | "childCount">;
 
 type AttendanceRequest = Omit<SavedAttendance, "rsvpStatus"> & {
   status: Exclude<SavedAttendance["rsvpStatus"], "PENDING">;
@@ -29,16 +23,14 @@ export function hasInvitationWhatsApp(phone: string | undefined): phone is strin
   return typeof phone === "string" && /^[1-9][0-9]{9,14}$/.test(phone);
 }
 
-export function invitationWhatsAppUrl(
-  phone: string | undefined,
-  saved: SavedAttendance,
-) {
+export function invitationWhatsAppUrl(phone: string | undefined, saved: SavedAttendance) {
   if (!hasInvitationWhatsApp(phone) || saved.rsvpStatus === "PENDING") {
     return null;
   }
-  const message = saved.rsvpStatus === "CONFIRMED"
-    ? `Olá! Confirmei minha presença pelo convite. Adultos: ${saved.adultCount}. Crianças: ${saved.childCount}.`
-    : "Olá! Respondi pelo convite que não vou comparecer.";
+  const message =
+    saved.rsvpStatus === "CONFIRMED"
+      ? `Olá! Confirmei minha presença pelo convite. Adultos: ${saved.adultCount}. Crianças: ${saved.childCount}.`
+      : "Olá! Respondi pelo convite que não vou comparecer.";
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 

@@ -1,155 +1,134 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  analysisSchema, type FeriasAnalysis, type FeriasChoice,
-  operationErrorMessage, readResponseError, validateVacationFile,
-} from "./ferias-contract";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { triggerDownload } from "../download-blob";
+import { type FeriasAnalysis, type FeriasChoice, operationErrorMessage, validateVacationFile } from "./ferias-contract";
+import { FeriasRefusal, requestFerias, type FeriasOperation, type FeriasRequest } from "./ferias-requests";
 
-type Phase = "idle" | "analyzing" | "exporting";
 type Download = { url: string; name: string };
+type Fields = { file: File | null; choices: FeriasChoice[] };
+
+const TIMEOUT_MS = 120_000;
+const TIMED_OUT = "A operação ultrapassou 2 minutos e foi interrompida com segurança. Nenhum arquivo foi alterado; tente novamente.";
 
 export function useFeriasWorkspace() {
-  const [file, setFile] = useState<File | null>(null);
+  const { control, getValues, setValue } = useForm<Fields>({ defaultValues: { file: null, choices: [] } });
+  const [file, choices] = useWatch({ control, name: ["file", "choices"] });
   const [analysis, setAnalysis] = useState<FeriasAnalysis | null>(null);
-  const [choices, setChoices] = useState<FeriasChoice[]>([]);
-  const [phase, setPhase] = useState<Phase>("idle");
   const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [download, setDownload] = useState<Download | null>(null);
-  const request = useRef<{ id: number; controller?: AbortController }>({ id: 0 });
-  const busy = phase !== "idle";
+  // The answer is only used while this controller is the current one and was not aborted.
+  const current = useRef<AbortController | null>(null);
+  // gcTime 0: the spreadsheet sent is not kept around after the call.
+  const request = useMutation({ mutationFn: (input: FeriasRequest) => requestFerias(input), gcTime: 0 });
+  const busy = request.isPending;
+  const phase = !busy ? "idle" : request.variables?.operation === "analisar" ? "analyzing" : "exporting";
 
-  const invalidate = useCallback(() => {
-    request.current.controller?.abort();
-    request.current = { id: request.current.id + 1 };
-  }, []);
-
-  useEffect(() => invalidate, [invalidate]);
+  useEffect(() => () => current.current?.abort(), []);
   useEffect(() => {
     if (!download) return;
     // Keep a consumed link alive while the browser starts its download.
-    return () => { globalThis.setTimeout(() => URL.revokeObjectURL(download.url), 60_000); };
+    return () => {
+      globalThis.setTimeout(() => URL.revokeObjectURL(download.url), 60_000);
+    };
   }, [download]);
+
+  function invalidate() {
+    current.current?.abort();
+    current.current = null;
+    request.reset();
+  }
 
   function selectFile(next: File | null) {
     invalidate();
     const issue = next ? validateVacationFile(next) : null;
-    setFile(issue ? null : next);
+    setValue("file", issue ? null : next);
+    setValue("choices", []);
     setError(issue);
     setAnalysis(null);
-    setChoices([]);
     setDownload(null);
     setStale(false);
-    setPhase("idle");
   }
 
   function choose(row: number, field: "holderId" | "loanIdentity", value: string) {
     invalidate();
-    setChoices((current) => {
-      const choice = { ...current.find((item) => item.row === row), row };
-      choice[field] = value || undefined;
-      return [...current.filter((item) => item.row !== row), choice];
-    });
+    const previous = getValues("choices");
+    const choice = { ...previous.find(item => item.row === row), row, [field]: value || undefined };
+    setValue("choices", [...previous.filter(item => item.row !== row), choice]);
     setStale(true);
     setDownload(null);
     setError(null);
-    setPhase("idle");
   }
 
-  async function run(operation: "analisar" | "exportar", analysisOverride?: FeriasAnalysis): Promise<FeriasAnalysis | null> {
-    const effectiveAnalysis = analysisOverride ?? analysis;
-    const effectiveStale = analysisOverride ? false : stale;
-    if (!file || busy || (operation === "exportar" && (!effectiveAnalysis?.canExport || effectiveStale))) return null;
+  /** `confirmed` is the analysis just received, before the screen shows it. */
+  async function run(operation: FeriasOperation, confirmed?: FeriasAnalysis): Promise<FeriasAnalysis | null> {
+    const reviewed = confirmed ?? analysis;
+    const outdated = confirmed ? false : stale;
+    const selected = getValues("file");
+    if (!selected || (operation === "exportar" && (!reviewed?.canExport || outdated))) return null;
     invalidate();
     const controller = new AbortController();
-    const id = request.current.id;
-    request.current.controller = controller;
-    const current = () => request.current.id === id && !controller.signal.aborted;
-    setPhase(operation === "analisar" ? "analyzing" : "exporting");
+    current.current = controller;
     setError(null);
     setDownload(null);
     if (operation === "analisar") setStale(true);
     const timeout = globalThis.setTimeout(() => {
-      if (!current()) return;
-      invalidate();
+      controller.abort();
+      request.reset();
       setStale(true);
-      setPhase("idle");
-      setError("A operação ultrapassou 2 minutos e foi interrompida com segurança. Nenhum arquivo foi alterado; tente novamente.");
-    }, 120_000);
+      setError(TIMED_OUT);
+    }, TIMEOUT_MS);
     try {
-      const body = new FormData();
-      body.set("file", file);
-      body.set("choices", JSON.stringify(choices));
-      if (operation === "exportar" && effectiveAnalysis) body.set("revision", effectiveAnalysis.revision);
-      const response = await fetch(`/api/admin/ferias/${operation}`, {
-        method: "POST", body, signal: controller.signal, cache: "no-store",
+      const answer = await request.mutateAsync({
+        operation,
+        file: selected,
+        choices: getValues("choices"),
+        revision: reviewed?.revision,
+        signal: controller.signal,
       });
-      if (!current()) return null;
-      if (!response.ok) {
-        const message = await readResponseError(response);
-        if (current()) {
-          setError(message);
-          if (response.status === 409 || response.status === 401 || response.status === 403) setStale(true);
-        }
-        return null;
-      }
-      if (operation === "analisar") {
-        const parsed = analysisSchema.safeParse(await response.json());
-        if (!current()) return null;
-        if (!parsed.success) throw new Error("invalid-response");
-        setAnalysis(parsed.data);
+      if (controller.signal.aborted) return null;
+      if (answer.operation === "analisar") {
+        setAnalysis(answer.analysis);
         setStale(false);
-        return parsed.data;
-      } else {
-        if (!response.headers.get("content-type")?.includes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) {
-          throw new Error("invalid-download");
-        }
-        const blob = await response.blob();
-        if (!current()) return null;
-        if (!blob.size) throw new Error("empty-download");
-        if (!effectiveAnalysis) return null;
-        const [year, month] = effectiveAnalysis.competency.split("-");
-        const result = { url: URL.createObjectURL(blob), name: `FERIAS-${month}-${year}-CONFERIDO.xlsx` };
-        setDownload(result);
-        const link = document.createElement("a");
-        link.href = result.url;
-        link.download = result.name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        return effectiveAnalysis;
+        return answer.analysis;
       }
+      if (!reviewed) return null;
+      const [year, month] = reviewed.competency.split("-");
+      const result = { url: URL.createObjectURL(answer.blob), name: `FERIAS-${month}-${year}-CONFERIDO.xlsx` };
+      setDownload(result);
+      triggerDownload(result.url, result.name);
+      return reviewed;
     } catch (caught) {
-      if (current()) setError(operationErrorMessage(caught, operation));
+      if (controller.signal.aborted) return null;
+      if (caught instanceof FeriasRefusal) {
+        setError(caught.message);
+        if ([401, 403, 409].includes(caught.status)) setStale(true);
+      } else {
+        setError(operationErrorMessage(caught, operation));
+      }
       return null;
     } finally {
       globalThis.clearTimeout(timeout);
-      if (current()) {
-        request.current.controller = undefined;
-        setPhase("idle");
-      }
     }
   }
 
-
   async function finish() {
-    if (!file || busy || !analysis) return;
+    if (!getValues("file") || busy || !analysis) return;
     let confirmed = analysis;
-
     if (stale || !confirmed.canExport) {
       const refreshed = await run("analisar");
       if (!refreshed) return;
       confirmed = refreshed;
     }
-
     if (!confirmed.canExport) return;
     await run("exportar", confirmed);
   }
 
   function cancel() {
     invalidate();
-    setPhase("idle");
     setError(null);
   }
 

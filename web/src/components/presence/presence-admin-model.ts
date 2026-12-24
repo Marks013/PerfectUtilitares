@@ -2,16 +2,7 @@ import type { PresenceTheme } from "@/lib/presence/schema";
 
 export type PresenceStatus = "DRAFT" | "PUBLISHED" | "CLOSED" | "ARCHIVED";
 export type RsvpStatus = "PENDING" | "CONFIRMED" | "DECLINED";
-export type PresenceDeliveryStatus =
-  | "PENDING"
-  | "SENDING"
-  | "SENT"
-  | "DELIVERED"
-  | "DELAYED"
-  | "BOUNCED"
-  | "COMPLAINED"
-  | "SUPPRESSED"
-  | "FAILED";
+export type PresenceDeliveryStatus = "PENDING" | "SENDING" | "SENT" | "DELIVERED" | "DELAYED" | "BOUNCED" | "COMPLAINED" | "SUPPRESSED" | "FAILED";
 
 export type { PresenceTheme };
 
@@ -160,7 +151,7 @@ export async function presenceApi<T>(url: string, init?: RequestInit): Promise<T
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { error?: { message?: string } | string } | null;
-    throw new Error(typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? "Não foi possível concluir a operação. Tente novamente.");
+    throw new Error(typeof payload?.error === "string" ? payload.error : (payload?.error?.message ?? "Não foi possível concluir a operação. Tente novamente."));
   }
   return (await response.json()) as T;
 }

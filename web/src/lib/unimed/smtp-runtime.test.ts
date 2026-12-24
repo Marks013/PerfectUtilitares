@@ -28,9 +28,7 @@ describe("real SMTP dependency without external delivery", () => {
     expect(result.messageId).toBeTruthy();
     const message = result.message.toString("utf8");
     expect(message).toContain("multipart/mixed");
-    const attachment = message.match(
-      /Content-Type: application\/pdf;[\s\S]*?Content-Transfer-Encoding: base64[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/i,
-    );
+    const attachment = message.match(/Content-Type: application\/pdf;[\s\S]*?Content-Transfer-Encoding: base64[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/i);
     expect(attachment).not.toBeNull();
     const received = Buffer.from(attachment?.[1] ?? "", "base64");
     expect(received.equals(pdf)).toBe(true);
@@ -39,7 +37,7 @@ describe("real SMTP dependency without external delivery", () => {
 
   it.each(["Equipe, Filial 02", "Equipe; Filial 02", "Equipe > Filial 02"])(
     "does not turn punctuation in the display name %s into another recipient",
-    async (displayName) => {
+    async displayName => {
       const transport = nodemailer.createTransport({ streamTransport: true, buffer: true });
       const result = await transport.sendMail({
         from: "dp@example.test",

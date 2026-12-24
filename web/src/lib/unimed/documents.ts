@@ -1,21 +1,9 @@
-import { prisma } from "@/lib/prisma";
-import {
-  DOCX_CONTENT_TYPE,
-  TEMPLATE_DEFINITIONS,
-  UnimedDocumentError,
-  type GeneratedDocumentKind,
-} from "./document-core";
-import {
-  loadVerifiedTemplate,
-  renderUnimedDocumentTemplate,
-} from "./document-template";
+import { and, db } from "@/lib/db";
+import { DOCX_CONTENT_TYPE, TEMPLATE_DEFINITIONS, UnimedDocumentError, type GeneratedDocumentKind } from "./document-core";
+import { loadVerifiedTemplate, renderUnimedDocumentTemplate } from "./document-template";
 import { buildUnimedDocumentValues } from "./document-values";
 
-export {
-  UnimedDocumentError,
-  buildUnimedDocumentValues,
-  renderUnimedDocumentTemplate,
-};
+export { UnimedDocumentError, buildUnimedDocumentValues, renderUnimedDocumentTemplate };
 
 export async function generateUnimedDocument(
   tenantId: string,
@@ -28,89 +16,52 @@ export async function generateUnimedDocument(
   },
 ) {
   const selectedDependentIds = options?.dependentIds;
-  const beneficiary = await prisma.unimedBeneficiary.findFirst({
-    where: {
-      id: beneficiaryId,
-      tenantId,
-      competency: { status: { in: ["ACTIVE", "PREVIOUS"] } },
-    },
-    select: {
-      fullName: true,
-      cpf: true,
-      rg: true,
-      category: true,
-      holder: { select: { fullName: true, cpf: true } },
-      dependents: {
-        ...(selectedDependentIds
-          ? { where: { id: { in: selectedDependentIds } } }
-          : {}),
-        orderBy: { sourceKey: "asc" },
-        select: { id: true, fullName: true, cpf: true },
-      },
-      address: {
-        select: {
-          addressLine: true,
-          number: true,
-          postalCode: true,
-          city: true,
-          state: true,
-        },
-      },
-      branch: {
-        select: {
-          name: true,
-          companyName: true,
-          cnpj: true,
-          addressLine: true,
-          number: true,
-          district: true,
-          city: true,
-          state: true,
-          stateRegistration: true,
-          phone: true,
-        },
-      },
-    },
-  });
+  const beneficiary = await db.orm.public.UnimedBeneficiary.where(row =>
+    and(
+      row.id.eq(beneficiaryId),
+      row.tenantId.eq(tenantId),
+      row.competency.some(competency => competency.status.in(["ACTIVE", "PREVIOUS"])),
+    ),
+  )
+    .select("fullName", "cpf", "rg", "category")
+    .include("holder", holder => holder.select("fullName", "cpf"))
+    .include("dependents", dependents =>
+      (selectedDependentIds ? dependents.where(dependent => dependent.id.in(selectedDependentIds)) : dependents)
+        .orderBy(dependent => dependent.sourceKey.asc())
+        .select("id", "fullName", "cpf"),
+    )
+    .include("address", address => address.select("addressLine", "number", "postalCode", "city", "state"))
+    .include("branch", branch =>
+      branch.select("name", "companyName", "cnpj", "addressLine", "number", "district", "city", "state", "stateRegistration", "phone"),
+    )
+    .first();
 
   if (!beneficiary) {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND", 404);
   }
-  if (
-    selectedDependentIds &&
-    beneficiary.dependents.length !== selectedDependentIds.length
-  ) {
+  if (selectedDependentIds && beneficiary.dependents.length !== selectedDependentIds.length) {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND", 404);
   }
 
   const templateReasonCode: 1 | 2 | 8 =
-    options?.reasonCode === 1 ||
-    options?.reasonCode === 2 ||
-    options?.reasonCode === 8
+    options?.reasonCode === 1 || options?.reasonCode === 2 || options?.reasonCode === 8
       ? options.reasonCode
       : typeof documentKindOrLegacyReason === "number"
-      ? documentKindOrLegacyReason
-      : documentKindOrLegacyReason === "INACTIVE_TERM"
-        ? 8
-        : beneficiary.category === "DEPENDENT"
-          ? 1
-          : 2;
+        ? documentKindOrLegacyReason
+        : documentKindOrLegacyReason === "INACTIVE_TERM"
+          ? 8
+          : beneficiary.category === "DEPENDENT"
+            ? 1
+            : 2;
   const document = buildUnimedDocumentValues(
     {
       ...beneficiary,
-      dependents: [
-        ...beneficiary.dependents,
-        ...(options?.manualDependents ?? []),
-      ],
+      dependents: [...beneficiary.dependents, ...(options?.manualDependents ?? [])],
     },
     templateReasonCode,
   );
   const template = await loadVerifiedTemplate(document.kind);
-  const bytes = await renderUnimedDocumentTemplate(
-    template,
-    document.kind,
-    document.values,
-  );
+  const bytes = await renderUnimedDocumentTemplate(template, document.kind, document.values);
 
   return {
     bytes,

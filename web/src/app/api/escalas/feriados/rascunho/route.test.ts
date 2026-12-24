@@ -1,55 +1,71 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
-import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
+import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar/calendar";
 import { EscalaError } from "@/lib/escalas/errors";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
-import { savedWorkspaceView } from "@/lib/escalas/saved-workspace-view";
+import { dbFake } from "@/test/db-fake";
+import { savedWorkspaceView } from "@/lib/escalas/workspace/saved-workspace-view";
 import { POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
   actor: { tenantId: "tenant", userId: null, moduleSessionId: "operator", admin: false },
-  get: vi.fn(), capability: vi.fn(), lock: vi.fn(), registry: vi.fn(), ready: vi.fn(),
-  find: vi.fn(), update: vi.fn(), store: vi.fn(), audit: vi.fn(), context: vi.fn(),
+  get: vi.fn(),
+  capability: vi.fn(),
+  lock: vi.fn(),
+  ready: vi.fn(),
+  context: vi.fn(),
 }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/escalas/access/access")>()),
-  requireEscalaCapability: mocks.capability, lockEscalaAccess: mocks.lock,
+  requireEscalaCapability: mocks.capability,
+  lockEscalaAccess: mocks.lock,
 }));
 vi.mock("@/lib/api/security", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: async () => null,
+  ...(await importOriginal<typeof import("@/lib/api/security")>()),
+  enforcePersistentRateLimit: async () => null,
 }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
-vi.mock("@/lib/escalas/planning-context.server", () => ({
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: mocks.get }));
+vi.mock("@/lib/escalas/workspace/planning-context.server", () => ({
   planningContext: mocks.context,
 }));
 vi.mock("@/lib/escalas/workforce/global-workforce-binding", () => ({ checkWorkforceWrite: mocks.ready }));
-vi.mock("@/lib/prisma", () => {
-  const tables = { escalaWorkspace: { findFirst: mocks.find, updateMany: mocks.update },
-    escalaRevision: { create: mocks.store }, auditLog: { create: mocks.audit },
-    escalaMunicipalHolidaySettings: { findUnique: mocks.registry } };
-  return { prisma: { ...tables, $transaction: async (run: (tx: typeof tables) => Promise<unknown>) => run(tables) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const spies = {
+  registry: dbFake.models.EscalaMunicipalHolidaySettings.first,
+  find: dbFake.models.EscalaWorkspace.first,
+  update: dbFake.models.EscalaWorkspace.updateAndCount,
+  store: dbFake.models.EscalaRevision.create,
+  audit: dbFake.models.AuditLog.create,
+};
 
 const origin = "https://example.test";
 const date = "2027-07-20";
 const target = { workspaceId: "draft", expectedRevision: 4 };
-const post = (action: string, fields: Record<string, unknown> = {}) => POST(new Request(new URL("/api/escalas/feriados/rascunho", origin), {
-  method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...target, ...fields }),
-}));
+const post = (action: string, fields: Record<string, unknown> = {}) =>
+  POST(
+    new Request(new URL("/api/escalas/feriados/rascunho", origin), {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ action, ...target, ...fields }),
+    }),
+  );
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   const settings = emptyMunicipalHolidaySettings();
   settings.ICARAIMA.holidayDates = [date];
-  mocks.registry.mockResolvedValue({ revision: 3, snapshot: settings });
-  mocks.find.mockResolvedValue({ branchCode: "02", revision: 4 });
+  spies.registry.mockResolvedValue({ revision: 3, snapshot: settings });
+  spies.find.mockResolvedValue({ branchCode: "02", revision: 4 });
   mocks.context.mockImplementation(async (_actor: unknown, _id: string, input: unknown) => input);
-  mocks.update.mockResolvedValue({ count: 1 });
+  spies.update.mockResolvedValue(1);
   const input = applyLocalHolidayCalendar(newInput("02", "Icaraíma", "2027-07", 42));
-  mocks.get.mockResolvedValue({ ...savedWorkspaceView({ id: "draft", revision: 4, status: "DRAFT", updatedAt: new Date() },
-    input, { canEdit: true, canPublish: false }), approvedPolicyVersionId: null });
+  mocks.get.mockResolvedValue({
+    ...savedWorkspaceView({ id: "draft", revision: 4, status: "DRAFT", updatedAt: new Date() }, input, { canEdit: true, canPublish: false }),
+    approvedPolicyVersionId: null,
+  });
 });
 
 describe("draft-only holiday preview and apply", () => {
@@ -58,7 +74,7 @@ describe("draft-only holiday preview and apply", () => {
     expect(response.status).toBe(200);
     const info = await response.json();
     expect(info).toMatchObject({ municipality: "ICARAIMA", dates: [{ date, before: "NONE", after: "OPEN" }], conflicts: [], changedAssignments: 0 });
-    expect(mocks.store).not.toHaveBeenCalled();
+    expect(spies.store).not.toHaveBeenCalled();
     const applied = await post("APPLY", { impactToken: info.impactToken });
     expect(applied.status).toBe(200);
     const { workspace } = await applied.json();
@@ -66,13 +82,21 @@ describe("draft-only holiday preview and apply", () => {
     expect(workspace.input.policy.holidayDates).toContain(date);
     expect(mocks.lock).toHaveBeenCalledOnce();
     expect(mocks.context).toHaveBeenCalledTimes(2);
-    expect(mocks.capability.mock.calls.map(([, capability, branch]) => [capability, branch]))
-      .toEqual([["workspace.save", "02"], ["schedule.apply", "02"]]);
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "draft", revision: 4, status: "DRAFT", tenantId: "tenant" }, data: expect.objectContaining({ revision: 5 }),
-    }));
-    expect(mocks.store).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ revision: 5, status: "DRAFT", approvedPolicyVersionId: null }) }));
-    expect(mocks.audit).toHaveBeenCalledOnce();
+    expect(mocks.capability.mock.calls.map(([, capability, branch]) => [capability, branch])).toEqual([
+      ["workspace.save", "02"],
+      ["schedule.apply", "02"],
+    ]);
+    expect(spies.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "draft", revision: 4, status: "DRAFT", tenantId: "tenant" },
+        data: expect.objectContaining({ revision: 5 }),
+      }),
+    );
+    expect(spies.store).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ revision: 5, status: "DRAFT", approvedPolicyVersionId: null }) }),
+    );
+    expect(dbFake.calls.filter(call => call.model === "EscalaRevision").every(call => call.inTransaction)).toBe(true);
+    expect(spies.audit).toHaveBeenCalledOnce();
   });
 
   it("does not load the grade context when a registry change repeats an official holiday", async () => {
@@ -80,23 +104,27 @@ describe("draft-only holiday preview and apply", () => {
     mocks.context.mockClear();
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA.holidayDates = ["2027-07-25"];
-    mocks.registry.mockResolvedValue({ revision: 4, snapshot: settings });
+    spies.registry.mockResolvedValue({ revision: 4, snapshot: settings });
     const response = await post("PREVIEW");
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toMatchObject({ dates: [], conflicts: [], changedAssignments: 0,
-      calendar: [{ date: "2027-07-25", name: "Fundação de Icaraíma", state: "OPEN" }] });
+    expect(body).toMatchObject({
+      dates: [],
+      conflicts: [],
+      changedAssignments: 0,
+      calendar: [{ date: "2027-07-25", name: "Fundação de Icaraíma", state: "OPEN" }],
+    });
     expect(body).not.toHaveProperty("impactToken");
     expect(mocks.context).not.toHaveBeenCalled();
     expect((await post("APPLY", { impactToken: earlier.impactToken })).status).toBe(409);
     expect(mocks.context).not.toHaveBeenCalled();
-    expect(mocks.store).not.toHaveBeenCalled();
+    expect(spies.store).not.toHaveBeenCalled();
   });
 
   it("loads the full context for a real closure and detects work carried into it from the day before", async () => {
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA = { holidayDates: [date], closedDates: [date] };
-    mocks.registry.mockResolvedValue({ revision: 4, snapshot: settings });
+    spies.registry.mockResolvedValue({ revision: 4, snapshot: settings });
     const { input } = await mocks.get();
     mocks.context.mockResolvedValue({
       ...input,
@@ -106,22 +134,21 @@ describe("draft-only holiday preview and apply", () => {
     const response = await post("PREVIEW");
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toMatchObject({ dates: [{ date, before: "NONE", after: "CLOSED" }],
-      conflicts: [{ date, reason: expect.stringContaining("virada de dia") }] });
+    expect(body).toMatchObject({ dates: [{ date, before: "NONE", after: "CLOSED" }], conflicts: [{ date, reason: expect.stringContaining("virada de dia") }] });
     expect(body).not.toHaveProperty("impactToken");
     expect(mocks.context).toHaveBeenCalledOnce();
-    expect(mocks.store).not.toHaveBeenCalled();
+    expect(spies.store).not.toHaveBeenCalled();
   });
 
   it("refuses a new date in the same calendar after preview and a changed workspace revision", async () => {
     const info = await (await post("PREVIEW")).json();
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA.holidayDates = ["2027-07-22"];
-    mocks.registry.mockResolvedValue({ revision: 4, snapshot: settings });
+    spies.registry.mockResolvedValue({ revision: 4, snapshot: settings });
     expect((await post("APPLY", { impactToken: info.impactToken })).status).toBe(409);
-    mocks.find.mockResolvedValue(null);
+    spies.find.mockResolvedValue(null);
     expect((await post("APPLY", { impactToken: info.impactToken })).status).toBe(409);
-    expect(mocks.store).not.toHaveBeenCalled();
+    expect(spies.store).not.toHaveBeenCalled();
   });
 
   it("lets a read-only operator see the dates without getting an apply token", async () => {
@@ -135,7 +162,7 @@ describe("draft-only holiday preview and apply", () => {
     expect(info).not.toHaveProperty("impactToken");
     expect((await post("APPLY", { impactToken: editorPreview.impactToken })).status).toBe(403);
     expect(mocks.lock).not.toHaveBeenCalled();
-    expect(mocks.store).not.toHaveBeenCalled();
+    expect(spies.store).not.toHaveBeenCalled();
   });
 
   it("rejects operational permission loss or a submitted input, and leaves publications frozen", async () => {
@@ -146,6 +173,6 @@ describe("draft-only holiday preview and apply", () => {
     const current = await mocks.get();
     mocks.get.mockResolvedValue({ ...current, status: "PUBLISHED" });
     expect((await post("PREVIEW")).status).toBe(409);
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(spies.update).not.toHaveBeenCalled();
   });
 });

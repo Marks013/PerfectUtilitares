@@ -1,10 +1,6 @@
-import type { Prisma } from "@/generated/prisma/client";
-import type {
-  ParsedAddress,
-  ParsedBeneficiary,
-  ParsedInvoiceItem,
-  ParsedUnimedSource,
-} from "@/lib/unimed/importer";
+import type { ModelFields, Transaction } from "@/lib/db";
+import { toDateOnly } from "@/lib/db-values";
+import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem, ParsedUnimedSource } from "@/lib/unimed/importer";
 import type { CoreImportSource } from "@/lib/unimed/publisher-maintenance";
 import type { UnimedReconciliation } from "@/lib/unimed/reconcile";
 
@@ -60,14 +56,15 @@ export class UnimedPublishError extends Error {
   }
 }
 
+/** Valor de coluna `@db.Date`; uma data inválida interrompe a publicação, como antes. */
 export function dateOnly(value: string) {
-  return new Date(`${value}T00:00:00.000Z`);
+  return toDateOnly(new Date(`${value}T00:00:00.000Z`));
 }
 
+type SnapshotPayload = ModelFields["UnimedImportSnapshot"]["payload"];
+
 export function sourceWarningCount<T>(source: ParsedUnimedSource<T>) {
-  return source.diagnostics.filter(
-    (diagnostic) => diagnostic.severity === "WARNING",
-  ).length;
+  return source.diagnostics.filter(diagnostic => diagnostic.severity === "WARNING").length;
 }
 
 export function sourceSummary<T>(source: ParsedUnimedSource<T>) {
@@ -84,10 +81,10 @@ export function hasAddressValue(address: ParsedBeneficiary["address"]) {
 }
 
 export function snapshotPayload<T>(source: ParsedUnimedSource<T>) {
-  return source as unknown as Prisma.InputJsonValue;
+  return source as unknown as SnapshotPayload;
 }
 
-export function readSnapshot<T>(payload: Prisma.JsonValue): ParsedUnimedSource<T> {
+export function readSnapshot<T>(payload: SnapshotPayload): ParsedUnimedSource<T> {
   if (
     !payload ||
     typeof payload !== "object" ||
@@ -97,24 +94,15 @@ export function readSnapshot<T>(payload: Prisma.JsonValue): ParsedUnimedSource<T
     !("checksum" in payload) ||
     typeof payload.checksum !== "string"
   ) {
-    throw new UnimedPublishError(
-      "IMPORT_REJECTED",
-      "O snapshot normalizado da competência está inválido.",
-    );
+    throw new UnimedPublishError("IMPORT_REJECTED", "O snapshot normalizado da competência está inválido.");
   }
   return payload as unknown as ParsedUnimedSource<T>;
 }
 
-export function requireMapValue<K, V>(
-  map: ReadonlyMap<K, V>,
-  key: K,
-): V {
+export function requireMapValue<K, V>(map: ReadonlyMap<K, V>, key: K): V {
   const value = map.get(key);
   if (value === undefined) {
-    throw new UnimedPublishError(
-      "IMPORT_REJECTED",
-      "A publicação encontrou dados internos inconsistentes.",
-    );
+    throw new UnimedPublishError("IMPORT_REJECTED", "A publicação encontrou dados internos inconsistentes.");
   }
   return value;
 }
@@ -154,4 +142,25 @@ export function incompleteSummary(): PublishUnimedResult["summary"] {
       dependentsLinkedFromPreviousCompetency: 0,
     },
   };
+}
+
+/**
+ * Uma competência existente não é regravada: a escrita invalidaria a versão da
+ * planilha sem mudar nada. Chame com o bloqueio de publicação da empresa.
+ */
+export async function findOrCreateCompetency(tx: Transaction, tenantId: string, year: number, month: number) {
+  const competencies = tx.orm.public.UnimedCompetency.select("id");
+  return (await competencies.first({ tenantId, year, month })) ?? competencies.create({ tenantId, year, month, status: "DRAFT" });
+}
+
+/** SQLSTATE ou código `RUNTIME.*`/`ORM.*` para o log, sem mensagem nem parâmetros. */
+export function databaseErrorCode(error: unknown) {
+  let current = error;
+  for (let depth = 0; depth < 8 && typeof current === "object" && current !== null; depth += 1) {
+    const { cause, code, sqlState } = current as { cause?: unknown; code?: unknown; sqlState?: unknown };
+    if (typeof sqlState === "string") return sqlState;
+    if (typeof code === "string" && /^(RUNTIME|ORM)\./.test(code)) return code;
+    current = cause;
+  }
+  return undefined;
 }

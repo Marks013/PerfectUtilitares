@@ -4,12 +4,15 @@ import { ScheduleWorkbookContentError } from "./schedule-workbook-errors";
 /** Quem está em cada linha do arquivo, para a tela. Só vai na resposta a quem importa, nunca em log ou auditoria. */
 export type WorkbookLinePeople = Map<number, { registration?: string; name?: string }>;
 
-type Notices = Partial<Pick<ScheduleWorkbookPreview, "publicationIssues" | "markingWarnings" | "holidayRestWarnings"
-  | "absenceWarnings" | "missingPeopleWarnings" | "ignoredRows">>;
+type Notices = Partial<
+  Pick<ScheduleWorkbookPreview, "publicationIssues" | "markingWarnings" | "holidayRestWarnings" | "absenceWarnings" | "missingPeopleWarnings" | "ignoredRows">
+>;
 const notices = ["publicationIssues", "markingWarnings", "holidayRestWarnings", "absenceWarnings", "missingPeopleWarnings", "ignoredRows"] as const;
 
-const withPeople = (diagnostics: ScheduleWorkbookDiagnostics, people: WorkbookLinePeople): ScheduleWorkbookDiagnostics =>
-  ({ ...diagnostics, issues: diagnostics.issues.map(issue => ({ ...issue, ...people.get(issue.line) })) });
+const withPeople = (diagnostics: ScheduleWorkbookDiagnostics, people: WorkbookLinePeople): ScheduleWorkbookDiagnostics => ({
+  ...diagnostics,
+  issues: diagnostics.issues.map(issue => ({ ...issue, ...people.get(issue.line) })),
+});
 
 export function nameWorkbookNotices<T extends object>(result: T & Notices, people: WorkbookLinePeople): T {
   const named = { ...result };

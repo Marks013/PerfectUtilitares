@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertNoNewManualHolidayRest, decemberHolidayRestDates, hasBlockingDecemberHolidayRest, introducesDecemberHolidayRest } from "./holiday-rest";
-import { scopedMonthDraft } from "../scoped-month-draft";
+import { scopedMonthDraft } from "../workspace/scoped-month-draft";
 import type { EscalaAssignment, EscalaInput } from "../types";
 
 describe("manual holiday rest", () => {
@@ -23,8 +23,9 @@ describe("manual holiday rest", () => {
   it("does not turn an official holiday into a new manual rest", () => {
     const existing = scopedMonthDraft("07", "2027-01");
     const day = { employeeId: "person", date: "2027-01-01", kind: "OFF" as const };
-    expect(() => assertNoNewManualHolidayRest(existing, { ...existing, assignments: [day] }))
-      .toThrow("Não é possível criar ou mover uma folga manualmente para um feriado.");
+    expect(() => assertNoNewManualHolidayRest(existing, { ...existing, assignments: [day] })).toThrow(
+      "Não é possível criar ou mover uma folga manualmente para um feriado.",
+    );
     const previouslyScheduled = { ...existing, assignments: [day] };
     expect(() => assertNoNewManualHolidayRest(previouslyScheduled, previouslyScheduled)).not.toThrow();
   });
@@ -36,9 +37,9 @@ describe("manual holiday rest", () => {
     input.policy.holidayDates = ["2027-05-01"];
     const after = { ...input, assignments: [{ employeeId: "person", date: "2027-05-01", kind: "OFF" as const }] };
     expect(() => assertNoNewManualHolidayRest(input, after)).not.toThrow();
-    expect(() => assertNoNewManualHolidayRest(input, { ...after, policy: { ...after.policy,
-      paidHolidayDates: ["2027-05-01"], closedDates: ["2027-05-01"],
-    } })).toThrow("feriado");
+    expect(() =>
+      assertNoNewManualHolidayRest(input, { ...after, policy: { ...after.policy, paidHolidayDates: ["2027-05-01"], closedDates: ["2027-05-01"] } }),
+    ).toThrow("feriado");
   });
 });
 
@@ -48,11 +49,26 @@ describe("December holiday rest during recalculation", () => {
     return {
       ...input,
       generationMode: "DAYS_AND_HOURS",
-      employees: [{
-        id: "person", registration: "0001", name: "Pessoa de teste", sector: "Reposição", role: "Repositor",
-        weeklyHours: 40, shiftIds: [], activeFrom: input.startDate, offMode: "VARIABLE", fixedOffDays: [],
-        offPattern: "ANY", maxConsecutiveSundays: 2, sundayRestRule: "COMMERCE", preferredOffDays: [], historyKnown: false, history: [],
-      }],
+      employees: [
+        {
+          id: "person",
+          registration: "0001",
+          name: "Pessoa de teste",
+          sector: "Reposição",
+          role: "Repositor",
+          weeklyHours: 40,
+          shiftIds: [],
+          activeFrom: input.startDate,
+          offMode: "VARIABLE",
+          fixedOffDays: [],
+          offPattern: "ANY",
+          maxConsecutiveSundays: 2,
+          sundayRestRule: "COMMERCE",
+          preferredOffDays: [],
+          historyKnown: false,
+          history: [],
+        },
+      ],
       assignments: [{ employeeId: "person", date: `${month}-24`, kind: "OFF", locked: false }],
     };
   }
@@ -77,14 +93,11 @@ describe("December holiday rest during recalculation", () => {
     expect(hasBlockingDecemberHolidayRest(saved, saved)).toBe(false);
   });
 
-  it.each([{ locked: true }, { monthlyCarry: true }] satisfies Partial<EscalaAssignment>[])(
-    "preserves a saved protected rest (%j)",
-    (protection) => {
-      const saved = fixture();
-      saved.assignments[0] = { ...saved.assignments[0], ...protection };
-      expect(hasBlockingDecemberHolidayRest(saved, saved)).toBe(false);
-    },
-  );
+  it.each([{ locked: true }, { monthlyCarry: true }] satisfies Partial<EscalaAssignment>[])("preserves a saved protected rest (%j)", protection => {
+    const saved = fixture();
+    saved.assignments[0] = { ...saved.assignments[0], ...protection };
+    expect(hasBlockingDecemberHolidayRest(saved, saved)).toBe(false);
+  });
 
   it("treats a missing legacy lock as protected only for operators", () => {
     const saved = fixture();

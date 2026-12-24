@@ -7,7 +7,9 @@ it("limits simultaneous thumbnails and skips pages that leave the viewport while
   const first = new Promise<void>((_, reject) => {
     cancelFirst = () => reject(new Error("Página cancelada"));
   });
-  const second = new Promise<void>((resolve) => { finishSecond = resolve; });
+  const second = new Promise<void>(resolve => {
+    finishSecond = resolve;
+  });
   const visible = vi.fn(async () => {});
   const hidden = vi.fn(async () => {});
 

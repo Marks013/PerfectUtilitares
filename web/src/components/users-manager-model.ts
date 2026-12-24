@@ -59,12 +59,8 @@ const emailField = z
   .min(1, "Informe o e-mail.")
   .check(z.email("Informe um e-mail válido, como nome@empresa.com."))
   .max(254, "O e-mail deve ter no máximo 254 caracteres.")
-  .transform((value) => value.toLowerCase());
-const nameField = z
-  .string()
-  .trim()
-  .min(2, "Informe o nome com pelo menos 2 caracteres.")
-  .max(120, "O nome deve ter no máximo 120 caracteres.");
+  .transform(value => value.toLowerCase());
+const nameField = z.string().trim().min(2, "Informe o nome com pelo menos 2 caracteres.").max(120, "O nome deve ter no máximo 120 caracteres.");
 
 export const userEditSchema = z.object({
   tenantId: tenantIdField,
@@ -82,11 +78,7 @@ export const invitationFormSchema = z.object({
 });
 
 export const tenantFormSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, "Informe o nome da empresa com pelo menos 2 caracteres.")
-    .max(120, "O nome da empresa deve ter no máximo 120 caracteres."),
+  name: z.string().trim().min(2, "Informe o nome da empresa com pelo menos 2 caracteres.").max(120, "O nome da empresa deve ter no máximo 120 caracteres."),
   slug: z
     .string()
     .trim()
@@ -102,10 +94,7 @@ export type InvitationFormValues = z.output<typeof invitationFormSchema>;
 export type TenantFormInput = z.input<typeof tenantFormSchema>;
 export type TenantFormValues = z.output<typeof tenantFormSchema>;
 
-export function userEditDefaults(
-  user: ManagedUser,
-  tenantId = "",
-): UserEditInput {
+export function userEditDefaults(user: ManagedUser, tenantId = ""): UserEditInput {
   return {
     tenantId: user.tenantId ?? tenantId,
     email: user.email,
@@ -169,12 +158,11 @@ export function makeSlug(value: string) {
     .slice(0, 80);
 }
 
-export const getErrorMessage = (response: Response, fallback = "Falha na operação") =>
-  readResponseErrorMessage(response, fallback);
+export const getErrorMessage = (response: Response, fallback = "Falha na operação") => readResponseErrorMessage(response, fallback);
 
 export function getFormErrorMessages(errors: Record<string, unknown>) {
   return Object.values(errors)
-    .map((error) => {
+    .map(error => {
       if (!error || typeof error !== "object" || !("message" in error)) {
         return null;
       }

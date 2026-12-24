@@ -3,11 +3,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Activity, CalendarDays, FileText, ImageIcon, TimerReset } from "lucide-react";
 import { useState } from "react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import styles from "./portal-admin.module.css";
-import { dangerNotice, secondaryButtonClass } from "@/components/ui/classes";
+import { type UserStatus, userStatusLabel } from "./users-manager-model";
+import { dangerNotice } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
 
 type UsagePeriod = "day" | "month" | "year";
-type UserStatus = "ACTIVE" | "BLOCKED" | "BANNED";
 
 type UsageResponse = {
   period: UsagePeriod;
@@ -39,32 +41,16 @@ function formatBytes(value: string) {
   const bytes = Number(value);
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
-  const index = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1,
-  );
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const amount = bytes / 1024 ** index;
   return `${amount.toLocaleString("pt-BR", {
     maximumFractionDigits: index === 0 ? 0 : 1,
   })} ${units[index]}`;
 }
 
-function statusLabel(status: UserStatus) {
-  return {
-    ACTIVE: "Ativo",
-    BLOCKED: "Bloqueado",
-    BANNED: "Banido",
-  }[status];
-}
-
 type UsagePage = { direction: "after" | "before"; cursor: string } | null;
 
-async function loadUsage(
-  period: UsagePeriod,
-  search: string,
-  page: UsagePage,
-  signal: AbortSignal,
-): Promise<UsageResponse> {
+async function loadUsage(period: UsagePeriod, search: string, page: UsagePage, signal: AbortSignal): Promise<UsageResponse> {
   const params = new URLSearchParams({ period });
   if (search) params.set("q", search);
   if (page) params.set(page.direction, page.cursor);
@@ -86,8 +72,7 @@ export function UserUsagePanel() {
     staleTime: 30_000,
   });
 
-  const totalOperations =
-    usage.data?.users.reduce((total, user) => total + user.total, 0) ?? 0;
+  const totalOperations = usage.data?.users.reduce((total, user) => total + user.total, 0) ?? 0;
   const previousCursor = usage.data?.previousCursor;
   const nextCursor = usage.data?.nextCursor;
 
@@ -99,14 +84,12 @@ export function UserUsagePanel() {
             <Activity className="size-5 text-app-teal" aria-hidden="true" />
             <h2 className="font-semibold app-text">Uso por usuário</h2>
           </div>
-          <p className="mt-1 text-sm app-text-muted">
-            Contagem de operações concluídas, sem armazenar o conteúdo dos arquivos.
-          </p>
+          <p className="mt-1 text-sm app-text-muted">Contagem de operações concluídas, sem armazenar o conteúdo dos arquivos.</p>
         </div>
 
         <fieldset className="inline-flex w-fit app-radius-md border app-border app-bg-surface p-1">
           <legend className="sr-only">Período de uso</legend>
-          {periods.map((item) => (
+          {periods.map(item => (
             <button
               key={item.value}
               type="button"
@@ -116,9 +99,7 @@ export function UserUsagePanel() {
               }}
               aria-pressed={period === item.value}
               className={`rounded px-3 py-1.5 text-sm font-medium transition ${
-                period === item.value
-                  ? "app-action-fill text-white app-shadow"
-                  : "app-text-muted hover:bg-app-surface-strong hover:text-app-fg"
+                period === item.value ? "app-action-fill text-white app-shadow" : "app-text-muted hover:bg-app-surface-strong hover:text-app-fg"
               }`}
             >
               {item.label}
@@ -128,7 +109,7 @@ export function UserUsagePanel() {
       </div>
       <form
         className="flex flex-wrap items-end gap-2 border-b app-border px-4 py-3"
-        onSubmit={(event) => {
+        onSubmit={event => {
           event.preventDefault();
           const submitted = new FormData(event.currentTarget).get("usuario-uso");
           setSearch(typeof submitted === "string" ? submitted.trim() : "");
@@ -137,16 +118,11 @@ export function UserUsagePanel() {
       >
         <label className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-sm app-text">
           Buscar no uso por nome ou e-mail
-          <input
-            name="usuario-uso"
-            type="search"
-            maxLength={120}
-            className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3"
-          />
+          <input name="usuario-uso" type="search" maxLength={120} className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3" />
         </label>
-        <button type="submit" className={secondaryButtonClass}>
+        <Button type="submit" variant="secondary">
           Buscar uso
-        </button>
+        </Button>
         {search ? (
           <button
             type="reset"
@@ -164,13 +140,9 @@ export function UserUsagePanel() {
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b app-border px-4 py-3 text-sm app-text-muted">
         <span className="inline-flex items-center gap-1.5">
           <CalendarDays className="size-4" aria-hidden="true" />
-          {periods.find((item) => item.value === period)?.label}
+          {periods.find(item => item.value === period)?.label}
         </span>
-        {usage.data ? (
-          <span className="font-medium app-text">
-            {totalOperations.toLocaleString("pt-BR")} operações nesta página
-          </span>
-        ) : null}
+        {usage.data ? <span className="font-medium app-text">{totalOperations.toLocaleString("pt-BR")} operações nesta página</span> : null}
       </div>
 
       {usage.isPending ? (
@@ -180,7 +152,7 @@ export function UserUsagePanel() {
         </div>
       ) : usage.isError ? (
         <div role="alert" className={`m-4 ${dangerNotice}`}>
-          {usage.error.message}
+          {clientErrorMessage(usage.error)}
         </div>
       ) : !usage.data.users.length ? (
         <p className="p-4 text-sm app-text-muted">Nenhum usuário nesta página.</p>
@@ -199,7 +171,7 @@ export function UserUsagePanel() {
               </tr>
             </thead>
             <tbody>
-              {usage.data.users.map((user) => (
+              {usage.data.users.map(user => (
                 <tr key={user.id} className="border-t app-border">
                   <td className="px-4 py-3">
                     <div className="font-medium app-text">{user.name}</div>
@@ -207,31 +179,15 @@ export function UserUsagePanel() {
                       {user.email} · {user.tenant?.name ?? "Sem empresa"}
                     </div>
                   </td>
-                  <td className="px-4 py-3">{statusLabel(user.status)}</td>
-                  <td className="px-4 py-3 text-right">
-                    {user.modules.JORNADA.toLocaleString("pt-BR")}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {user.modules.FOTOS.toLocaleString("pt-BR")}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {user.modules.PDF.toLocaleString("pt-BR")}
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold app-text">
-                    {user.total.toLocaleString("pt-BR")}
-                  </td>
+                  <td className="px-4 py-3">{userStatusLabel(user.status)}</td>
+                  <td className="px-4 py-3 text-right">{user.modules.JORNADA.toLocaleString("pt-BR")}</td>
+                  <td className="px-4 py-3 text-right">{user.modules.FOTOS.toLocaleString("pt-BR")}</td>
+                  <td className="px-4 py-3 text-right">{user.modules.PDF.toLocaleString("pt-BR")}</td>
+                  <td className="px-4 py-3 text-right font-semibold app-text">{user.total.toLocaleString("pt-BR")}</td>
                   <td className="px-4 py-3 text-right app-text-muted">
                     <span className="inline-flex items-center justify-end gap-1">
-                      {user.modules.PDF > 0 ? (
-                        <FileText className="size-3.5" aria-hidden="true" />
-                      ) : (
-                        <ImageIcon className="size-3.5" aria-hidden="true" />
-                      )}
-                      {formatBytes(
-                        (
-                          BigInt(user.inputBytes) + BigInt(user.outputBytes)
-                        ).toString(),
-                      )}
+                      {user.modules.PDF > 0 ? <FileText className="size-3.5" aria-hidden="true" /> : <ImageIcon className="size-3.5" aria-hidden="true" />}
+                      {formatBytes((BigInt(user.inputBytes) + BigInt(user.outputBytes)).toString())}
                     </span>
                   </td>
                 </tr>
@@ -243,19 +199,19 @@ export function UserUsagePanel() {
       {page || nextCursor || previousCursor ? (
         <nav aria-label="Páginas de uso" className="flex flex-wrap gap-2 border-t app-border px-4 py-3">
           {page ? (
-            <button type="button" onClick={() => setPage(null)} className={secondaryButtonClass}>
+            <Button type="button" onClick={() => setPage(null)} variant="secondary">
               Primeira página de uso
-            </button>
+            </Button>
           ) : null}
           {previousCursor ? (
-            <button type="button" onClick={() => setPage({ direction: "before", cursor: previousCursor })} className={secondaryButtonClass}>
+            <Button type="button" onClick={() => setPage({ direction: "before", cursor: previousCursor })} variant="secondary">
               Página de uso anterior
-            </button>
+            </Button>
           ) : null}
           {nextCursor ? (
-            <button type="button" onClick={() => setPage({ direction: "after", cursor: nextCursor })} className={secondaryButtonClass}>
+            <Button type="button" onClick={() => setPage({ direction: "after", cursor: nextCursor })} variant="secondary">
               Próxima página de uso
-            </button>
+            </Button>
           ) : null}
         </nav>
       ) : null}

@@ -1,16 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import {
-  Check,
-  Clipboard,
-  FileSpreadsheet,
-  KeyRound,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { Check, Clipboard, FileSpreadsheet, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 
 type Device = {
   id: string;
@@ -33,191 +27,147 @@ function dateTime(value: string | null) {
   }).format(new Date(value));
 }
 
-async function responseMessage(response: Response) {
-  try {
-    const body = (await response.json()) as {
-      error?: { message?: string };
-    };
-    return body.error?.message ?? "Não foi possível concluir esta ação.";
-  } catch {
-    return "Não foi possível concluir esta ação.";
+const devicesKey = ["unimed-excel-devices"] as const;
+type DeviceList = { devices: Device[]; canIssueFullScope: boolean };
+
+/** Fetches one of the device routes, turning a refusal into the server's message. */
+async function deviceRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { credentials: "same-origin", ...init });
+  if (response.ok) {
+    // An answer that cannot be read is a failure, never an empty list.
+    return (await response.json().catch(() => {
+      throw new Error("Não foi possível concluir esta ação.");
+    })) as T;
   }
+  const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+  throw new Error(body?.error?.message ?? "Não foi possível concluir esta ação.");
 }
 
-export function UnimedExcelDevices() {
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [label, setLabel] = useState("Planilha de apoio");
-  const [expiresInDays, setExpiresInDays] = useState(180);
-  const [canIssueFullScope, setCanIssueFullScope] = useState(false);
-  const [fullScope, setFullScope] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+/** O código recém-emitido fica com quem chama: recarregar as configurações desmonta este painel. */
+export function UnimedExcelDevices({ token, onToken: setToken }: { token: string | null; onToken: (token: string | null) => void }) {
+  const queryClient = useQueryClient();
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const { register, handleSubmit, control } = useForm({
+    defaultValues: { label: "Planilha de apoio", expiresInDays: "180", fullScope: false },
+  });
+  const label = useWatch({ control, name: "label" });
 
-  const loadDevices = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await fetch("/api/unimed/excel/devices", {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (!response.ok) throw new Error(await responseMessage(response));
-      const body = (await response.json()) as {
-        devices: Device[];
-        canIssueFullScope: boolean;
-      };
-      setDevices(body.devices);
-      setCanIssueFullScope(body.canIssueFullScope);
-    } catch (error) {
-      setFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Não foi possível carregar as autorizações.",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const list = useQuery({
+    queryKey: devicesKey,
+    queryFn: ({ signal }) => deviceRequest<DeviceList>("/api/unimed/excel/devices", { cache: "no-store", signal }),
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const devices = list.data?.devices ?? [];
+  const canIssueFullScope = list.data?.canIssueFullScope ?? false;
+  const loading = list.isFetching;
+  const loadError = list.isError && !list.isFetching ? clientErrorMessage(list.error, "Não foi possível carregar as autorizações.") : null;
+  const shown: Feedback = feedback ?? (loadError ? { tone: "error", message: loadError } : null);
+  const update = (change: (devices: Device[]) => Device[]) =>
+    queryClient.setQueryData<DeviceList>(devicesKey, current => current && { ...current, devices: change(current.devices) });
+  const fail = (error: unknown, fallback: string) => setFeedback({ tone: "error", message: clientErrorMessage(error, fallback) });
 
-  useEffect(() => {
-    void loadDevices();
-  }, [loadDevices]);
-
-  async function createDevice() {
-    setSaving(true);
-    setToken(null);
-    setCopied(false);
-    setFeedback(null);
-    try {
-      const response = await fetch("/api/unimed/excel/devices", {
+  const create = useMutation({
+    mutationFn: (body: { label: string; expiresInDays: number; snapshotScope: Device["snapshotScope"] }) =>
+      deviceRequest<{ device: Device; token: string }>("/api/unimed/excel/devices", {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label,
-          expiresInDays,
-          snapshotScope: canIssueFullScope && fullScope ? "FULL" : "CALCULATION",
-        }),
-      });
-      if (!response.ok) throw new Error(await responseMessage(response));
-      const body = (await response.json()) as { device: Device; token: string };
-      setDevices((current) => [body.device, ...current]);
-      setToken(body.token);
-      setFeedback({
-        tone: "success",
-        message: "Autorização criada. Use o código abaixo na planilha.",
-      });
-    } catch (error) {
-      setFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Não foi possível criar a autorização.",
-      });
-    } finally {
-      setSaving(false);
-    }
-  }
+        body: JSON.stringify(body),
+      }),
+    onMutate: () => {
+      setToken(null);
+      setCopied(false);
+      setFeedback(null);
+    },
+    onSuccess: created => {
+      if (queryClient.getQueryData(devicesKey)) update(current => [created.device, ...current]);
+      else void list.refetch();
+      setToken(created.token);
+      setFeedback({ tone: "success", message: "Autorização criada. Use o código abaixo na planilha." });
+    },
+    onError: error => fail(error, "Não foi possível criar a autorização."),
+  });
+  const saving = create.isPending;
 
-  async function revokeDevice(id: string) {
-    setRevokingId(id);
-    setFeedback(null);
-    try {
-      const response = await fetch(`/api/unimed/excel/devices/${id}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-      });
-      if (!response.ok) throw new Error(await responseMessage(response));
+  const revoke = useMutation({
+    mutationFn: (id: string) => deviceRequest(`/api/unimed/excel/devices/${id}`, { method: "DELETE" }),
+    onMutate: () => setFeedback(null),
+    onSuccess: (_result, id) => {
       const revokedAt = new Date().toISOString();
-      setDevices((current) =>
-        current.map((device) =>
-          device.id === id ? { ...device, revokedAt } : device,
-        ),
-      );
+      update(current => current.map(device => (device.id === id ? { ...device, revokedAt } : device)));
       setFeedback({ tone: "success", message: "Autorização revogada." });
-    } catch (error) {
-      setFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Não foi possível revogar a autorização.",
-      });
-    } finally {
-      setRevokingId(null);
-    }
-  }
+    },
+    onError: error => fail(error, "Não foi possível revogar a autorização."),
+  });
+  const revokingId = revoke.isPending ? revoke.variables : null;
+
+  const createDevice = handleSubmit(values =>
+    create.mutate({
+      label: values.label,
+      expiresInDays: Number(values.expiresInDays),
+      snapshotScope: canIssueFullScope && values.fullScope ? "FULL" : "CALCULATION",
+    }),
+  );
 
   async function copyToken() {
     if (!token) return;
-    await navigator.clipboard.writeText(token);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setFeedback({ tone: "error", message: "Não foi possível copiar. Selecione o código e copie manualmente." });
+    }
   }
 
   return (
-    <section
-      id="config-excel-section"
-      className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6"
-    >
+    <section id="config-excel-section" className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-teal-soft text-app-teal">
             <FileSpreadsheet className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 className="text-lg font-black text-app-fg">
-              Planilha de apoio offline
-            </h2>
+            <h2 className="text-lg font-black text-app-fg">Planilha de apoio offline</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-app-muted">
-              Novas autorizações baixam dados de cálculo sem CPF, RG, endereços
-              ou consignados. A autorização permite somente leitura e pode ser
-              revogada a qualquer momento.
+              Novas autorizações baixam dados de cálculo sem CPF, RG, endereços ou consignados. A autorização permite somente leitura e pode ser revogada a
+              qualquer momento.
             </p>
           </div>
         </div>
         <button
           type="button"
-          onClick={() => void loadDevices()}
+          onClick={() => {
+            setFeedback(null);
+            void list.refetch();
+          }}
           disabled={loading}
           title="Atualizar autorizações"
           className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-app-border bg-app-surface text-app-fg transition hover:border-app-teal disabled:opacity-50"
         >
-          <RefreshCw
-            className={`size-4 ${loading ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
+          <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           <span className="sr-only">Atualizar autorizações</span>
         </button>
       </div>
 
       <div className="mt-6 grid gap-4 md:grid-cols-[minmax(0,1fr)_11rem_auto] md:items-end">
         <label className="block">
-          <span className="text-sm font-black text-app-fg">
-            Nome desta planilha
-          </span>
+          <span className="text-sm font-black text-app-fg">Nome desta planilha</span>
           <input
-            value={label}
             maxLength={80}
-            onChange={(event) => setLabel(event.target.value)}
+            {...register("label")}
             className="mt-2 min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 text-sm font-semibold text-app-fg outline-none focus:border-app-teal"
           />
         </label>
         <label className="block">
-          <span className="text-sm font-black text-app-fg">
-            Validade em dias
-          </span>
+          <span className="text-sm font-black text-app-fg">Validade em dias</span>
           <input
             type="number"
             min={7}
             max={365}
-            value={expiresInDays}
-            onChange={(event) => setExpiresInDays(Number(event.target.value))}
+            {...register("expiresInDays")}
             className="mt-2 min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 text-sm font-semibold text-app-fg outline-none focus:border-app-teal"
           />
         </label>
@@ -227,33 +177,24 @@ export function UnimedExcelDevices() {
           disabled={saving || label.trim().length < 2}
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-4 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {saving ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Plus className="size-4" aria-hidden="true" />
-          )}
+          {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
           Autorizar planilha
         </button>
       </div>
 
       {canIssueFullScope ? (
         <label className="mt-4 flex items-start gap-2 text-sm text-app-fg">
-          <input
-            type="checkbox"
-            checked={fullScope}
-            onChange={(event) => setFullScope(event.target.checked)}
-            className="mt-1"
-          />
+          <input type="checkbox" {...register("fullScope")} className="mt-1" />
           <span>Autorizar dados completos, incluindo documentos, endereços e consignados.</span>
         </label>
       ) : null}
 
-      {feedback ? (
+      {shown ? (
         <p
-          role={feedback.tone === "error" ? "alert" : "status"}
-          className={`mt-4 rounded-xl px-4 py-3 text-sm font-bold ${feedback.tone === "error" ? "bg-app-danger-soft text-app-danger-text" : "bg-app-success-soft text-app-success"}`}
+          role={shown.tone === "error" ? "alert" : "status"}
+          className={`mt-4 rounded-xl px-4 py-3 text-sm font-bold ${shown.tone === "error" ? "bg-app-danger-soft text-app-danger-text" : "bg-app-success-soft text-app-success"}`}
         >
-          {feedback.message}
+          {shown.message}
         </p>
       ) : null}
 
@@ -264,52 +205,38 @@ export function UnimedExcelDevices() {
             Código exibido somente agora
           </div>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <code className="min-w-0 flex-1 overflow-x-auto app-radius-lg bg-app-input px-3 py-2.5 text-xs text-app-fg">
-              {token}
-            </code>
+            <code className="min-w-0 flex-1 overflow-x-auto app-radius-lg bg-app-input px-3 py-2.5 text-xs text-app-fg">{token}</code>
             <button
               type="button"
               onClick={() => void copyToken()}
               className="inline-flex min-h-10 items-center justify-center gap-2 app-radius-lg bg-app-action-green px-4 text-sm font-black text-app-action-text"
             >
-              {copied ? (
-                <Check className="size-4" aria-hidden="true" />
-              ) : (
-                <Clipboard className="size-4" aria-hidden="true" />
-              )}
+              {copied ? <Check className="size-4" aria-hidden="true" /> : <Clipboard className="size-4" aria-hidden="true" />}
               {copied ? "Copiado" : "Copiar"}
             </button>
           </div>
           <p className="mt-2 text-xs leading-5 text-app-muted">
-            Depois de fechar esta página, o código não poderá ser recuperado.
-            Uma nova autorização pode ser criada sem afetar as anteriores.
+            Depois de fechar esta página, o código não poderá ser recuperado. Uma nova autorização pode ser criada sem afetar as anteriores.
           </p>
         </div>
       ) : null}
 
       <div className="mt-6 divide-y divide-app-border border-y border-app-border">
-        {loading ? (
+        {list.isPending ? (
           <div className="flex min-h-24 items-center justify-center gap-2 text-sm font-bold text-app-muted">
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             Carregando autorizações…
           </div>
         ) : devices.length === 0 ? (
-          <p className="py-6 text-sm text-app-muted">
-            Nenhuma planilha foi autorizada ainda.
-          </p>
+          <p className="py-6 text-sm text-app-muted">Nenhuma planilha foi autorizada ainda.</p>
         ) : (
-          devices.map((device) => {
+          devices.map(device => {
             const active = !device.revokedAt && new Date(device.expiresAt) > new Date();
             return (
-              <div
-                key={device.id}
-                className="grid gap-3 py-4 md:grid-cols-[minmax(0,1fr)_minmax(11rem,auto)_auto] md:items-center"
-              >
+              <div key={device.id} className="grid gap-3 py-4 md:grid-cols-[minmax(0,1fr)_minmax(11rem,auto)_auto] md:items-center">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-sm font-black text-app-fg">
-                      {device.label}
-                    </p>
+                    <p className="truncate text-sm font-black text-app-fg">{device.label}</p>
                     <span
                       className={`rounded-full px-2 py-1 text-[0.68rem] font-black uppercase ${active ? "bg-app-success-soft text-app-success" : "bg-app-danger-soft text-app-danger-text"}`}
                     >
@@ -318,20 +245,19 @@ export function UnimedExcelDevices() {
                   </div>
                   <p className="mt-1 text-xs text-app-muted">
                     {device.snapshotScope === "FULL" ? "Dados completos" : "Dados de cálculo"}
-                    {" · "}{device.tokenPrefix} · validade até {dateTime(device.expiresAt)}
+                    {" · "}
+                    {device.tokenPrefix} · validade até {dateTime(device.expiresAt)}
                   </p>
                 </div>
                 <p className="text-xs text-app-muted">
                   Última sincronização
-                  <span className="mt-1 block font-bold text-app-fg">
-                    {dateTime(device.lastUsedAt)}
-                  </span>
+                  <span className="mt-1 block font-bold text-app-fg">{dateTime(device.lastUsedAt)}</span>
                 </p>
                 {active ? (
                   <button
                     type="button"
                     title="Revogar autorização"
-                    onClick={() => void revokeDevice(device.id)}
+                    onClick={() => revoke.mutate(device.id)}
                     disabled={revokingId === device.id}
                     className="inline-flex size-10 items-center justify-center rounded-xl bg-app-danger text-white transition hover:brightness-110 disabled:opacity-50"
                   >

@@ -6,8 +6,12 @@ const INVISIBLE_OR_CONTROL = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorabl
 /** Returns a tenant-local lookup key, never a role, grant, tenant or display name. */
 export function normalizeEscalaOperatorUsername(value: unknown): string | null {
   if (typeof value !== "string" || value.length > MAX_RAW_LENGTH || INVISIBLE_OR_CONTROL.test(value)) return null;
-  const normalized = value.normalize("NFKC").trim().replace(/\p{Zs}+/gu, " ").toLowerCase().normalize("NFKC");
-  if (!normalized || INVISIBLE_OR_CONTROL.test(normalized)
-    || Array.from(normalized).length > ESCALA_OPERATOR_USERNAME_MAX_LENGTH) return null;
+  const normalized = value
+    .normalize("NFKC")
+    .trim()
+    .replace(/\p{Zs}+/gu, " ")
+    .toLowerCase()
+    .normalize("NFKC");
+  if (!normalized || INVISIBLE_OR_CONTROL.test(normalized) || Array.from(normalized).length > ESCALA_OPERATOR_USERNAME_MAX_LENGTH) return null;
   return normalized;
 }

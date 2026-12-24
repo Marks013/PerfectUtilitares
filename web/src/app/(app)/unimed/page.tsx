@@ -8,8 +8,7 @@ import { getUnimedModuleSession } from "@/lib/unimed/module-session";
 
 export const metadata: Metadata = {
   title: "Cálculo Unimed",
-  description:
-    "Consulta e cálculo de exclusão do plano Unimed com conferência financeira.",
+  description: "Consulta e cálculo de exclusão do plano Unimed com conferência financeira.",
   robots: { index: false, follow: false },
 };
 
@@ -20,16 +19,13 @@ export default async function UnimedPage() {
   if (!session) redirect("/unimed/acesso");
   const configuration = await getUnimedConfiguration(session.tenantId);
 
-  const canManage = canUseUnimed(
-    { role: "OPERATOR", accessLevel: session.level },
-    "MANAGE_CONFIG",
-  );
+  const canManage = canUseUnimed({ role: "OPERATOR", accessLevel: session.level }, "MANAGE_CONFIG");
 
   return (
     <>
       <UnimedModuleNav current="calculo" showManagement={canManage} accessRole={session.role} />
       <UnimedCalculationWorkspace
-        reasons={configuration.reasons.map((reason) => ({
+        reasons={configuration.reasons.map(reason => ({
           code: reason.code,
           label: reason.label,
           documentKind: reason.documentKind,

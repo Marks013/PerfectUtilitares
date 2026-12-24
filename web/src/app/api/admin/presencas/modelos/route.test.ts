@@ -1,19 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPresenceTheme } from "@/lib/presence/schema";
+import { dbFake, foreignKeyViolation, uniqueViolation } from "@/test/db-fake";
 import { DELETE, GET, PATCH, POST } from "./route";
 
-const db = vi.hoisted(() => ({
-  auth: vi.fn(), photo: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(),
-}));
-vi.mock("@/auth", () => ({ auth: db.auth }));
-vi.mock("@/lib/api/security", async (original) => ({
+const session = vi.hoisted(() => ({ auth: vi.fn() }));
+vi.mock("@/auth", () => ({ auth: session.auth }));
+vi.mock("@/lib/api/security", async original => ({
   ...(await original<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: {
-  presenceInvitationTemplate: db,
-  presenceCoverPhoto: { findFirst: db.photo },
-} }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+const db = {
+  auth: session.auth,
+  photo: dbFake.models.PresenceCoverPhoto.first,
+  findMany: dbFake.models.PresenceInvitationTemplate.all,
+  create: dbFake.models.PresenceInvitationTemplate.create,
+  update: dbFake.models.PresenceInvitationTemplate.updateAll,
+  deleteMany: dbFake.models.PresenceInvitationTemplate.deleteAndCount,
+};
 
 const template = {
   name: "Festa no jardim",
@@ -21,14 +26,17 @@ const template = {
   content: { description: "Festa", venueName: "Jardim", venueAddress: "Rua das Rosas" },
 };
 const identity = { id: "cmocktemplate123456789012", updatedAt: "2026-12-01T00:00:00.000Z" };
-const request = (method: string, data: unknown, origin = "http://localhost") => new Request(
-  "http://localhost/api/admin/presencas/modelos", {
-    method, headers: { origin, "content-type": "application/json" }, body: JSON.stringify(data),
+const request = (method: string, data: unknown, origin = "http://localhost") =>
+  new Request("http://localhost/api/admin/presencas/modelos", {
+    method,
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(data),
   });
 
 describe("modelos de convite por empresa", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    dbFake.reset();
     db.auth.mockResolvedValue({ user: { id: "owner", tenantId: "empresa", role: "ADMIN", status: "ACTIVE" } });
     db.photo.mockResolvedValue({ id: template.theme.coverPhotoId });
   });
@@ -44,8 +52,13 @@ describe("modelos de convite por empresa", () => {
 
   it("salva a foto validada e exclui texto e telefone no modo visual", async () => {
     db.create.mockResolvedValue(identity);
-    const response = await POST(request("POST", { ...template, content: null,
-      theme: { ...template.theme, whatsappPhone: "5544999991111", signature: "Assinatura", welcomeTitle: "Privado" } }));
+    const response = await POST(
+      request("POST", {
+        ...template,
+        content: null,
+        theme: { ...template.theme, whatsappPhone: "5544999991111", signature: "Assinatura", welcomeTitle: "Privado" },
+      }),
+    );
     expect(response.status).toBe(201);
     const data = db.create.mock.calls[0][0].data;
     expect(db.photo.mock.calls[0][0].where).toEqual({ tenantId: "empresa", id: template.theme.coverPhotoId });
@@ -64,16 +77,26 @@ describe("modelos de convite por empresa", () => {
   });
 
   it("apenas atualiza ou exclui a versão aberta da mesma empresa", async () => {
-    db.update.mockResolvedValue({ ...identity, ...template });
+    db.update.mockResolvedValue([{ ...identity, ...template }]);
     const response = await PATCH(request("PATCH", { ...identity, ...template }));
     expect(response.status).toBe(200);
     expect(db.update.mock.calls[0][0].data.content).toEqual(template.content);
     const where = { tenantId: "empresa", id: identity.id, updatedAt: new Date(identity.updatedAt) };
     expect(db.update.mock.calls[0][0].where).toEqual(where);
-    db.deleteMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    db.deleteMany.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
     expect((await DELETE(request("DELETE", identity))).status).toBe(409);
     expect((await DELETE(request("DELETE", identity))).status).toBe(200);
     expect(db.deleteMany).toHaveBeenCalledWith({ where });
+  });
+
+  it("traduz versão antiga, nome repetido e capa removida durante a gravação", async () => {
+    db.update.mockResolvedValue([]);
+    const stale = await PATCH(request("PATCH", { ...identity, ...template }));
+    expect([stale.status, (await stale.json()).error.code]).toEqual([409, "TEMPLATE_CHANGED"]);
+    db.create.mockRejectedValueOnce(uniqueViolation("PresenceInvitationTemplate_tenantId_name_key"));
+    expect((await (await POST(request("POST", template))).json()).error.code).toBe("TEMPLATE_EXISTS");
+    db.create.mockRejectedValueOnce(foreignKeyViolation("PresenceInvitationTemplate_tenantId_coverPhotoId_fkey"));
+    expect((await (await POST(request("POST", template))).json()).error.code).toBe("COVER_NOT_AVAILABLE");
   });
 
   it("nega administração sem empresa ou sem perfil administrativo", async () => {

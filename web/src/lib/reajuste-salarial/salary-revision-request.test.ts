@@ -6,12 +6,14 @@ const selection = { id: "r", name: "Regra", minimumSalaryCents: "0", maximumSala
 
 describe("salary revision rule requests", () => {
   it("preserves legacy fixed salaries and parses all explicit calculation modes", () => {
-    const rules = parseSalaryRevisionRules(JSON.stringify([
-      { ...selection, newSalaryCents: "200000" },
-      { ...selection, id: "f", calculation: "fixed", newSalaryCents: "200000" },
-      { ...selection, id: "g", calculation: "general_percentage", roleFilter: "Caixa" },
-      { ...selection, id: "p", calculation: "percentage", percentageBasisPoints: "227" },
-    ]));
+    const rules = parseSalaryRevisionRules(
+      JSON.stringify([
+        { ...selection, newSalaryCents: "200000" },
+        { ...selection, id: "f", calculation: "fixed", newSalaryCents: "200000" },
+        { ...selection, id: "g", calculation: "general_percentage", roleFilter: "Caixa" },
+        { ...selection, id: "p", calculation: "percentage", percentageBasisPoints: "227" },
+      ]),
+    );
     expect(rules[0]).toMatchObject({ newSalaryCents: 200000n });
     expect(rules[1]).toMatchObject({ calculation: "fixed", newSalaryCents: 200000n });
     expect(rules[2]).toMatchObject({ calculation: "general_percentage", roleFilter: "Caixa" });
@@ -28,7 +30,7 @@ describe("salary revision rule requests", () => {
     { calculation: "general_percentage", percentageBasisPoints: "108" },
     { calculation: "other", newSalaryCents: "200000" },
     { newSalaryCents: "200000", percentageBasisPoints: "108" },
-  ])("rejects missing or conflicting calculation fields %j", (fields) => {
+  ])("rejects missing or conflicting calculation fields %j", fields => {
     expect(() => parseSalaryRevisionRules(JSON.stringify([{ ...selection, ...fields }]))).toThrow();
   });
   it("matches exact normalized roles and detects general value requirements", () => {

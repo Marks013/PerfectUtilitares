@@ -3,16 +3,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
-import {
-  PHOTO_DEFAULTS,
-  photoSettingsSchema,
-  type PhotoSettings,
-  type PhotoSettingsInput,
-} from "@/lib/photos/schema";
-import {
-  getPhotoSettingsStorageKey,
-  PHOTO_SETTINGS_STORAGE_KEY,
-} from "./photo-3x4-workspace-model";
+import { PHOTO_DEFAULTS, photoSettingsSchema, type PhotoSettings, type PhotoSettingsInput } from "@/lib/photos/schema";
+import { getPhotoSettingsStorageKey, PHOTO_SETTINGS_STORAGE_KEY } from "./photo-3x4-workspace-model";
 
 export function usePhotoSettings(userId: string) {
   const restoredSettings = useRef(false);
@@ -29,9 +21,7 @@ export function usePhotoSettings(userId: string) {
 
   useEffect(() => {
     try {
-      const rawSettings =
-        window.localStorage.getItem(photoSettingsStorageKey) ??
-        window.localStorage.getItem(PHOTO_SETTINGS_STORAGE_KEY);
+      const rawSettings = window.localStorage.getItem(photoSettingsStorageKey) ?? window.localStorage.getItem(PHOTO_SETTINGS_STORAGE_KEY);
       if (rawSettings) {
         const parsed = photoSettingsSchema.safeParse(JSON.parse(rawSettings));
         if (parsed.success) {
@@ -39,22 +29,25 @@ export function usePhotoSettings(userId: string) {
             ...parsed.data,
             width: PHOTO_DEFAULTS.width,
             height: PHOTO_DEFAULTS.height,
-            format:
-              parsed.data.format === "original" ? "jpeg" : parsed.data.format,
+            format: parsed.data.format === "original" ? "jpeg" : parsed.data.format,
             replaceOriginal: true,
             convertToJpg: false,
           });
         }
       }
     } catch {
-      window.localStorage.removeItem(photoSettingsStorageKey);
+      try {
+        window.localStorage.removeItem(photoSettingsStorageKey);
+      } catch {
+        // Armazenamento bloqueado pelo navegador: os ajustes padrão continuam valendo.
+      }
     } finally {
       restoredSettings.current = true;
     }
   }, [form, photoSettingsStorageKey]);
 
   useEffect(() => {
-    const subscription = form.watch((values) => {
+    const subscription = form.watch(values => {
       if (!restoredSettings.current) {
         return;
       }
@@ -67,10 +60,11 @@ export function usePhotoSettings(userId: string) {
         convertToJpg: false,
       });
       if (parsed.success) {
-        window.localStorage.setItem(
-          photoSettingsStorageKey,
-          JSON.stringify(parsed.data),
-        );
+        try {
+          window.localStorage.setItem(photoSettingsStorageKey, JSON.stringify(parsed.data));
+        } catch {
+          // Sem armazenamento, o ajuste vale só enquanto a tela estiver aberta.
+        }
       }
     });
 

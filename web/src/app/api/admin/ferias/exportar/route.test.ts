@@ -28,7 +28,7 @@ function request(revision = "a".repeat(64)) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.worker.mockImplementation(async (input) => input.action === "parse" ? { rows: [{ row: 4 }], competency: "2026-09" } : Buffer.from([80, 75, 3, 4]));
+  mocks.worker.mockImplementation(async input => (input.action === "parse" ? { rows: [{ row: 4 }], competency: "2026-09" } : Buffer.from([80, 75, 3, 4])));
   mocks.analyze.mockResolvedValue({ revision: "a".repeat(64), canExport: true, rows: [{ row: 4, days: 30, highlight: false, unimedText: "", loanText: "" }] });
 });
 

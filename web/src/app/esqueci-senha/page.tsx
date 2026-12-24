@@ -9,7 +9,9 @@ export default function EsqueciSenhaPage() {
       <div className={styles.theme}>
         <ThemeToggle />
       </div>
-      <Providers><ForgotPasswordForm /></Providers>
+      <Providers>
+        <ForgotPasswordForm />
+      </Providers>
     </main>
   );
 }

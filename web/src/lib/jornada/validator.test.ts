@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JORNADA_RULES } from "./default-rules";
-import {
-  validarJornadaComInterjornada,
-  validarJornadaManual,
-} from "./validator";
+import { validarJornadaComInterjornada, validarJornadaManual } from "./validator";
 
 const regra42h = {
   nome: "Jornada de 08:24",
@@ -138,38 +135,30 @@ describe("validarJornadaManual", () => {
   });
 
   it("aceita limite configurado de 5 horas antes do intervalo", () => {
-    const rules = DEFAULT_JORNADA_RULES.map((rule) =>
-      rule.duracaoMinutos === 480 && rule.diasValidos.includes("util")
-        ? { ...rule, limitePeriodoMinutos: 300 }
-        : rule,
+    const rules = DEFAULT_JORNADA_RULES.map(rule =>
+      rule.duracaoMinutos === 480 && rule.diasValidos.includes("util") ? { ...rule, limitePeriodoMinutos: 300 } : rule,
     );
-    const result = validarJornadaManual(
-      { horarios: "07:00 12:00 13:00 16:00" },
-      rules,
-    );
+    const result = validarJornadaManual({ horarios: "07:00 12:00 13:00 16:00" }, rules);
 
     expect(result.valido).toBe(true);
     expect(result.duracaoCalculada).toBe("08:00");
   });
 
   it("aceita uma nova jornada de 5 horas sem lista fixa de durações", () => {
-    const result = validarJornadaManual(
-      { horarios: "07:00 12:00" },
-      [
-        ...DEFAULT_JORNADA_RULES,
-        {
-          nome: "Jornada de 05:00",
-          duracaoMinutos: 300,
-          horasSemanais: 30,
-          horasMensais: 150,
-          intervaloMin: 0,
-          intervaloMax: 0,
-          limitePeriodoMinutos: 300,
-          diasValidos: ["util"],
-          active: true,
-        },
-      ],
-    );
+    const result = validarJornadaManual({ horarios: "07:00 12:00" }, [
+      ...DEFAULT_JORNADA_RULES,
+      {
+        nome: "Jornada de 05:00",
+        duracaoMinutos: 300,
+        horasSemanais: 30,
+        horasMensais: 150,
+        intervaloMin: 0,
+        intervaloMax: 0,
+        limitePeriodoMinutos: 300,
+        diasValidos: ["util"],
+        active: true,
+      },
+    ]);
 
     expect(result.valido).toBe(true);
     expect(result.duracaoCalculada).toBe("05:00");
@@ -276,10 +265,7 @@ describe("validarJornadaManual", () => {
   });
 
   it("não indica uma regra de referência quando há empate na duração", () => {
-    const result = validarJornadaManual({ horarios: "07:50 11:00 13:00 18:24" }, [
-      regra42h,
-      { ...regra42h, nome: "Jornada de 08:44", duracaoMinutos: 524 },
-    ]);
+    const result = validarJornadaManual({ horarios: "07:50 11:00 13:00 18:24" }, [regra42h, { ...regra42h, nome: "Jornada de 08:44", duracaoMinutos: 524 }]);
 
     expect(result.valido).toBe(false);
     expect(result.mensagem).toContain("Jornadas ativas: 08:24, 08:44.");

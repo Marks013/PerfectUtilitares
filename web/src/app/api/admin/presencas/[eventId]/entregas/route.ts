@@ -11,10 +11,7 @@ import {
 } from "@/lib/api/security";
 import { getAppUrl } from "@/lib/email/resend";
 import { deliverPresenceInvitations } from "@/lib/presence/delivery";
-import {
-  presenceInvitationDeliverySchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { presenceInvitationDeliverySchema, zodPresenceIssues } from "@/lib/presence/schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,11 +23,7 @@ export async function POST(request: Request, context: RouteContext) {
   if (!guard.ok) return guard.response;
   const tenantId = guard.session.user.tenantId;
   if (!tenantId) {
-    return jsonError(
-      403,
-      "ADMIN_TENANT_REQUIRED",
-      "Vincule o administrador a uma empresa para enviar convites.",
-    );
+    return jsonError(403, "ADMIN_TENANT_REQUIRED", "Vincule o administrador a uma empresa para enviar convites.");
   }
 
   const originError = requireSameOrigin(request);
@@ -50,12 +43,7 @@ export async function POST(request: Request, context: RouteContext) {
   if (!json.ok) return json.response;
   const parsed = presenceInvitationDeliverySchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise a lista de convites.",
-      zodPresenceIssues(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise a lista de convites.", zodPresenceIssues(parsed.error));
   }
 
   const { eventId } = await context.params;
@@ -71,18 +59,10 @@ export async function POST(request: Request, context: RouteContext) {
     return jsonError(404, "EVENT_NOT_FOUND", "Evento não encontrado.");
   }
   if (result.kind === "EVENT_NOT_PUBLISHED") {
-    return jsonError(
-      409,
-      "EVENT_NOT_PUBLISHED",
-      "Publique o evento antes de enviar os convites.",
-    );
+    return jsonError(409, "EVENT_NOT_PUBLISHED", "Publique o evento antes de enviar os convites.");
   }
   if (result.kind === "CONFIRMATION_CLOSED") {
-    return jsonError(
-      409,
-      "CONFIRMATION_CLOSED",
-      "O prazo de confirmação deste evento já terminou.",
-    );
+    return jsonError(409, "CONFIRMATION_CLOSED", "O prazo de confirmação deste evento já terminou.");
   }
 
   return NextResponse.json(result, {

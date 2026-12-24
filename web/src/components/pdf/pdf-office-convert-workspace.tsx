@@ -1,43 +1,29 @@
 "use client";
 
-import {
-  Archive,
-  ArrowLeft,
-  Check,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  Loader2,
-  RefreshCw,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { Archive, ArrowLeft, Check, Download, FileSpreadsheet, FileText, Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useDropzone } from "react-dropzone";
+import { type FileRejection, useDropzone } from "react-dropzone";
+import { useForm, useWatch } from "react-hook-form";
 import { getPdfInputFileLimit } from "@/lib/pdf/constants";
+import { PdfImagePagesNotice } from "./pdf-image-pages-notice";
 import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
-import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
+import { triggerDownload } from "../download-blob";
+import { readApiError, formatBytes } from "./pdf-client";
+import { usePdfRun } from "./use-pdf-run";
+import actionStyles from "./styles/actions.module.css";
+import converterStyles from "./styles/office-convert.module.css";
+import shellStyles from "./styles/shell.module.css";
 
-type OfficeOperation =
-  | "PDF_TO_WORD"
-  | "PDF_TO_EXCEL"
-  | "WORD_TO_PDF"
-  | "EXCEL_TO_PDF";
+type OfficeOperation = "PDF_TO_WORD" | "PDF_TO_EXCEL" | "WORD_TO_PDF" | "EXCEL_TO_PDF";
 
 export function PdfOfficeConvertWorkspace(props: { operation: OfficeOperation }) {
   return (
     <PdfWorkspaceResetBoundary>
-      {({ reportActivity }, key) => (
-        <PdfOfficeConvertWorkspaceSession
-          key={key}
-          {...props}
-          reportActivity={reportActivity}
-        />
-      )}
+      {({ reportActivity }, key) => <PdfOfficeConvertWorkspaceSession key={key} {...props} reportActivity={reportActivity} />}
     </PdfWorkspaceResetBoundary>
   );
 }
@@ -47,6 +33,7 @@ type OutputArtifact = {
   kind: "OUTPUT";
   originalName: string;
   sizeBytes: string;
+  metadata?: { officeExport?: { imagePages?: number[] } } | null;
 };
 type OfficeArtifact = { id: string; kind: string };
 
@@ -65,8 +52,7 @@ const CONVERTERS: Record<
 > = {
   PDF_TO_WORD: {
     accept: { "application/pdf": [".pdf"] },
-    description:
-      "Transforme o PDF em Word editável, reconstruindo textos, tabelas e imagens com atenção à aparência original.",
+    description: "Transforme o PDF em Word editável, reconstruindo textos, tabelas e imagens com atenção à aparência original.",
     extension: ".pdf",
     inputLabel: "PDF",
     mimeType: "application/pdf",
@@ -76,8 +62,7 @@ const CONVERTERS: Record<
   },
   PDF_TO_EXCEL: {
     accept: { "application/pdf": [".pdf"] },
-    description:
-      "Transforme tabelas e colunas do PDF em planilhas Excel editáveis.",
+    description: "Transforme tabelas e colunas do PDF em planilhas Excel editáveis.",
     extension: ".pdf",
     inputLabel: "PDF",
     mimeType: "application/pdf",
@@ -87,31 +72,24 @@ const CONVERTERS: Record<
   },
   WORD_TO_PDF: {
     accept: {
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-        [".docx"],
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
     },
-    description:
-      "Converta documentos Word em PDF preservando o layout de impressão.",
+    description: "Converta documentos Word em PDF preservando o layout de impressão.",
     extension: ".docx",
     inputLabel: "Word",
-    mimeType:
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     outputLabel: "PDF",
     title: "Word para PDF",
     uploadRoute: "documents",
   },
   EXCEL_TO_PDF: {
     accept: {
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
-        ".xlsx",
-      ],
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
     },
-    description:
-      "Converta planilhas Excel em PDF usando a configuração de impressão.",
+    description: "Converta planilhas Excel em PDF usando a configuração de impressão.",
     extension: ".xlsx",
     inputLabel: "Excel",
-    mimeType:
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     outputLabel: "PDF",
     title: "Excel para PDF",
     uploadRoute: "documents",
@@ -149,39 +127,29 @@ async function createJob(operation: OfficeOperation, signal: AbortSignal) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ operation }),
   });
-  const body = (await response.json()) as
-    | { job: { id: string } }
-    | ApiError;
+  const body = (await response.json()) as { job: { id: string } } | ApiError;
   if (!response.ok || !("job" in body)) {
     throw new PdfWorkspaceError(readApiError(body, "Não foi possível iniciar a conversão."));
   }
   return body.job.id;
 }
 
-function PdfOfficeConvertWorkspaceSession({
-  operation,
-  reportActivity,
-}: {
-  operation: OfficeOperation;
-  reportActivity: PdfWorkspaceActivityReporter;
-}) {
-  const processingAbort = useRef<AbortController | null>(null);
+function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { operation: OfficeOperation; reportActivity: PdfWorkspaceActivityReporter }) {
+  const { isRunning, start } = usePdfRun();
   const resumableJob = useRef<string | null>(null);
   const converter = CONVERTERS[operation];
   const exportingPdf = converter.inputLabel === "PDF";
   const maxFiles = getPdfInputFileLimit(operation);
-  const [files, setFiles] = useState<File[]>([]);
+  const form = useForm<{ files: File[] }>({ defaultValues: { files: [] } });
+  const files = useWatch({ control: form.control, name: "files" });
   const [jobId, setJobId] = useState<string | null>(null);
-  const [phase, setPhase] = useState<
-    "IDLE" | "UPLOADING" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "PAUSED"
-  >("IDLE");
+  const [phase, setPhase] = useState<"IDLE" | "UPLOADING" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "PAUSED">("IDLE");
   const [progress, setProgress] = useState(0);
   const [detail, setDetail] = useState("");
   const [outputs, setOutputs] = useState<OutputArtifact[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [connectionIssue, setConnectionIssue] = useState<string | null>(null);
-  const locked =
-    phase === "UPLOADING" || phase === "QUEUED" || phase === "RUNNING";
+  const locked = phase === "UPLOADING" || phase === "QUEUED" || phase === "RUNNING";
   const protectFiles = locked || phase === "PAUSED";
 
   useEffect(() => {
@@ -203,139 +171,114 @@ function PdfOfficeConvertWorkspaceSession({
     setConnectionIssue(null);
   }, []);
 
-  const onDrop = useCallback((acceptedFiles: File[]) => {
-    if (!acceptedFiles.length || protectFiles) return;
-    const existing = new Set(files.map(fileKey));
-    const next = [
-      ...files,
-      ...acceptedFiles.filter((file) => !existing.has(fileKey(file))),
-    ];
-    if (next.length > maxFiles) {
-      setError(`Selecione no máximo ${maxFiles} arquivos por conversão.`);
-      return;
+  function onDrop(acceptedFiles: File[], rejections: FileRejection[]) {
+    if (acceptedFiles.length && !protectFiles) {
+      const current = form.getValues("files");
+      const existing = new Set(current.map(fileKey));
+      const next = [...current, ...acceptedFiles.filter(file => !existing.has(fileKey(file)))];
+      if (next.length > maxFiles) setError(`Selecione no máximo ${maxFiles} arquivos por conversão.`);
+      else if (next.length !== current.length) {
+        clearJob();
+        form.setValue("files", next);
+      }
     }
-    if (next.length === files.length) return;
-    clearJob();
-    setFiles(next);
-  }, [clearJob, files, maxFiles, protectFiles]);
-
-  const { fileRejections, getInputProps, getRootProps, isDragActive } =
-    useDropzone({
-      accept: converter.accept,
-      disabled: protectFiles,
-      maxFiles,
-      maxSize: 100 * 1024 * 1024,
-      multiple: true,
-      onDrop,
-    });
-
-  useEffect(() => {
-    if (!fileRejections.length) return;
+    const code = rejections[0]?.errors[0]?.code;
+    if (!code) return;
     setError(
-      fileRejections[0]?.errors[0]?.code === "file-too-large"
+      code === "file-too-large"
         ? "Cada arquivo pode ter no máximo 100 MB."
-        : fileRejections[0]?.errors[0]?.code === "too-many-files"
+        : code === "too-many-files"
           ? `Selecione no máximo ${maxFiles} arquivos por conversão.`
           : `Selecione arquivos ${converter.extension} válidos.`,
     );
-  }, [converter.extension, fileRejections, maxFiles]);
+  }
 
-  const watchConversion = useCallback(async (currentJobId: string, signal: AbortSignal, download: boolean) => {
-    let terminal = false;
-    let queuedThisTime = false;
-    setError(null);
-    setConnectionIssue(null);
-    setPhase("QUEUED");
-    setDetail("Verificando o andamento da conversão");
-    try {
-      const currentOutputs = await pollPdfJob<OfficeArtifact, OutputArtifact>({
-        jobId: currentJobId,
-        signal,
-        pollIntervalMs: 3_000,
-        isOutput: (artifact): artifact is OutputArtifact => artifact.kind === "OUTPUT",
-        onConnectionIssue: setConnectionIssue,
-        async onDraft() {
-          if (queuedThisTime) return;
-          await queueOfficeJob(currentJobId, signal);
-          queuedThisTime = true;
-        },
-        onUpdate(job) {
-          if (job.operation !== operation) {
-            terminal = true;
-            throw new PdfWorkspaceError("Esta conversão pertence a outra ferramenta. Inicie uma conversão nesta página.");
-          }
-          terminal = job.status === "FAILED" || job.status === "CANCELLED" || job.status === "EXPIRED";
-          if (job.status === "RUNNING") {
-            setPhase("RUNNING");
-            setDetail("Convertendo arquivos");
-          } else if (job.status === "QUEUED" || job.status === "DRAFT") {
-            setPhase("QUEUED");
-            setDetail("Aguardando para converter os arquivos");
-          }
-          setProgress(48 + Math.round(job.progress * 0.52));
-        },
-      });
-      signal.throwIfAborted();
-      setPhase("SUCCEEDED");
-      setDetail("Conversão concluída");
-      setProgress(100);
-      setOutputs(currentOutputs);
-      if (download) {
-        const suffix = currentOutputs.length === 1 ? currentOutputs[0].id : "zip";
-        triggerDownload(`/api/pdf/jobs/${currentJobId}/outputs/${suffix}`);
+  const { getInputProps, getRootProps, isDragActive } = useDropzone({
+    accept: converter.accept,
+    disabled: protectFiles,
+    maxFiles,
+    maxSize: 100 * 1024 * 1024,
+    multiple: true,
+    onDrop,
+  });
+
+  const watchConversion = useCallback(
+    async (currentJobId: string, signal: AbortSignal, download: boolean) => {
+      let terminal = false;
+      let queuedThisTime = false;
+      setError(null);
+      setConnectionIssue(null);
+      setPhase("QUEUED");
+      setDetail("Verificando o andamento da conversão");
+      try {
+        const currentOutputs = await pollPdfJob<OfficeArtifact, OutputArtifact>({
+          jobId: currentJobId,
+          signal,
+          pollIntervalMs: 3_000,
+          isOutput: (artifact): artifact is OutputArtifact => artifact.kind === "OUTPUT",
+          onConnectionIssue: setConnectionIssue,
+          async onDraft() {
+            if (queuedThisTime) return;
+            await queueOfficeJob(currentJobId, signal);
+            queuedThisTime = true;
+          },
+          onUpdate(job) {
+            if (job.operation !== operation) {
+              terminal = true;
+              throw new PdfWorkspaceError("Esta conversão pertence a outra ferramenta. Inicie uma conversão nesta página.");
+            }
+            terminal = job.status === "FAILED" || job.status === "CANCELLED" || job.status === "EXPIRED";
+            if (job.status === "RUNNING") {
+              setPhase("RUNNING");
+              setDetail("Convertendo arquivos");
+            } else if (job.status === "QUEUED" || job.status === "DRAFT") {
+              setPhase("QUEUED");
+              setDetail("Aguardando para converter os arquivos");
+            }
+            setProgress(48 + Math.round(job.progress * 0.52));
+          },
+        });
+        signal.throwIfAborted();
+        setPhase("SUCCEEDED");
+        setDetail("Conversão concluída");
+        setProgress(100);
+        setOutputs(currentOutputs);
+        if (download) {
+          const suffix = currentOutputs.length === 1 ? currentOutputs[0].id : "zip";
+          triggerDownload(`/api/pdf/jobs/${currentJobId}/outputs/${suffix}`);
+        }
+      } catch (caught) {
+        if (signal.aborted) return;
+        const failed = terminal || caught instanceof PdfOutputMissingError || caught instanceof PdfJobUnavailableError;
+        if (failed) {
+          resumableJob.current = null;
+          setOfficeJobReference(null);
+        }
+        setError(caught instanceof PdfWorkspaceError ? caught.message : "Não foi possível acompanhar a conversão.");
+        setPhase(failed ? "FAILED" : "PAUSED");
       }
-    } catch (caught) {
-      if (signal.aborted) return;
-      const failed = terminal || caught instanceof PdfOutputMissingError || caught instanceof PdfJobUnavailableError;
-      if (failed) {
-        resumableJob.current = null;
-        setOfficeJobReference(null);
-      }
-      setError(caught instanceof PdfWorkspaceError ? caught.message : "Não foi possível acompanhar a conversão.");
-      setPhase(failed ? "FAILED" : "PAUSED");
-    }
-  }, [operation]);
+    },
+    [operation],
+  );
 
   useEffect(() => {
     const currentJobId = new URL(window.location.href).searchParams.get("job");
     if (currentJobId && /^[\w-]{1,128}$/.test(currentJobId)) {
       resumableJob.current = currentJobId;
       setJobId(currentJobId);
-      const controller = new AbortController();
-      processingAbort.current = controller;
-      void watchConversion(currentJobId, controller.signal, false).finally(() => {
-        if (processingAbort.current === controller) processingAbort.current = null;
-      });
+      start(({ signal }) => watchConversion(currentJobId, signal, false));
     }
-    return () => {
-      processingAbort.current?.abort();
-      processingAbort.current = null;
-    };
-  }, [watchConversion]);
+  }, [start, watchConversion]);
 
-  async function convert() {
-    const existing = resumableJob.current;
-    if (processingAbort.current || (!existing && !files.length)) return;
-    const controller = new AbortController();
-    processingAbort.current = controller;
-    const { signal } = controller;
+  async function sendAndConvert(selected: File[], signal: AbortSignal) {
     let unusedDraft: string | null = null;
-    setError(null);
-    setOutputs([]);
-
     try {
-      if (existing) {
-        await watchConversion(existing, signal, true);
-        return;
-      }
-      setPhase("UPLOADING");
-      setProgress(0);
       const currentJobId = await createJob(operation, signal);
       unusedDraft = currentJobId;
       signal.throwIfAborted();
       setJobId(currentJobId);
       const claimedArtifactIds = new Set<string>();
-      for (const [index, file] of files.entries()) {
+      for (const [index, file] of selected.entries()) {
         setDetail(`Enviando ${file.name}`);
         await uploadPdfInput({
           claimedArtifactIds,
@@ -345,11 +288,7 @@ function PdfOfficeConvertWorkspaceSession({
           signal,
           route: converter.uploadRoute,
           onProgress(uploadProgress) {
-            setProgress(
-              Math.round(
-                ((index + uploadProgress / 100) / files.length) * 45,
-              ),
-            );
+            setProgress(Math.round(((index + uploadProgress / 100) / selected.length) * 45));
           },
         });
       }
@@ -365,32 +304,43 @@ function PdfOfficeConvertWorkspaceSession({
       if (signal.aborted) return;
       if (unusedDraft) setJobId(null);
       setError(
-        caught instanceof PdfWorkspaceError
-          ? caught.message
-          : "A conversão não foi concluída. Confira se o documento abre normalmente e tente novamente.",
+        caught instanceof PdfWorkspaceError ? caught.message : "A conversão não foi concluída. Confira se o documento abre normalmente e tente novamente.",
       );
       setPhase("FAILED");
-    } finally {
-      if (processingAbort.current === controller) processingAbort.current = null;
     }
+  }
+
+  function convert() {
+    const existing = resumableJob.current;
+    const selected = form.getValues("files");
+    if (isRunning() || (!existing && !selected.length)) return;
+    setError(null);
+    setOutputs([]);
+    if (existing) {
+      start(({ signal }) => watchConversion(existing, signal, true));
+      return;
+    }
+    setPhase("UPLOADING");
+    setProgress(0);
+    start(({ signal }) => sendAndConvert(selected, signal));
   }
 
   function reset() {
     clearJob();
-    setFiles([]);
+    form.setValue("files", []);
   }
 
   const InputIcon = operation === "EXCEL_TO_PDF" ? FileSpreadsheet : FileText;
 
   return (
-    <div className="pdf-workspace pdf-convert-workspace">
-      <header className="pdf-workspace__header">
+    <div className={shellStyles.workspace} data-testid="pdf-workspace">
+      <header className={shellStyles.workspaceHeader}>
         <div>
-          <Link href="/pdf" className="pdf-back-link">
+          <Link href="/pdf">
             <ArrowLeft className="size-4" aria-hidden="true" />
             Ferramentas PDF
           </Link>
-          <p className="pdf-eyebrow">Conversor de documentos</p>
+          <p className={shellStyles.eyebrow}>Conversor de documentos</p>
           <h1>{converter.title}</h1>
         </div>
         <p>{converter.description}</p>
@@ -398,31 +348,28 @@ function PdfOfficeConvertWorkspaceSession({
 
       {exportingPdf ? (
         <p>
-          Até 100 páginas por PDF. Páginas sem texto selecionável usam
-          reconhecimento de texto (OCR) em português e inglês. Revise o resultado,
-          especialmente em digitalizações e layouts complexos.
+          Até 100 páginas por PDF. Páginas sem texto selecionável usam reconhecimento de texto (OCR) em português e inglês. Revise o resultado, especialmente em
+          digitalizações e layouts complexos.
         </p>
       ) : null}
 
-      <div
-        {...getRootProps()}
-        className="pdf-dropzone pdf-convert-dropzone"
-        data-active={isDragActive}
-      >
+      <div {...getRootProps()} className={`${shellStyles.dropzone} ${shellStyles.dropzoneConvert}`} data-testid="pdf-dropzone" data-active={isDragActive}>
         <input {...getInputProps({ "aria-label": `Selecionar arquivos ${converter.inputLabel}` })} />
         <Upload className="size-7" aria-hidden="true" />
-        <strong>
-          Solte {converter.inputLabel === "PDF" ? "os PDFs" : "os arquivos"} aqui
-        </strong>
-        <span>ou selecione até {maxFiles} arquivos {converter.extension}</span>
+        <strong>Solte {converter.inputLabel === "PDF" ? "os PDFs" : "os arquivos"} aqui</strong>
+        <span>
+          ou selecione até {maxFiles} arquivos {converter.extension}
+        </span>
       </div>
 
       {files.length ? (
-        <section className="pdf-convert-files">
+        <section className={converterStyles.convertFiles} data-testid="pdf-convert-files">
           <header>
             <div>
               <h2>Arquivos selecionados</h2>
-              <span>{files.length} de {maxFiles}</span>
+              <span>
+                {files.length} de {maxFiles}
+              </span>
             </div>
             <button type="button" disabled={protectFiles} onClick={reset}>
               <Trash2 className="size-4" aria-hidden="true" />
@@ -430,9 +377,9 @@ function PdfOfficeConvertWorkspaceSession({
             </button>
           </header>
           <div>
-            {files.map((file) => (
+            {files.map(file => (
               <article key={fileKey(file)}>
-                <span className="pdf-convert-file__icon">
+                <span className={converterStyles.convertFileIcon}>
                   <InputIcon className="size-5" aria-hidden="true" />
                 </span>
                 <span>
@@ -445,8 +392,9 @@ function PdfOfficeConvertWorkspaceSession({
                   disabled={protectFiles}
                   onClick={() => {
                     clearJob();
-                    setFiles((current) =>
-                      current.filter((item) => fileKey(item) !== fileKey(file)),
+                    form.setValue(
+                      "files",
+                      files.filter(item => fileKey(item) !== fileKey(file)),
                     );
                   }}
                 >
@@ -459,19 +407,15 @@ function PdfOfficeConvertWorkspaceSession({
       ) : null}
 
       {locked || phase === "SUCCEEDED" ? (
-        <section className="pdf-convert-progress" aria-live="polite">
+        <section className={converterStyles.convertProgress} data-testid="pdf-convert-progress" aria-live="polite">
           <div>
-            {phase === "SUCCEEDED" ? (
-              <Check className="size-5" aria-hidden="true" />
-            ) : (
-              <Loader2 className="size-5 animate-spin" aria-hidden="true" />
-            )}
+            {phase === "SUCCEEDED" ? <Check className="size-5" aria-hidden="true" /> : <Loader2 className="size-5 animate-spin" aria-hidden="true" />}
             <span>
               <strong>{detail}</strong>
               <small>{progress}%</small>
             </span>
           </div>
-          <div className="pdf-progress">
+          <div className={actionStyles.progress}>
             <span style={{ width: `${progress}%` }} />
           </div>
           {connectionIssue ? <p>{connectionIssue}</p> : null}
@@ -479,25 +423,18 @@ function PdfOfficeConvertWorkspaceSession({
       ) : null}
 
       {outputs.length && jobId ? (
-        <section className="pdf-output-panel">
-          <div className="pdf-output-panel__heading">
+        <section className={shellStyles.outputPanel} data-testid="pdf-output-panel">
+          <div className={shellStyles.outputPanelHeading}>
             <Check className="size-5" aria-hidden="true" />
             <div>
               <strong>Arquivos prontos</strong>
               <span>Baixe individualmente ou reúna tudo em ZIP.</span>
             </div>
           </div>
-          <div className="pdf-output-list">
-            {outputs.map((output) => (
-              <button
-                key={output.id}
-                type="button"
-                onClick={() =>
-                  triggerDownload(
-                    `/api/pdf/jobs/${jobId}/outputs/${output.id}`,
-                  )
-                }
-              >
+          <PdfImagePagesNotice outputs={outputs} />
+          <div className={shellStyles.outputList}>
+            {outputs.map(output => (
+              <button key={output.id} type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/${output.id}`)}>
                 <Download className="size-4" aria-hidden="true" />
                 <span>{output.originalName}</span>
                 <small>{formatBytes(output.sizeBytes)}</small>
@@ -505,13 +442,7 @@ function PdfOfficeConvertWorkspaceSession({
             ))}
           </div>
           {outputs.length > 1 ? (
-            <button
-              type="button"
-              className="pdf-zip-button"
-              onClick={() =>
-                triggerDownload(`/api/pdf/jobs/${jobId}/outputs/zip`)
-              }
-            >
+            <button type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/zip`)}>
               <Archive className="size-4" aria-hidden="true" />
               Baixar ZIP
             </button>
@@ -520,42 +451,31 @@ function PdfOfficeConvertWorkspaceSession({
       ) : null}
 
       {error ? (
-        <div className="pdf-workspace__error" role="alert">
+        <div className={actionStyles.workspaceError} data-testid="pdf-workspace__error" role="alert">
           {error}
           {phase === "PAUSED" ? <p>O processamento original pode continuar no servidor. Retome-o para evitar repetir o trabalho.</p> : null}
         </div>
       ) : null}
 
-      <footer className="pdf-workspace__footer">
+      <footer className={actionStyles.workspaceFooter}>
         <div>
-          <span>
-            {files.length
-              ? `${files.length} arquivo${files.length === 1 ? "" : "s"} para converter`
-              : `Adicione arquivos ${converter.extension}`}
-          </span>
+          <span>{files.length ? `${files.length} arquivo${files.length === 1 ? "" : "s"} para converter` : `Adicione arquivos ${converter.extension}`}</span>
         </div>
         <div>
           {phase === "SUCCEEDED" || phase === "FAILED" || phase === "PAUSED" ? (
-            <button
-              type="button"
-              className="pdf-secondary-action"
-              onClick={reset}
-            >
+            <button type="button" className={actionStyles.secondaryAction} onClick={reset}>
               <RefreshCw className="size-4" aria-hidden="true" />
               Nova conversão
             </button>
           ) : null}
           <button
             type="button"
-            className="pdf-primary-action"
+            className={actionStyles.primaryAction}
+            data-testid="pdf-primary-action"
             disabled={(!files.length && phase !== "PAUSED") || locked || phase === "SUCCEEDED"}
-            onClick={() => void convert()}
+            onClick={convert}
           >
-            {locked ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Check className="size-4" aria-hidden="true" />
-            )}
+            {locked ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
             {phase === "PAUSED" ? "Retomar acompanhamento" : `Converter para ${converter.outputLabel}`}
           </button>
         </div>

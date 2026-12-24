@@ -50,8 +50,7 @@ vi.mock("sharp", () => ({
 vi.mock("@/lib/pdf/render", () => ({
   openPdfPageRenderer: async (inputPath: string) => ({
     document: await mocks.pdfLoad(await mocks.readFile(inputPath), { updateMetadata: false }),
-    renderPage: (options: { dpi: number; pageNumber: number }) =>
-      mocks.render({ ...options, inputPath }),
+    renderPage: (options: { dpi: number; pageNumber: number }) => mocks.render({ ...options, inputPath }),
   }),
   renderPdfPageToPng: mocks.render,
   renderPdfPagesToPng: mocks.render,
@@ -91,18 +90,12 @@ vi.mock("@/lib/pdf/storage", () => ({
   resolvePdfStorageKey: mocks.resolve,
 }));
 
-import {
-  compressPdfFile,
-  type PdfCompressionEffectiveOptions,
-  rasterizePdfForCompression,
-} from "@/lib/pdf/compression";
+import { compressPdfFile, type PdfCompressionEffectiveOptions, rasterizePdfForCompression } from "@/lib/pdf/compression";
 import { analyzePdfCompressionProfile } from "@/lib/pdf/compression-analyzer";
 import { runCompressionTool } from "@/lib/pdf/compression-process";
 import { validateSemanticCandidate } from "@/lib/pdf/compression-semantic";
 
-function compressionOptions(
-  method: PdfCompressionEffectiveOptions["method"],
-): PdfCompressionEffectiveOptions {
+function compressionOptions(method: PdfCompressionEffectiveOptions["method"]): PdfCompressionEffectiveOptions {
   return {
     quality: "BALANCED",
     method,
@@ -156,14 +149,12 @@ function mockQpdfClose(code: number) {
       once: vi.fn(),
     };
 
-    child.once.mockImplementation(
-      (event: string, callback: (value: unknown) => void) => {
-        if (event === "close") {
-          queueMicrotask(() => callback(code));
-        }
-        return child;
-      },
-    );
+    child.once.mockImplementation((event: string, callback: (value: unknown) => void) => {
+      if (event === "close") {
+        queueMicrotask(() => callback(code));
+      }
+      return child;
+    });
 
     return child;
   });
@@ -184,14 +175,12 @@ function mockQpdfUnavailable() {
       once: vi.fn(),
     };
 
-    child.once.mockImplementation(
-      (event: string, callback: (value: unknown) => void) => {
-        if (event === "error") {
-          queueMicrotask(() => callback(error));
-        }
-        return child;
-      },
-    );
+    child.once.mockImplementation((event: string, callback: (value: unknown) => void) => {
+      if (event === "error") {
+        queueMicrotask(() => callback(error));
+      }
+      return child;
+    });
 
     return child;
   });
@@ -231,19 +220,25 @@ describe("PDF compression control paths", () => {
     const { pdfCompressionOptionsSchema } = await import("./schema");
     const base = await analyzePdfCompressionProfile("unused");
     vi.mocked(analyzePdfCompressionProfile).mockResolvedValueOnce({
-      ...base, contentKind: "MIXED", predominantImageEncoding: "FLATE",
+      ...base,
+      contentKind: "MIXED",
+      predominantImageEncoding: "FLATE",
     });
     mockQpdfClose(0);
     mockQpdfClose(0);
     mocks.stat.mockImplementation(async (filePath: string) => ({
-      size: filePath === "/tmp/input.pdf" ? 1_000 :
-        filePath.endsWith(".gs-images.pdf") ? 800 : 500,
+      size: filePath === "/tmp/input.pdf" ? 1_000 : filePath.endsWith(".gs-images.pdf") ? 800 : 500,
     }));
     const options = pdfCompressionOptionsSchema.parse({
-      method: "AUTO", colorMode: "GRAYSCALE", userOverrides: { colorMode: true },
+      method: "AUTO",
+      colorMode: "GRAYSCALE",
+      userOverrides: { colorMode: true },
     });
     const result = await compressPdfFile({
-      inputStorageKey: "jobs/job-1/input.pdf", jobId: "job-1", options, outputName: "compressed.pdf",
+      inputStorageKey: "jobs/job-1/input.pdf",
+      jobId: "job-1",
+      options,
+      outputName: "compressed.pdf",
     });
     expect(result.selectedCandidate).toMatchObject({ kind: "GS_IMAGE_RECOMPRESSION", visualTransform: true });
     expect(mocks.rename).toHaveBeenCalledWith("/tmp/output.partial.preserving.gs-images.pdf", "/tmp/output.partial");
@@ -276,10 +271,7 @@ describe("PDF compression control paths", () => {
         shell: false,
       }),
     );
-    expect(mocks.rename).toHaveBeenCalledWith(
-      "/tmp/output.partial.structural.pdf",
-      "/tmp/output.partial",
-    );
+    expect(mocks.rename).toHaveBeenCalledWith("/tmp/output.partial.structural.pdf", "/tmp/output.partial");
     expect(mocks.copyFile).not.toHaveBeenCalled();
     expect(onProgress).toHaveBeenCalledWith(95);
     expect(onProgress).toHaveBeenCalledWith(100);
@@ -312,7 +304,11 @@ describe("PDF compression control paths", () => {
   it("accepts exit code 3 from qpdf only, and still rejects qpdf errors", async () => {
     mockQpdfClose(3);
     await expect(runCompressionTool("qpdf", [])).resolves.toBeUndefined();
-    for (const [executable, code] of [["qpdf", 2], ["gs", 3], ["python3", 3]] as const) {
+    for (const [executable, code] of [
+      ["qpdf", 2],
+      ["gs", 3],
+      ["python3", 3],
+    ] as const) {
       mockQpdfClose(code);
       await expect(runCompressionTool(executable, [])).rejects.toMatchObject({ code: "PDF_COMPRESSION_FAILED" });
     }
@@ -351,8 +347,7 @@ describe("PDF compression control paths", () => {
     mockQpdfClose(0); // Image optimization with qpdf produces no reduction.
     mockQpdfClose(0); // Ghostscript is valid and reaches the balanced target.
     mocks.stat.mockImplementation(async (filePath: string) => ({
-      size: filePath.endsWith(".jpeg-xobjects.pdf") ? 960 :
-        filePath.endsWith(".gs-images.pdf") ? 750 : 1_000,
+      size: filePath.endsWith(".jpeg-xobjects.pdf") ? 960 : filePath.endsWith(".gs-images.pdf") ? 750 : 1_000,
     }));
 
     const result = await compressPdfFile({
@@ -400,10 +395,7 @@ describe("PDF compression control paths", () => {
     { structuralSize: 1_000, eligible: false },
     { structuralSize: 995, eligible: false },
     { structuralSize: 900, eligible: true },
-  ])("checks structural fallback only when eligible ($structuralSize bytes)", async ({
-    structuralSize,
-    eligible,
-  }) => {
+  ])("checks structural fallback only when eligible ($structuralSize bytes)", async ({ structuralSize, eligible }) => {
     vi.stubEnv("PDF_COMPRESSION_MIN_SAVINGS_RATIO", "0.005");
     mockQpdfClose(0); // JPEG recompression: no savings.
     mockQpdfClose(0); // qpdf image optimization: no savings.
@@ -435,12 +427,7 @@ describe("PDF compression control paths", () => {
       outputName: "compressed.pdf",
     });
 
-    expect(mocks.spawn.mock.calls.map(([tool]) => tool)).toEqual([
-      "python3",
-      "qpdf",
-      "gs",
-      "qpdf",
-    ]);
+    expect(mocks.spawn.mock.calls.map(([tool]) => tool)).toEqual(["python3", "qpdf", "gs", "qpdf"]);
     expect(mocks.render).toHaveBeenCalledTimes(eligible ? 2 : 0);
     expect(validateSemanticCandidate).toHaveBeenCalledTimes(eligible ? 1 : 0);
     if (eligible) {
@@ -481,7 +468,7 @@ describe("PDF compression control paths", () => {
     expect(mocks.rm).toHaveBeenCalledTimes(11);
   });
 
-  it.each([true, false])("reports the delivered structures after raster selection (saved=%s)", async (changed) => {
+  it.each([true, false])("reports the delivered structures after raster selection (saved=%s)", async changed => {
     mockQpdfClose(1);
     mocks.pdfCreate.mockResolvedValue({ save: async () => Buffer.from("%PDF-1.7") });
     mocks.stat.mockImplementation(async (filePath: string) => ({
@@ -509,9 +496,7 @@ describe("PDF compression control paths", () => {
   });
 
   it("discards the reservation when raster compression exceeds the render limit", async () => {
-    mocks.pdfLoad.mockResolvedValue(
-      pdfDocument([pdfPage(10_000, 10_000)]),
-    );
+    mocks.pdfLoad.mockResolvedValue(pdfDocument([pdfPage(10_000, 10_000)]));
 
     await expect(
       compressPdfFile({

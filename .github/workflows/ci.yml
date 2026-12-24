@@ -122,6 +122,8 @@ jobs:
           if-no-files-found: ignore
       - name: Smoke Prisma runtime
         run: npm run prisma:smoke
+      - name: Check data layer behaviour against PostgreSQL
+        run: npm run test:db
       - name: Ensure checks did not modify tracked files
         working-directory: .
         run: git diff --exit-code -- .
@@ -272,6 +274,16 @@ jobs:
       - name: Build every runtime image
         working-directory: web
         run: BUILD_DATE="$(git show -s --format=%cI HEAD)" docker compose build app migrate pdf-worker pdf-office-sandbox escalas-solver
+      # Conversor e OCR reais (office-export-*.test.py), na imagem do worker com o LibreOffice só de teste.
+      - name: Run PDF Office and OCR regressions in the worker runtime
+        working-directory: web
+        timeout-minutes: 15
+        run: |
+          docker build --target pdf-office-regression --build-arg SOURCE_REVISION="$SOURCE_REVISION" --tag web-pdf-office-regression .
+          docker run --rm --network none --read-only --memory 2g --cpus 2 \
+            --tmpfs /tmp:rw,nosuid,nodev,size=512m --env XDG_CACHE_HOME=/tmp/cache \
+            --volume "$PWD/src/lib/pdf:/source:ro" --workdir /source \
+            --entrypoint /opt/pdf-office/bin/python3 web-pdf-office-regression office-export-tests.py
       - name: Audit every application runtime image
         working-directory: web
         run: npm run security:containers

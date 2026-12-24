@@ -1,29 +1,16 @@
 import * as Sentry from "@sentry/nextjs";
-import {
-  beforeSendScrubber,
-  sentryDataCollection,
-  sentrySampleRate,
-  validatedSentryDsn,
-} from "./sentry.shared";
+import { beforeSendScrubber, SENTRY_TUNNEL_PATH, sentryDataCollection, sentrySampleRate, validatedSentryDsn } from "./sentry.shared";
 
 const dsn = validatedSentryDsn(process.env.NEXT_PUBLIC_SENTRY_DSN);
 
 Sentry.init({
   dsn,
   enabled: Boolean(dsn),
+  tunnel: { path: SENTRY_TUNNEL_PATH },
   dataCollection: sentryDataCollection,
-  tracesSampleRate: sentrySampleRate(
-    process.env.SENTRY_TRACES_SAMPLE_RATE,
-    process.env.NODE_ENV === "development" ? 1.0 : 0.1,
-  ),
-  replaysSessionSampleRate: sentrySampleRate(
-    process.env.SENTRY_REPLAYS_SESSION_SAMPLE_RATE,
-    0,
-  ),
-  replaysOnErrorSampleRate: sentrySampleRate(
-    process.env.SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE,
-    1.0,
-  ),
+  tracesSampleRate: sentrySampleRate(process.env.SENTRY_TRACES_SAMPLE_RATE, process.env.NODE_ENV === "development" ? 1.0 : 0.1),
+  replaysSessionSampleRate: sentrySampleRate(process.env.SENTRY_REPLAYS_SESSION_SAMPLE_RATE, 0),
+  replaysOnErrorSampleRate: sentrySampleRate(process.env.SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE, 1.0),
   beforeSend: beforeSendScrubber,
 });
 

@@ -1,20 +1,8 @@
 import { normalizarHorarios } from "@/lib/codigos/horario-normalizer";
-import {
-  lerLinhasParaValidacao,
-  parseJornadaBatchXlsx,
-} from "./batch-input";
-import type {
-  JornadaBatchConfig,
-  JornadaBatchReport,
-  JornadaBatchValidationResult,
-} from "./batch-types";
+import { lerLinhasParaValidacao, parseJornadaBatchXlsx } from "./batch-input";
+import type { JornadaBatchConfig, JornadaBatchReport, JornadaBatchValidationResult } from "./batch-types";
 import { JORNADA_CONFIG } from "./default-rules";
-import {
-  calcularDuracaoMinutos,
-  formatarDuracao,
-  parseHorario,
-  validarLimiteDiario,
-} from "./time";
+import { calcularDuracaoMinutos, formatarDuracao, parseHorario, validarLimiteDiario } from "./time";
 import type { DiaValido, JornadaRuleInput } from "./types";
 
 export { normalizarHorarioLote } from "./batch-input";
@@ -79,9 +67,7 @@ function createSuccess(
 ): JornadaBatchValidationResult {
   const normalized = normalizarHorarios(input);
   const code = codigoByHorario.get(normalized);
-  const message = rule
-    ? `${rule.nome}${code ? ` (Código: ${code})` : ""}`
-    : `Duração: ${formatarDuracao(durationMinutes)}${code ? ` (Código: ${code})` : ""}`;
+  const message = rule ? `${rule.nome}${code ? ` (Código: ${code})` : ""}` : `Duração: ${formatarDuracao(durationMinutes)}${code ? ` (Código: ${code})` : ""}`;
 
   return {
     valido: true,
@@ -91,19 +77,12 @@ function createSuccess(
     codigo: code,
     horasSemanais: rule?.horasSemanais ?? 0,
     horasMensais: rule?.horasMensais ?? 0,
-    intervalo:
-      intervalMinutes == null ? undefined : formatarDuracao(intervalMinutes),
+    intervalo: intervalMinutes == null ? undefined : formatarDuracao(intervalMinutes),
   };
 }
 
-function getRule(
-  rules: JornadaRuleInput[],
-  durationMinutes: number,
-  context: { linhaSabado?: boolean; jornadaReferenciaMinutos?: number | null },
-) {
-  const find = (day: DiaValido) => rules.find((rule) =>
-    rule.active !== false && rule.duracaoMinutos === durationMinutes && rule.diasValidos.includes(day),
-  );
+function getRule(rules: JornadaRuleInput[], durationMinutes: number, context: { linhaSabado?: boolean; jornadaReferenciaMinutos?: number | null }) {
+  const find = (day: DiaValido) => rules.find(rule => rule.active !== false && rule.duracaoMinutos === durationMinutes && rule.diasValidos.includes(day));
   if (!context.linhaSabado) return find("util");
   if (context.jornadaReferenciaMinutos === durationMinutes) {
     return find("util") ?? find("sabado");
@@ -113,21 +92,14 @@ function getRule(
 
 function getExpectedSaturdayDuration(referenceMinutes?: number | null) {
   if (referenceMinutes == null) return null;
-  return referenceMinutes === 480
-    ? JORNADA_CONFIG.complementoSabadoMinutos
-    : referenceMinutes;
+  return referenceMinutes === 480 ? JORNADA_CONFIG.complementoSabadoMinutos : referenceMinutes;
 }
 
-function validateSaturdayDuration(
-  durationMinutes: number,
-  referenceMinutes?: number | null,
-) {
+function validateSaturdayDuration(durationMinutes: number, referenceMinutes?: number | null) {
   const expected = getExpectedSaturdayDuration(referenceMinutes);
   if (expected == null || durationMinutes === expected) return null;
 
-  return `Sábado deve ter jornada de ${formatarDuracao(
-    expected,
-  )} quando a jornada principal é ${formatarDuracao(
+  return `Sábado deve ter jornada de ${formatarDuracao(expected)} quando a jornada principal é ${formatarDuracao(
     referenceMinutes ?? 0,
   )}. Encontrado: ${formatarDuracao(durationMinutes)}`;
 }
@@ -139,21 +111,18 @@ function validarHorariosLote(
   codigoByHorario = new Map<string, string>(),
   context: { linhaSabado?: boolean; jornadaReferenciaMinutos?: number | null } = {},
 ): JornadaBatchValidationResult {
-  if (
-    horariosArray.length > 0 &&
-    horariosArray.every((item) => item.trim() === "00:00")
-  ) {
+  if (horariosArray.length > 0 && horariosArray.every(item => item.trim() === "00:00")) {
     return createNonSubordinateSchedule();
   }
 
-  const horarios = horariosArray.filter((item) => item.trim());
+  const horarios = horariosArray.filter(item => item.trim());
   if (horarios.length === 0) return createError("Nenhum horário válido");
   if (horarios.length !== 2 && horarios.length !== 4) {
     return createError(`Quantidade inválida de horários: ${horarios.length}`);
   }
 
   const parsed = horarios.map(parseHorario);
-  if (parsed.some((value) => value == null)) return createError("Formato inválido");
+  if (parsed.some(value => value == null)) return createError("Formato inválido");
   const times = parsed as number[];
 
   if (times.length === 2) {
@@ -161,10 +130,7 @@ function validarHorariosLote(
 
     const duration = calcularDuracaoMinutos(times[0], times[1]);
     if (context.linhaSabado) {
-      const saturdayError = validateSaturdayDuration(
-        duration,
-        context.jornadaReferenciaMinutos,
-      );
+      const saturdayError = validateSaturdayDuration(duration, context.jornadaReferenciaMinutos);
       if (saturdayError) return createError(saturdayError);
     }
 
@@ -197,32 +163,20 @@ function validarHorariosLote(
   const duration2 = calcularDuracaoMinutos(start2, end2);
   const totalDuration = duration1 + duration2;
   const rule = getRule(rules, totalDuration, context);
-  const limitePeriodoMinutos =
-    rule?.limitePeriodoMinutos ?? JORNADA_CONFIG.limitePeriodoPadraoMinutos;
+  const limitePeriodoMinutos = rule?.limitePeriodoMinutos ?? JORNADA_CONFIG.limitePeriodoPadraoMinutos;
   const errors: string[] = [];
   if (context.linhaSabado) {
-    const saturdayError = validateSaturdayDuration(
-      totalDuration,
-      context.jornadaReferenciaMinutos,
-    );
+    const saturdayError = validateSaturdayDuration(totalDuration, context.jornadaReferenciaMinutos);
     if (saturdayError) errors.push(saturdayError);
   }
 
   if (config.validarPeriodos) {
     if (duration1 > limitePeriodoMinutos) {
-      errors.push(
-        `1º período > ${formatarDuracao(
-          limitePeriodoMinutos,
-        )}: ${formatarDuracao(duration1)}`,
-      );
+      errors.push(`1º período > ${formatarDuracao(limitePeriodoMinutos)}: ${formatarDuracao(duration1)}`);
     }
 
     if (duration2 > limitePeriodoMinutos) {
-      errors.push(
-        `2º período > ${formatarDuracao(
-          limitePeriodoMinutos,
-        )}: ${formatarDuracao(duration2)}`,
-      );
+      errors.push(`2º período > ${formatarDuracao(limitePeriodoMinutos)}: ${formatarDuracao(duration2)}`);
     }
   }
 
@@ -238,19 +192,11 @@ function validarHorariosLote(
     if (rule.intervaloMax === 0) {
       errors.push("Jornada não permite intervalo (use 2 horários)");
     } else if (interval < rule.intervaloMin) {
-      errors.push(
-        `Intervalo < mínimo: ${formatarDuracao(interval)} (mín: ${formatarDuracao(
-          rule.intervaloMin,
-        )})`,
-      );
+      errors.push(`Intervalo < mínimo: ${formatarDuracao(interval)} (mín: ${formatarDuracao(rule.intervaloMin)})`);
     }
 
     if (rule.intervaloMax > 0 && interval > rule.intervaloMax) {
-      errors.push(
-        `Intervalo > máximo: ${formatarDuracao(interval)} (máx: ${formatarDuracao(
-          rule.intervaloMax,
-        )})`,
-      );
+      errors.push(`Intervalo > máximo: ${formatarDuracao(interval)} (máx: ${formatarDuracao(rule.intervaloMax)})`);
     }
   }
 
@@ -272,33 +218,24 @@ export async function validarJornadaBatchXlsx({
   codigoByHorario?: Map<string, string>;
 }): Promise<JornadaBatchReport> {
   const sheet = await parseJornadaBatchXlsx(buffer);
-  const linhasLidas = sheet.rows.reduce((count, row, index) => count + (
-    index + 1 >= config.linhaInicio && row.some((cell) => cell != null && String(cell).trim() !== "") ? 1 : 0
-  ), 0);
-  const linhas = lerLinhasParaValidacao(sheet.rows, config).map((line) => {
-    const resultado = line.erroEntrada ? createError(line.erroEntrada) : validarHorariosLote(
-      line.horarios,
-      config,
-      rules,
-      codigoByHorario,
-      {
-        linhaSabado: line.linhaSabado,
-        jornadaReferenciaMinutos: line.jornadaReferenciaMinutos,
-      },
-    );
-    const isNonSubordinate =
-      !line.erroEntrada && line.horarios.length > 0 &&
-      line.horarios.every((horario) => horario === "00:00");
+  const linhasLidas = sheet.rows.reduce(
+    (count, row, index) => count + (index + 1 >= config.linhaInicio && row.some(cell => cell != null && String(cell).trim() !== "") ? 1 : 0),
+    0,
+  );
+  const linhas = lerLinhasParaValidacao(sheet.rows, config).map(line => {
+    const resultado = line.erroEntrada
+      ? createError(line.erroEntrada)
+      : validarHorariosLote(line.horarios, config, rules, codigoByHorario, {
+          linhaSabado: line.linhaSabado,
+          jornadaReferenciaMinutos: line.jornadaReferenciaMinutos,
+        });
+    const isNonSubordinate = !line.erroEntrada && line.horarios.length > 0 && line.horarios.every(horario => horario === "00:00");
 
     return {
       ...line,
       resultado,
-      horariosOriginais: isNonSubordinate
-        ? NON_SUBORDINATE_SCHEDULE_LABEL
-        : line.horariosOriginais,
-      jornadaCompleta: isNonSubordinate
-        ? NON_SUBORDINATE_SCHEDULE_LABEL
-        : line.jornadaCompleta,
+      horariosOriginais: isNonSubordinate ? NON_SUBORDINATE_SCHEDULE_LABEL : line.horariosOriginais,
+      jornadaCompleta: isNonSubordinate ? NON_SUBORDINATE_SCHEDULE_LABEL : line.jornadaCompleta,
     };
   });
   if (linhas.length === 0) {
@@ -306,15 +243,14 @@ export async function validarJornadaBatchXlsx({
   }
   const jornadasRepetidas: Record<string, number> = {};
 
-  linhas.forEach((line) => {
+  linhas.forEach(line => {
     if (!line.erroEntrada && line.horarios.length >= 2) {
-      jornadasRepetidas[line.jornadaCompleta] =
-        (jornadasRepetidas[line.jornadaCompleta] ?? 0) + 1;
+      jornadasRepetidas[line.jornadaCompleta] = (jornadasRepetidas[line.jornadaCompleta] ?? 0) + 1;
     }
   });
 
-  const validos = linhas.filter((line) => line.resultado?.valido).length;
-  const linhasComErro = linhas.filter((line) => line.resultado?.valido === false);
+  const validos = linhas.filter(line => line.resultado?.valido).length;
+  const linhasComErro = linhas.filter(line => line.resultado?.valido === false);
 
   return {
     arquivoOrigem: fileName,

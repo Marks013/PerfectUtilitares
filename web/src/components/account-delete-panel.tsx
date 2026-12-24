@@ -40,49 +40,42 @@ export function AccountDeletePanel({ email }: { email: string }) {
     <section className={styles.panel} aria-labelledby="delete-account-title">
       <div className={styles.danger}>
         <div>
-          <h2 id="delete-account-title" className="text-base font-semibold app-text-danger">Excluir conta</h2>
-          <p className="mt-1 text-sm app-text-muted">
-            Esta ação remove seu usuário e encerra o acesso ao sistema.
-          </p>
+          <h2 id="delete-account-title" className="text-base font-semibold app-text-danger">
+            Excluir conta
+          </h2>
+          <p className="mt-1 text-sm app-text-muted">Esta ação remove seu usuário e encerra o acesso ao sistema.</p>
         </div>
 
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <button
-            type="button"
-            disabled={mutation.isPending}
-            className="inline-flex min-h-11 items-center gap-2 app-radius-md border app-border-danger app-bg-danger-soft px-4 py-2 text-sm font-semibold app-text-danger app-hover-surface disabled:opacity-60"
-          >
-            <Trash2 className="size-4" aria-hidden="true" />
-            {mutation.isPending ? "Excluindo..." : "Excluir minha conta"}
-          </button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Excluir sua conta?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Esta ação remove definitivamente a conta {email} e encerra seu acesso.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="app-radius-md border app-border px-4 py-2 text-sm font-medium app-text app-hover-surface">
-              Cancelar
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => mutation.mutate()}
-              className="app-radius-md app-bg-danger px-4 py-2 text-sm font-medium"
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <button
+              type="button"
+              disabled={mutation.isPending}
+              className="inline-flex min-h-11 items-center gap-2 app-radius-md border app-border-danger app-bg-danger-soft px-4 py-2 text-sm font-semibold app-text-danger app-hover-surface disabled:opacity-60"
             >
-              Excluir conta
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              <Trash2 className="size-4" aria-hidden="true" />
+              {mutation.isPending ? "Excluindo..." : "Excluir minha conta"}
+            </button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Excluir sua conta?</AlertDialogTitle>
+              <AlertDialogDescription>Esta ação remove definitivamente a conta {email} e encerra seu acesso.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="app-radius-md border app-border px-4 py-2 text-sm font-medium app-text app-hover-surface">
+                Cancelar
+              </AlertDialogCancel>
+              <AlertDialogAction onClick={() => mutation.mutate()} className="app-radius-md app-bg-danger px-4 py-2 text-sm font-medium">
+                Excluir conta
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
       {mutation.isError ? (
         <p role="alert" className={`mt-4 ${dangerNotice}`}>
-          {mutation.error instanceof TypeError
-            ? "Falha de conexão. Verifique sua internet antes de tentar excluir a conta novamente."
-            : mutation.error.message}
+          {mutation.error instanceof TypeError ? "Falha de conexão. Verifique sua internet antes de tentar excluir a conta novamente." : mutation.error.message}
         </p>
       ) : null}
     </section>

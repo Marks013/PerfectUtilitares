@@ -10,17 +10,26 @@ const page = (number: number, company = "001") => [
 const branch = (code: string) => `Filial:,${code},-,Unidade sintética`;
 const sex = (code: string) => `Sexo:,${code},-,Descrição`;
 const employee = (registration: string) => `${registration},"Pessoa sintética, com vírgula",01/01/2020,01/01/1990,36,`;
-const subtotal = (adults = 1, minors = 0) => [
-  `Total de Maiores do Sexo:,${adults}`,
-  `Total de Menores do Sexo:,${minors}`,
-];
+const subtotal = (adults = 1, minors = 0) => [`Total de Maiores do Sexo:,${adults}`, `Total de Menores do Sexo:,${minors}`];
 const pageMarker = "FPRE129.COL";
-const report = (secondCompany = "1", secondRegistration = "002") => [
-  ...page(1), branch("0007"), sex("M"), employee("001"), pageMarker,
-  ...page(2, secondCompany), ...subtotal(), "Total da Filial:,1",
-  branch("8"), sex("F"), employee(secondRegistration), ...subtotal(0, 1), "Total da Filial:,1",
-  "Total Geral:,2", pageMarker,
-].join("\r\n");
+const report = (secondCompany = "1", secondRegistration = "002") =>
+  [
+    ...page(1),
+    branch("0007"),
+    sex("M"),
+    employee("001"),
+    pageMarker,
+    ...page(2, secondCompany),
+    ...subtotal(),
+    "Total da Filial:,1",
+    branch("8"),
+    sex("F"),
+    employee(secondRegistration),
+    ...subtotal(0, 1),
+    "Total da Filial:,1",
+    "Total Geral:,2",
+    pageMarker,
+  ].join("\r\n");
 
 describe("FPRE129 de Escalas", () => {
   it("keeps group context across pages and returns only identifiers and sex", () => {

@@ -1,18 +1,11 @@
 // PERFECT_PDF_FULL32_V2_2
 // PERFECT_PDF_ADAPTIVE_V4_2
-import {
-  COMPRESSION_REFINEMENT_TIMEOUT_MS,
-  compressionToolTimeoutMs,
-  runCompressionTool as runTool,
-} from "./compression-process";
+import { COMPRESSION_REFINEMENT_TIMEOUT_MS, compressionToolTimeoutMs, runCompressionTool as runTool } from "./compression-process";
 import { readFile, rm, stat } from "node:fs/promises";
 import { PDFDocument, PDFName } from "pdf-lib";
 import type { PdfCompressionProfile } from "./compression-analyzer";
 import { hasEarlyJpegSavings, imageSourceDpi } from "./compression-policy";
-import type {
-  PdfCompressionColorMode,
-  PdfCompressionEffectiveOptions,
-} from "./compression-types";
+import type { PdfCompressionColorMode, PdfCompressionEffectiveOptions } from "./compression-types";
 import { PdfToolError } from "./compression-types";
 import { validateSemanticCandidate } from "./compression-semantic";
 import { throwIfPdfExecutionAborted } from "./execution-abort";
@@ -42,11 +35,7 @@ export type PdfCompressionCandidate = {
   notApplied: string[];
 };
 
-export function hasRequiredPdfSavings(
-  inputBytes: number,
-  candidateBytes: number,
-  minimumSavingsRatio: number,
-) {
+export function hasRequiredPdfSavings(inputBytes: number, candidateBytes: number, minimumSavingsRatio: number) {
   if (
     !Number.isFinite(inputBytes) ||
     !Number.isFinite(candidateBytes) ||
@@ -58,9 +47,7 @@ export function hasRequiredPdfSavings(
   ) {
     return false;
   }
-  return (
-    candidateBytes < Math.floor(inputBytes * (1 - minimumSavingsRatio))
-  );
+  return candidateBytes < Math.floor(inputBytes * (1 - minimumSavingsRatio));
 }
 
 async function validateVisualCandidate(inputPath: string, outputPath: string, changesColor: boolean) {
@@ -73,14 +60,10 @@ async function validateSmallerCandidate(inputPath: string, outputPath: string, c
   // A candidate that is not smaller can never win. Avoid expensive rendering
   // and semantic extraction, but never bypass them for a possible winner.
   if (!hasRequiredPdfSavings(input.size, output.size, 0)) {
-    throw new PdfToolError(
-      "PDF_COMPRESSION_NO_GAIN",
-      "Este candidato não reduziu o arquivo; outras alternativas serão avaliadas.",
-    );
+    throw new PdfToolError("PDF_COMPRESSION_NO_GAIN", "Este candidato não reduziu o arquivo; outras alternativas serão avaliadas.");
   }
   await validateVisualCandidate(inputPath, outputPath, changesColor);
 }
-
 
 function candidate(
   value: Omit<PdfCompressionCandidate, "notApplied"> & {
@@ -90,12 +73,7 @@ function candidate(
   return { ...value, notApplied: value.notApplied ?? [] };
 }
 
-async function qpdfImageCandidate(
-  inputPath: string,
-  outputPath: string,
-  options: PdfCompressionEffectiveOptions,
-  timeoutMs?: number,
-) {
+async function qpdfImageCandidate(inputPath: string, outputPath: string, options: PdfCompressionEffectiveOptions, timeoutMs?: number) {
   const baseArgs = [
     "--object-streams=generate",
     "--compress-streams=y",
@@ -105,13 +83,7 @@ async function qpdfImageCandidate(
     "--optimize-images",
   ];
   try {
-    await runTool("qpdf", [
-      ...baseArgs,
-      `--jpeg-quality=${options.imageQuality}`,
-      "--",
-      inputPath,
-      outputPath,
-    ], timeoutMs);
+    await runTool("qpdf", [...baseArgs, `--jpeg-quality=${options.imageQuality}`, "--", inputPath, outputPath], timeoutMs);
   } catch (error) {
     throwIfPdfExecutionAborted();
     if (timeoutMs !== undefined) throw error;
@@ -120,18 +92,12 @@ async function qpdfImageCandidate(
   await validateSmallerCandidate(inputPath, outputPath);
 }
 
-export function resolveSafeGhostscriptColorMode(
-  options: PdfCompressionEffectiveOptions,
-  profile: PdfCompressionProfile,
-): PdfCompressionColorMode {
+export function resolveSafeGhostscriptColorMode(options: PdfCompressionEffectiveOptions, profile: PdfCompressionProfile): PdfCompressionColorMode {
   // pdfwrite consegue converter cor para cinza, mas não fornece um threshold
   // preservador confiável de 8-bit -> 1-bit. AUTO nunca deve fingir que fez
   // MONOCHROME em um documento que não era bilevel. O threshold verdadeiro
   // continua reservado ao método RASTER, que exige opt-in para perda semântica.
-  if (
-    options.colorMode === "MONOCHROME" &&
-    profile.colorMode !== "MONOCHROME"
-  ) {
+  if (options.colorMode === "MONOCHROME" && profile.colorMode !== "MONOCHROME") {
     return "GRAYSCALE";
   }
   return options.colorMode;
@@ -190,18 +156,11 @@ export function buildGhostscriptImageArgs({
     args.push("-sColorConversionStrategy=LeaveColorUnchanged");
     if (colorMode === "MONOCHROME") args.push("-dMonoImageFilter=/CCITTFaxEncode");
   } else if (colorMode === "GRAYSCALE") {
-    args.push(
-      "-sColorConversionStrategy=Gray",
-      "-dProcessColorModel=/DeviceGray",
-    );
+    args.push("-sColorConversionStrategy=Gray", "-dProcessColorModel=/DeviceGray");
   } else if (colorMode === "MONOCHROME") {
     // Ghostscript não possui encoder JBIG2. CCITT é apenas o estágio
     // intermediário; o candidato MONO_JBIG2 abaixo reencoda lossless.
-    args.push(
-      "-sColorConversionStrategy=Gray",
-      "-dProcessColorModel=/DeviceGray",
-      "-dMonoImageFilter=/CCITTFaxEncode",
-    );
+    args.push("-sColorConversionStrategy=Gray", "-dProcessColorModel=/DeviceGray", "-dMonoImageFilter=/CCITTFaxEncode");
   } else {
     args.push("-sColorConversionStrategy=LeaveColorUnchanged");
   }
@@ -219,9 +178,7 @@ async function ghostscriptCandidate(
   preserveDetectedColor: boolean,
 ) {
   throwIfPdfExecutionAborted();
-  const hasSourceXmp = (await PDFDocument.load(
-    await readFile(inputPath), { updateMetadata: false },
-  )).catalog.has(PDFName.of("Metadata"));
+  const hasSourceXmp = (await PDFDocument.load(await readFile(inputPath), { updateMetadata: false })).catalog.has(PDFName.of("Metadata"));
   throwIfPdfExecutionAborted();
   const args = buildGhostscriptImageArgs({ inputPath, outputPath, options, profile, preserveDetectedColor });
   // Preserve the original catalog shape; never discard XMP already in the source.
@@ -229,20 +186,14 @@ async function ghostscriptCandidate(
   await runTool("gs", args, timeoutMs);
   // This can also feed the OCRmyPDF optimizer. A larger intermediate may still
   // produce a smaller final candidate; do not prune the pipeline at this stage.
-  await validateVisualCandidate(
-    inputPath, outputPath,
-    !preserveDetectedColor && resolveSafeGhostscriptColorMode(options, profile) !== "COLOR",
-  );
+  await validateVisualCandidate(inputPath, outputPath, !preserveDetectedColor && resolveSafeGhostscriptColorMode(options, profile) !== "COLOR");
 }
 
 function deepOptimizationEnabled() {
   return process.env.PDF_COMPRESSION_DEEP_OPTIMIZATION !== "false";
 }
 
-export function ocrMyPdfOptimizationLevel(
-  options: PdfCompressionEffectiveOptions,
-  colorMode: PdfCompressionColorMode,
-) {
+export function ocrMyPdfOptimizationLevel(options: PdfCompressionEffectiveOptions, colorMode: PdfCompressionColorMode) {
   // JBIG2 sempre lossless. Evita substituição de símbolos/dígitos.
   if (colorMode === "MONOCHROME") return 1;
   if (options.quality === "SCREEN") return 3;
@@ -316,10 +267,7 @@ async function ocrMyPdfOptimizeCandidate({
   await validateSmallerCandidate(originalPath, outputPath, changesColor);
 }
 
-export function resolveAdaptiveMonoXObjectTargetDpi(
-  profile: PdfCompressionProfile,
-  options: PdfCompressionEffectiveOptions,
-) {
+export function resolveAdaptiveMonoXObjectTargetDpi(profile: PdfCompressionProfile, options: PdfCompressionEffectiveOptions) {
   if (
     profile.optimizationClass !== "OPTIMIZED_MONO" ||
     profile.predominantImageEncoding !== "JBIG2" ||
@@ -337,9 +285,7 @@ export function resolveAdaptiveMonoXObjectTargetDpi(
   return targetDpi < profile.sourceDpi ? targetDpi : null;
 }
 
-export function resolveAdaptiveMonoXObjectThreshold(
-  options: PdfCompressionEffectiveOptions,
-) {
+export function resolveAdaptiveMonoXObjectThreshold(options: PdfCompressionEffectiveOptions) {
   return options.monochromeThreshold;
 }
 
@@ -357,8 +303,7 @@ async function monoXObjectJbig2Candidate({
   threshold: number;
 }) {
   await runTool("python3", [
-    process.env.PDF_MONO_XOBJECT_RESAMPLER ??
-      "/app/mono-xobject-resample.py",
+    process.env.PDF_MONO_XOBJECT_RESAMPLER ?? "/app/mono-xobject-resample.py",
     inputPath,
     outputPath,
     "--source-dpi",
@@ -393,22 +338,14 @@ export async function buildPreservingImageCandidates({
   const reportIntegrityRejection = (error: unknown) => {
     if (
       error instanceof PdfToolError &&
-      [
-        "PDF_SEMANTIC_INTEGRITY_FAILED",
-        "PDF_VISUAL_INTEGRITY_FAILED",
-        "PDF_STRUCTURAL_INTEGRITY_FAILED",
-      ].includes(error.code)
+      ["PDF_SEMANTIC_INTEGRITY_FAILED", "PDF_VISUAL_INTEGRITY_FAILED", "PDF_STRUCTURAL_INTEGRITY_FAILED"].includes(error.code)
     ) {
       onIntegrityRejection?.();
     }
   };
 
-  const prioritizeJpegSavings =
-    options.quality === "BALANCED" &&
-    preserveDetectedColor &&
-    process.env.PDF_BALANCED_JPEG_PRIORITY === "1";
-  const extendedJpegBudget =
-    prioritizeJpegSavings && profile.pageCount > 300 && profile.pageCount <= 900;
+  const prioritizeJpegSavings = options.quality === "BALANCED" && preserveDetectedColor && process.env.PDF_BALANCED_JPEG_PRIORITY === "1";
+  const extendedJpegBudget = prioritizeJpegSavings && profile.pageCount > 300 && profile.pageCount <= 900;
 
   const mixedWithHeavyImages = profile.optimizationClass === "MIXED_WITH_HEAVY_IMAGES";
   const sourceDpi = imageSourceDpi(profile, preserveDetectedColor);
@@ -416,25 +353,20 @@ export async function buildPreservingImageCandidates({
   const downsampleOnly = preserveDetectedColor && !options.userOverrides.imageQuality && needsDownsample;
 
   if (
-    (profile.contentKind === "SCANNED" ||
-      profile.contentKind === "SCANNED_OCR" ||
-      (preserveDetectedColor && mixedWithHeavyImages)) &&
+    (profile.contentKind === "SCANNED" || profile.contentKind === "SCANNED_OCR" || (preserveDetectedColor && mixedWithHeavyImages)) &&
     (!prioritizeJpegSavings || profile.pageCount <= 900) &&
     profile.predominantImageEncoding === "JPEG" &&
     profile.bitsPerComponent === 8 &&
     options.colorMode !== "MONOCHROME" &&
     (options.colorMode !== "COLOR" || profile.colorMode === "COLOR") &&
-    (needsDownsample ||
-      (!preserveDetectedColor && options.colorMode === "GRAYSCALE" && profile.colorMode === "COLOR") ||
-      options.userOverrides.imageQuality)
+    (needsDownsample || (!preserveDetectedColor && options.colorMode === "GRAYSCALE" && profile.colorMode === "COLOR") || options.userOverrides.imageQuality)
   ) {
     const jpegPath = `${baseOutputPath}.jpeg-xobjects.pdf`;
     try {
       await runTool(
         "python3",
         [
-          process.env.PDF_JPEG_XOBJECT_RESAMPLER ??
-            "/app/jpeg-xobject-resample.py",
+          process.env.PDF_JPEG_XOBJECT_RESAMPLER ?? "/app/jpeg-xobject-resample.py",
           inputPath,
           jpegPath,
           "--target-dpi",
@@ -452,9 +384,7 @@ export async function buildPreservingImageCandidates({
       );
       const [input, output] = await Promise.all([stat(inputPath), stat(jpegPath)]);
       if (hasRequiredPdfSavings(input.size, output.size, minimumAdaptiveMonoSavingsRatio)) {
-        await validateVisualCandidate(
-          inputPath, jpegPath, !preserveDetectedColor && options.colorMode === "GRAYSCALE",
-        );
+        await validateVisualCandidate(inputPath, jpegPath, !preserveDetectedColor && options.colorMode === "GRAYSCALE");
         candidates.push(
           candidate({
             path: jpegPath,
@@ -486,10 +416,7 @@ export async function buildPreservingImageCandidates({
     return candidates;
   }
 
-  const adaptiveMonoTargetDpi = resolveAdaptiveMonoXObjectTargetDpi(
-    profile,
-    options,
-  );
+  const adaptiveMonoTargetDpi = resolveAdaptiveMonoXObjectTargetDpi(profile, options);
   if (adaptiveMonoTargetDpi !== null && profile.sourceDpi !== null) {
     const monoXObjectPath = `${baseOutputPath}.mono-xobject-jbig2.pdf`;
     const adaptiveThreshold = resolveAdaptiveMonoXObjectThreshold(options);
@@ -501,17 +428,8 @@ export async function buildPreservingImageCandidates({
         targetDpi: adaptiveMonoTargetDpi,
         threshold: adaptiveThreshold,
       });
-      const [input, output] = await Promise.all([
-        stat(inputPath),
-        stat(monoXObjectPath),
-      ]);
-      if (
-        hasRequiredPdfSavings(
-          input.size,
-          output.size,
-          minimumAdaptiveMonoSavingsRatio,
-        )
-      ) {
+      const [input, output] = await Promise.all([stat(inputPath), stat(monoXObjectPath)]);
+      if (hasRequiredPdfSavings(input.size, output.size, minimumAdaptiveMonoSavingsRatio)) {
         await validateSemanticCandidate(inputPath, monoXObjectPath);
         return [
           ...candidates,
@@ -519,8 +437,7 @@ export async function buildPreservingImageCandidates({
             path: monoXObjectPath,
             kind: "MONO_XOBJECT_JBIG2",
             engine: "pikepdf + Pillow + jbig2enc",
-            description:
-              `XObjects monocromáticos reamostrados de forma adaptativa para ${adaptiveMonoTargetDpi} DPI e reencodados em JBIG2 generic lossless; páginas e camada OCR originais foram preservadas.`,
+            description: `XObjects monocromáticos reamostrados de forma adaptativa para ${adaptiveMonoTargetDpi} DPI e reencodados em JBIG2 generic lossless; páginas e camada OCR originais foram preservadas.`,
             visualTransform: true,
             lossy: true,
             appliedMonochromeThreshold: adaptiveThreshold,
@@ -546,8 +463,7 @@ export async function buildPreservingImageCandidates({
         path: qpdfPath,
         kind: "QPDF_IMAGE_OPTIMIZE",
         engine: "qpdf",
-        description:
-          "Otimização de streams/imagens com qpdf; DPI e tonalidade só são declarados quando efetivamente aplicados.",
+        description: "Otimização de streams/imagens com qpdf; DPI e tonalidade só são declarados quando efetivamente aplicados.",
         visualTransform: false,
         // qpdf --optimize-images pode transcoder amostras para JPEG.
         lossy: true,
@@ -572,10 +488,7 @@ export async function buildPreservingImageCandidates({
   // to skip the preserving fallback.
   if (imageWork) {
     const safeColorMode = resolveSafeGhostscriptColorMode(options, profile);
-    const notApplied =
-      options.colorMode === "MONOCHROME" && safeColorMode !== "MONOCHROME"
-        ? ["colorMode", "monochromeThreshold"]
-        : [];
+    const notApplied = options.colorMode === "MONOCHROME" && safeColorMode !== "MONOCHROME" ? ["colorMode", "monochromeThreshold"] : [];
     const gsPath = `${baseOutputPath}.gs-images.pdf`;
     try {
       const fallbackTimeout = optionalTimeout ?? (adaptiveMonoTargetDpi === null ? undefined : Math.min(compressionToolTimeoutMs(), 30_000));
@@ -585,14 +498,13 @@ export async function buildPreservingImageCandidates({
           path: gsPath,
           kind: "GS_IMAGE_RECOMPRESSION",
           engine: "ghostscript",
-          description:
-            preserveDetectedColor
-              ? "Imagens reamostradas sem pedir conversão global de cor."
-              : safeColorMode === "MONOCHROME"
-                ? "Reamostragem bilevel preservadora; CCITT foi usado como estágio/fallback seguro."
-                : safeColorMode === "GRAYSCALE"
-                  ? "Reamostragem em tons de cinza com DCT/JPEG controlado e DPI efetivo."
-                  : "Reamostragem colorida com DCT/JPEG controlado e DPI efetivo.",
+          description: preserveDetectedColor
+            ? "Imagens reamostradas sem pedir conversão global de cor."
+            : safeColorMode === "MONOCHROME"
+              ? "Reamostragem bilevel preservadora; CCITT foi usado como estágio/fallback seguro."
+              : safeColorMode === "GRAYSCALE"
+                ? "Reamostragem em tons de cinza com DCT/JPEG controlado e DPI efetivo."
+                : "Reamostragem colorida com DCT/JPEG controlado e DPI efetivo.",
           visualTransform: true,
           lossy: needsDownsample || needsColor || safeColorMode !== "MONOCHROME",
           notApplied,
@@ -603,13 +515,9 @@ export async function buildPreservingImageCandidates({
       // Color/grayscale already uses the requested JPEG quality. Further lossy
       // optimization adds latency with little value after a meaningful reduction.
       // Keep bilevel refinement: lossless JBIG2 can still provide a large gain.
-      const needsDeepRefinement = safeColorMode === "MONOCHROME" ||
-        !hasEarlyJpegSavings(input.size, gsOutput.size, options.quality);
+      const needsDeepRefinement = safeColorMode === "MONOCHROME" || !hasEarlyJpegSavings(input.size, gsOutput.size, options.quality);
       if (!optionalSearch && deepOptimizationEnabled() && profile.hasSelectableText && needsDeepRefinement) {
-        const deepPath =
-          safeColorMode === "MONOCHROME"
-            ? `${baseOutputPath}.mono-jbig2.pdf`
-            : `${baseOutputPath}.deep-opt.pdf`;
+        const deepPath = safeColorMode === "MONOCHROME" ? `${baseOutputPath}.mono-jbig2.pdf` : `${baseOutputPath}.deep-opt.pdf`;
         try {
           await ocrMyPdfOptimizeCandidate({
             originalPath: inputPath,
@@ -622,14 +530,8 @@ export async function buildPreservingImageCandidates({
           candidates.push(
             candidate({
               path: deepPath,
-              kind:
-                safeColorMode === "MONOCHROME"
-                  ? "MONO_JBIG2"
-                  : "GS_OCRMYPDF_DEEP",
-              engine:
-                safeColorMode === "MONOCHROME"
-                  ? "ghostscript + ocrmypdf/jbig2enc"
-                  : "ghostscript + ocrmypdf",
+              kind: safeColorMode === "MONOCHROME" ? "MONO_JBIG2" : "GS_OCRMYPDF_DEEP",
+              engine: safeColorMode === "MONOCHROME" ? "ghostscript + ocrmypdf/jbig2enc" : "ghostscript + ocrmypdf",
               description:
                 safeColorMode === "MONOCHROME"
                   ? "Imagem bilevel reamostrada e reencodada em JBIG2 lossless; a camada OCR original foi preservada."
@@ -650,12 +552,7 @@ export async function buildPreservingImageCandidates({
       reportIntegrityRejection(error);
       await rm(gsPath, { force: true }).catch(() => undefined);
     }
-  } else if (
-    deepOptimizationEnabled() &&
-    profile.colorMode === "MONOCHROME" &&
-    profile.hasSelectableText &&
-    profile.predominantImageEncoding !== "JBIG2"
-  ) {
+  } else if (deepOptimizationEnabled() && profile.colorMode === "MONOCHROME" && profile.hasSelectableText && profile.predominantImageEncoding !== "JBIG2") {
     // Sem downsample: CCITT/Flate -> JBIG2 lossless quando trouxer ganho.
     const optimizedPath = `${baseOutputPath}.ocr-opt.pdf`;
     try {
@@ -671,8 +568,7 @@ export async function buildPreservingImageCandidates({
           path: optimizedPath,
           kind: "OCRMYPDF_LOSSLESS",
           engine: "ocrmypdf/jbig2enc",
-          description:
-            "Transcodificação lossless de imagem monocromática para JBIG2 quando mais eficiente.",
+          description: "Transcodificação lossless de imagem monocromática para JBIG2 quando mais eficiente.",
           visualTransform: false,
           lossy: false,
         }),

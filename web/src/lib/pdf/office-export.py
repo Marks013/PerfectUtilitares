@@ -272,7 +272,8 @@ def main():
         result = getattr(module, "export_" + name)(SimpleNamespace(pages=pages), output, frozenset(unread))
     if not Path(output).is_file() or Path(output).stat().st_size > 100 * 1024**2:
         raise ExportError("PDF_OFFICE_OUTPUT_TOO_LARGE")
-    emit(progress=95, **result)
+    # The page numbers reach the screen, which warns about them.
+    emit(progress=95, imagePages=sorted(unread), **result)
 
 
 if __name__ == "__main__":

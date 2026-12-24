@@ -5,20 +5,40 @@ import { FeriasResults } from "./ferias-results";
 
 function fixture(): FeriasAnalysis {
   return {
-    competency: "2026-09", revision: "test", pricePeriods: ["2026-08-01"], issues: [],
+    competency: "2026-09",
+    revision: "test",
+    pricePeriods: ["2026-08-01"],
+    issues: [],
     sources: [
       { name: "Cadastro Unimed", ready: true, competency: "2026-09", fallback: false },
       { name: "Fatura e coparticipação", ready: true, competency: "2026-09", fallback: false },
       { name: "Consignado Digital", ready: true, competency: "2026-09", fallback: false },
     ],
-    rows: [{
-      row: 4, name: "Colaborador", registration: "1234", branch: "MATRIZ", start: "2026-09-01", end: "2026-09-30",
-      days: 30, highlight: false, unimedText: "", loanText: "", issues: [], warnings: [],
-      holderId: "holder", loanIdentity: "loan",
-      holderCandidates: [{ id: "holder", label: "Pessoa Unimed" }, { id: "other", label: "Outra pessoa" }],
-      loanCandidates: [{ id: "loan", label: "Pessoa consignado" }],
-    }],
-    summary: { total: 1, unimed: 0, loans: 0, pending: 0, highlighted: 0 }, canExport: true,
+    rows: [
+      {
+        row: 4,
+        name: "Colaborador",
+        registration: "1234",
+        branch: "MATRIZ",
+        start: "2026-09-01",
+        end: "2026-09-30",
+        days: 30,
+        highlight: false,
+        unimedText: "",
+        loanText: "",
+        issues: [],
+        warnings: [],
+        holderId: "holder",
+        loanIdentity: "loan",
+        holderCandidates: [
+          { id: "holder", label: "Pessoa Unimed" },
+          { id: "other", label: "Outra pessoa" },
+        ],
+        loanCandidates: [{ id: "loan", label: "Pessoa consignado" }],
+      },
+    ],
+    summary: { total: 1, unimed: 0, loans: 0, pending: 0, highlighted: 0 },
+    canExport: true,
   };
 }
 function render(analysis = fixture(), choices: FeriasChoice[] = []) {

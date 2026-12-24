@@ -16,7 +16,8 @@ vi.mock("node:fs/promises", () => ({
   rename: vi.fn().mockResolvedValue(undefined),
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: vi.fn().mockResolvedValue([]) } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+// A recuperação de senha, a presença e outras rotinas ainda podem abrir o cliente do Prisma 7; o worker só o desconecta.
 vi.mock("@/lib/seo/web-vitals-retention", () => ({
   runWebVitalsRetention: vi.fn().mockResolvedValue(undefined),
 }));
@@ -37,7 +38,7 @@ vi.mock("@/lib/pdf/retention", () => ({
   cleanupDeletedPdfFiles: vi.fn(),
   cleanupExpiredPdfJobs: mocks.cleanupPdf,
 }));
-vi.mock("@/lib/escalas/operational-retention", () => ({
+vi.mock("@/lib/escalas/revisions/operational-retention", () => ({
   cleanupExpiredEscalaOperations: vi.fn(),
 }));
 

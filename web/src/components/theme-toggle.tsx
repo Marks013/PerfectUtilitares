@@ -46,11 +46,7 @@ export function ThemeToggle() {
       onClick={toggleTheme}
       className="app-icon-button"
     >
-      {isDark ? (
-        <Sun className="size-4" aria-hidden="true" />
-      ) : (
-        <Moon className="size-4" aria-hidden="true" />
-      )}
+      {isDark ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
     </button>
   );
 }

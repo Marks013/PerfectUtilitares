@@ -47,6 +47,8 @@ export type ConfigurationForm = {
   emailSubjectTemplate: string;
 };
 
+export type ConfigurationUpdate = (change: (current: ConfigurationForm) => ConfigurationForm) => void;
+
 export type PriceHistoryPeriod = {
   status: "ACTIVE" | "PREVIOUS";
   validFrom: string;
@@ -116,18 +118,7 @@ export type ConfigurationResponse = {
   priceHistory: PriceHistoryPeriod[];
 };
 
-export type SaveResponse = {
-  validFrom: string;
-  ageBrackets: number;
-  planPrices: number;
-  addonPrices: number;
-  reasons: number;
-};
-
-export type Feedback =
-  | { type: "success"; message: string }
-  | { type: "error"; messages: string[] }
-  | null;
+export type Feedback = { type: "success"; message: string } | { type: "error"; messages: string[] } | null;
 
 export const EMPTY_FORM: ConfigurationForm = {
   validFrom: "",
@@ -144,10 +135,7 @@ export const EMPTY_FORM: ConfigurationForm = {
 };
 
 function localId() {
-  return (
-    globalThis.crypto?.randomUUID?.() ??
-    `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 export function newAgeBracket(sortOrder: number): AgeBracketForm {
@@ -172,8 +160,7 @@ export function newPlanPrice(ageBracketCode = ""): PlanPriceForm {
 }
 
 export function newReason(reasons: ReasonForm[]): ReasonForm {
-  const nextCode =
-    Math.max(0, ...reasons.map((reason) => Number(reason.code) || 0)) + 1;
+  const nextCode = Math.max(0, ...reasons.map(reason => Number(reason.code) || 0)) + 1;
   return {
     localId: localId(),
     code: String(nextCode),
@@ -192,16 +179,8 @@ export function newAddonPrice(): AddonPriceForm {
 }
 
 export function configurationToForm(data: ConfigurationResponse): ConfigurationForm {
-  const validFrom =
-    data.billing?.validFrom ??
-    data.rules?.validFrom ??
-    data.planPrices[0]?.validFrom ??
-    data.addonPrices[0]?.validFrom ??
-    "";
-  const pricesByBracket = new Map<
-    string,
-    ConfigurationResponse["planPrices"][number]
-  >();
+  const validFrom = data.billing?.validFrom ?? data.rules?.validFrom ?? data.planPrices[0]?.validFrom ?? data.addonPrices[0]?.validFrom ?? "";
+  const pricesByBracket = new Map<string, ConfigurationResponse["planPrices"][number]>();
   for (const price of data.planPrices) {
     if (!pricesByBracket.has(price.ageBracketCode)) {
       pricesByBracket.set(price.ageBracketCode, price);
@@ -211,15 +190,9 @@ export function configurationToForm(data: ConfigurationResponse): ConfigurationF
   return {
     validFrom,
     billingClosure: data.billing?.closure ?? "",
-    annualAdjustmentPercent:
-      data.rules?.annualAdjustmentPercent == null
-        ? ""
-        : formatPtBrDecimal(data.rules.annualAdjustmentPercent),
-    differencePercent:
-      data.rules?.differencePercent == null
-        ? ""
-        : formatPtBrDecimal(data.rules.differencePercent),
-    ageBrackets: data.ageBrackets.map((bracket) => ({
+    annualAdjustmentPercent: data.rules?.annualAdjustmentPercent == null ? "" : formatPtBrDecimal(data.rules.annualAdjustmentPercent),
+    differencePercent: data.rules?.differencePercent == null ? "" : formatPtBrDecimal(data.rules.differencePercent),
+    ageBrackets: data.ageBrackets.map(bracket => ({
       localId: localId(),
       code: bracket.code,
       label: bracket.label,
@@ -227,7 +200,7 @@ export function configurationToForm(data: ConfigurationResponse): ConfigurationF
       maxAge: bracket.maxAge == null ? "" : String(bracket.maxAge),
       sortOrder: String(bracket.sortOrder),
     })),
-    planPrices: data.ageBrackets.map((bracket) => {
+    planPrices: data.ageBrackets.map(bracket => {
       const price = pricesByBracket.get(bracket.code);
       return {
         localId: localId(),
@@ -237,13 +210,13 @@ export function configurationToForm(data: ConfigurationResponse): ConfigurationF
         employeeAmount: price ? formatPtBrDecimal(price.employeeAmount) : "",
       };
     }),
-    addonPrices: data.addonPrices.map((price) => ({
+    addonPrices: data.addonPrices.map(price => ({
       localId: localId(),
       code: price.code,
       label: price.label,
       amount: formatPtBrDecimal(price.amount),
     })),
-    reasons: data.reasons.map((reason) => ({
+    reasons: data.reasons.map(reason => ({
       localId: localId(),
       code: String(reason.code),
       label: reason.label,

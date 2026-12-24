@@ -12,7 +12,9 @@ playwright-report
 !.env.example
 !.env.production.example
 tsconfig.tsbuildinfo
-src/generated/prisma
 storage
 
 .env.backup.*
+
+# Schema derivado para a emissão do contrato do Prisma 8
+.contract-build/

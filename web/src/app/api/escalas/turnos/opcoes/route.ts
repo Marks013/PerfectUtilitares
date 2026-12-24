@@ -10,13 +10,18 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const params = new URL(request.url).searchParams;
   const parsed = turnoCatalogOptionsSchema.safeParse(Object.fromEntries(params));
-  if (!parsed.success || new Set(params.keys()).size !== [...params.keys()].length) return jsonError(400, "TURNO_INVALID_OPTIONS", "Confira pessoa, revisão, datas e paginação.");
+  if (!parsed.success || new Set(params.keys()).size !== [...params.keys()].length)
+    return jsonError(400, "TURNO_INVALID_OPTIONS", "Confira pessoa, revisão, datas e paginação.");
   try {
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-turnos-options", limit: 90, windowMs: 60_000 });
     if (limited) return limited;
     return escalaJson(await listTurnoCatalogOptions(guard.actor, parsed.data));
-  } catch (error) { return escalaFailure(error); }
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
-export function POST() { return methodNotAllowed(["GET"]); }
+export function POST() {
+  return methodNotAllowed(["GET"]);
+}
 export const PATCH = POST;
 export const DELETE = POST;

@@ -2,37 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { getPendingFaceCropInitialization } from "@/lib/photos/editor-crop";
-import {
-  getEditorState,
-  getFileKey,
-  isSameFileName,
-  type FilePreview,
-  type EditorState,
-  type CropGeometry,
-} from "./photo-3x4-workspace-model";
+import { getEditorState, getFileKey, mergePhotoFiles, type FilePreview, type EditorState, type CropGeometry } from "./photo-3x4-workspace-model";
 
 function hasEditorChange(current: EditorState, next: Partial<EditorState>) {
-  const samePoint = (left: EditorState["crop"], right: EditorState["crop"]) =>
-    Math.abs(left.x - right.x) < 0.000001 &&
-    Math.abs(left.y - right.y) < 0.000001;
-  const sameArea = (
-    left: EditorState["croppedArea"],
-    right: EditorState["croppedArea"],
-  ) =>
-    left === right ||
-    (left !== null &&
-      right !== null &&
-      samePoint(left, right) &&
-      left.width === right.width &&
-      left.height === right.height);
+  const samePoint = (left: EditorState["crop"], right: EditorState["crop"]) => Math.abs(left.x - right.x) < 0.000001 && Math.abs(left.y - right.y) < 0.000001;
+  const sameArea = (left: EditorState["croppedArea"], right: EditorState["croppedArea"]) =>
+    left === right || (left !== null && right !== null && samePoint(left, right) && left.width === right.width && left.height === right.height);
   return (
     (next.crop !== undefined && !samePoint(current.crop, next.crop)) ||
-    (next.croppedArea !== undefined &&
-      !sameArea(current.croppedArea, next.croppedArea)) ||
-    (next.pendingFaceArea !== undefined &&
-      !sameArea(current.pendingFaceArea, next.pendingFaceArea)) ||
-    (next.zoom !== undefined &&
-      Math.abs(current.zoom - next.zoom) >= 0.000001) ||
+    (next.croppedArea !== undefined && !sameArea(current.croppedArea, next.croppedArea)) ||
+    (next.pendingFaceArea !== undefined && !sameArea(current.pendingFaceArea, next.pendingFaceArea)) ||
+    (next.zoom !== undefined && Math.abs(current.zoom - next.zoom) >= 0.000001) ||
     (next.cropMode !== undefined && current.cropMode !== next.cropMode) ||
     (next.contrast !== undefined && current.contrast !== next.contrast) ||
     (next.brightness !== undefined && current.brightness !== next.brightness)
@@ -43,9 +23,7 @@ export function usePhotoEditor(resetWork: () => void) {
   const [files, setFiles] = useState<File[]>([]);
   const [filePreviews, setFilePreviews] = useState<FilePreview[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [editorStates, setEditorStates] = useState<Record<string, EditorState>>(
-    {},
-  );
+  const [editorStates, setEditorStates] = useState<Record<string, EditorState>>({});
   const [cropGeometry, setCropGeometry] = useState<CropGeometry>({
     key: null,
     mediaSize: null,
@@ -54,9 +32,7 @@ export function usePhotoEditor(resetWork: () => void) {
   const [faceStatus, setFaceStatus] = useState<string | null>(null);
   const selectedFile = files[selectedIndex] ?? files[0] ?? null;
   const selectedKey = selectedFile ? getFileKey(selectedFile) : null;
-  const selectedPreview = selectedKey
-    ? filePreviews.find((preview) => preview.key === selectedKey)
-    : null;
+  const selectedPreview = selectedKey ? filePreviews.find(preview => preview.key === selectedKey) : null;
   const previewUrl = selectedPreview?.url ?? null;
   const selectedEditor = getEditorState(editorStates, selectedKey);
   const hasFiles = files.length > 0;
@@ -70,7 +46,7 @@ export function usePhotoEditor(resetWork: () => void) {
       return undefined;
     }
 
-    const nextPreviews = files.map((file) => ({
+    const nextPreviews = files.map(file => ({
       file,
       key: getFileKey(file),
       url: URL.createObjectURL(file),
@@ -79,7 +55,7 @@ export function usePhotoEditor(resetWork: () => void) {
     setFaceStatus(null);
 
     return () => {
-      nextPreviews.forEach((preview) => {
+      nextPreviews.forEach(preview => {
         URL.revokeObjectURL(preview.url);
       });
     };
@@ -116,7 +92,7 @@ export function usePhotoEditor(resetWork: () => void) {
     });
     if (!initialCrop) return;
 
-    setEditorStates((current) => ({
+    setEditorStates(current => ({
       ...current,
       [selectedKey]: {
         ...getEditorState(current, selectedKey),
@@ -126,44 +102,17 @@ export function usePhotoEditor(resetWork: () => void) {
         pendingFaceArea: null,
       },
     }));
-  }, [
-    cropGeometry,
-    selectedEditor.cropMode,
-    selectedEditor.pendingFaceArea,
-    selectedKey,
-  ]);
+  }, [cropGeometry, selectedEditor.cropMode, selectedEditor.pendingFaceArea, selectedKey]);
 
   function updateFiles(nextFiles: File[]) {
     resetWork();
-    setFiles((current) => {
-      const merged = [...current];
-      for (const file of nextFiles) {
-        const existingIndex = merged.findIndex((item) =>
-          isSameFileName(item.name, file.name),
-        );
-        if (existingIndex >= 0) {
-          merged[existingIndex] = file;
-        } else {
-          merged.push(file);
-        }
-      }
-
-      const selectedName = current[selectedIndex]?.name;
-      const nextIndex = selectedName
-        ? merged.findIndex((file) => isSameFileName(file.name, selectedName))
-        : 0;
-      setSelectedIndex(
-        nextIndex >= 0 ? nextIndex : Math.max(0, merged.length - 1),
-      );
-      setEditorStates((currentStates) => {
-        const nextStates = { ...currentStates };
-        nextFiles.forEach((file) => {
-          delete nextStates[getFileKey(file)];
-        });
-        return nextStates;
-      });
-
-      return merged;
+    const merged = mergePhotoFiles(files, nextFiles, selectedIndex);
+    setFiles(merged.files);
+    setSelectedIndex(merged.selectedIndex);
+    setEditorStates(current => {
+      const nextStates = { ...current };
+      for (const file of nextFiles) delete nextStates[getFileKey(file)];
+      return nextStates;
     });
   }
 
@@ -188,11 +137,11 @@ export function usePhotoEditor(resetWork: () => void) {
 
   function getPreviewForFile(file: File) {
     const key = getFileKey(file);
-    return filePreviews.find((preview) => preview.key === key) ?? null;
+    return filePreviews.find(preview => preview.key === key) ?? null;
   }
 
   function setEditorStateForKey(key: string, nextState: Partial<EditorState>) {
-    setEditorStates((current) => ({
+    setEditorStates(current => ({
       ...current,
       [key]: {
         ...getEditorState(current, key),
@@ -206,7 +155,7 @@ export function usePhotoEditor(resetWork: () => void) {
       return;
     }
 
-    setSelectedIndex((current) => {
+    setSelectedIndex(current => {
       const next = current + direction;
       if (next < 0) {
         return files.length - 1;

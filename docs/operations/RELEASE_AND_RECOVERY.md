@@ -90,7 +90,7 @@ Use apenas para incidente urgente com autorização explícita do responsável p
 npm run docker:deploy:emergency -- <sha-completo> "<motivo-do-incidente>"
 ```
 
-O comando não cria recibo nem serve como validação para outra implantação. Ele recusa um SHA diferente de `HEAD`, uma origem divergente ou mudanças em `web/prisma` e `web/prisma.config.ts` desde a revisão ativa do app. Se o código exigir migração ou seed, use o fluxo normal com qualidade e preparo de banco; não há opção para forçar essa operação em emergência.
+O comando não cria recibo nem serve como validação para outra implantação. Ele recusa um SHA diferente de `HEAD`, uma origem divergente ou mudanças em `web/prisma` e `web/prisma7.config.ts` desde a revisão ativa do app. Se o código exigir migração ou seed, use o fluxo normal com qualidade e preparo de banco; não há opção para forçar essa operação em emergência.
 
 Com Compose válido, banco saudável e conversor isolado previamente aprovado e saudável, a emergência constrói somente App, PDF e Solver. A primeira promoção do sandbox e mudanças de sua imagem, contrato de socket ou Compose exigem o fluxo normal. Na emergência o sandbox é preservado no mesmo ID e revisão; ele não é reconstruído ou atualizado. A atualização usa `--no-deps`, sem migração, seed, recriação do banco ou limpeza de cache. Preserve o log e faça conferência imediata dos fluxos afetados.
 

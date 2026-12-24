@@ -11,7 +11,7 @@ const modelUrl = "https://storage.googleapis.com/mediapipe-models/face_detector/
 const modelHash = "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f";
 const mode = process.argv[2] ?? "check";
 if (!["check", "update"].includes(mode)) throw new Error("Use check ou update.");
-const assets = ["vision_bundle.mjs", ...readdirSync(join(source, "wasm")).filter((name) => /\.(js|wasm)$/.test(name)).map((name) => `wasm/${name}`)];
+const assets = ["vision_bundle.mjs", ...readdirSync(join(source, "wasm")).filter((name) => /^vision_.*\.(js|wasm)$/.test(name)).map((name) => `wasm/${name}`)];
 const digest = (buffer) => createHash("sha256").update(buffer).digest("hex");
 
 if (mode === "update") {

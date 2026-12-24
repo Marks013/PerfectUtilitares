@@ -1,7 +1,6 @@
-import type { UnimedDocumentKind } from "@/generated/prisma/client";
+import type { UnimedDocumentKind } from "@/lib/unimed/types";
 
-export const DOCX_CONTENT_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 export const MAX_TEMPLATE_BYTES = 10 * 1024 * 1024;
 export const MAX_XML_BYTES = 2 * 1024 * 1024;
 
@@ -40,16 +39,7 @@ export const TEMPLATE_DEFINITIONS = {
     fileName: "MODELO_TERMO_INATIVO.docx",
     sha256: "430f83b729b4e7fd1ab3bbebd6b7c59e570369434777d9f0178d37d221a46607",
     downloadName: "unimed-termo-inativo.docx",
-    fields: [
-      "TITULAR",
-      "CPF",
-      "RG",
-      "ENDEREÇO",
-      "Numero",
-      "CEP",
-      "MUNICIPIO",
-      "UF",
-    ],
+    fields: ["TITULAR", "CPF", "RG", "ENDEREÇO", "Numero", "CEP", "MUNICIPIO", "UF"],
   },
 } as const satisfies Record<
   Exclude<UnimedDocumentKind, "NONE">,
@@ -109,4 +99,3 @@ export class UnimedDocumentError extends Error {
     this.name = "UnimedDocumentError";
   }
 }
-

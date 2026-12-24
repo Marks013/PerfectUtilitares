@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { holidayCalendarFor } from "../calendar";
+import { holidayCalendarFor } from "../calendar/calendar";
 import { municipalHolidayCalendarEntries, municipalHolidayChanges, municipalHolidayEditedDates } from "./municipal-holiday-admin-preview";
 import { emptyMunicipalHolidaySettings, municipalHolidaySettingsSchema } from "./municipal-holiday-settings";
 
-vi.mock("../calendar", async importOriginal => {
-  const calendar = await importOriginal<typeof import("../calendar")>();
+vi.mock("../calendar/calendar", async importOriginal => {
+  const calendar = await importOriginal<typeof import("../calendar/calendar")>();
   return { ...calendar, holidayCalendarFor: vi.fn(calendar.holidayCalendarFor) };
 });
 
@@ -31,7 +31,12 @@ describe("comparação do cadastro municipal", () => {
     ]);
     expect(holidayCalendarFor).toHaveBeenCalledTimes(2);
     expect(municipalHolidayCalendarEntries(after, "UMUARAMA", "2027")).toContainEqual({
-      date: "2027-01-01", name: "Ano Novo", automatic: true, manual: true, automaticClosure: true, closed: true,
+      date: "2027-01-01",
+      name: "Ano Novo",
+      automatic: true,
+      manual: true,
+      automaticClosure: true,
+      closed: true,
     });
   });
 

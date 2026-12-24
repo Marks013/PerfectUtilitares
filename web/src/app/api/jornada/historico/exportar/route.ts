@@ -10,9 +10,10 @@ import {
   requireSameOrigin,
   requireSession,
 } from "@/lib/api/security";
+import { and, db } from "@/lib/db";
 import { getJornadaHistoryRetentionCutoff } from "@/lib/jornada/history-retention";
 import { generateJornadaHistoryPdf } from "@/lib/jornada/pdf";
-import { prisma } from "@/lib/prisma";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 export const runtime = "nodejs";
 
@@ -20,12 +21,10 @@ const requestSchema = z.object({
   entries: z
     .array(
       z.object({
-        ids: z.array(z.cuid()).min(1).max(4),
+        ids: z.array(cuidV1()).min(1).max(4),
         nome: z.string().trim().min(1).max(120),
         matricula: z.string().trim().max(60).optional().default(""),
-        dataAlteracao: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/),
+        dataAlteracao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       }),
     )
     .min(1)
@@ -73,78 +72,50 @@ export async function POST(request: Request) {
 
   const parsed = requestSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Selecione ao menos uma jornada válida",
-      parsed.error.issues,
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Selecione ao menos uma jornada válida", parsed.error.issues);
   }
 
   const entries = parsed.data.entries;
-  const ids = [...new Set(entries.flatMap((entry) => entry.ids))];
-  const records = await prisma.jornadaValidation.findMany({
-    where: {
-      id: { in: ids },
-      valido: true,
-      createdAt: { gte: getJornadaHistoryRetentionCutoff() },
-      ...(guard.session.user.role === "ADMIN"
-        ? {}
-        : { userId: guard.session.user.id }),
-    },
-    include: { user: { select: { name: true, email: true } } },
-    orderBy: { createdAt: "desc" },
-  });
+  const ids = [...new Set(entries.flatMap(entry => entry.ids))];
+  const cutoff = getJornadaHistoryRetentionCutoff();
+  const retained = db.orm.public.JornadaValidation.where(row => and(row.id.in(ids), row.valido.eq(true), row.createdAt.gte(cutoff)));
+  const visible = guard.session.user.role === "ADMIN" ? retained : retained.where({ userId: guard.session.user.id });
+  const records = await visible
+    .include("user", user => user.select("name", "email"))
+    .orderBy(row => row.createdAt.desc())
+    .all();
 
   if (records.length === 0) {
-    return jsonError(
-      404,
-      "NOT_FOUND",
-      "Nenhuma jornada selecionada foi encontrada",
-    );
+    return jsonError(404, "NOT_FOUND", "Nenhuma jornada selecionada foi encontrada");
   }
 
   if (records.length !== ids.length) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Selecione apenas jornadas válidas para gerar o PDF",
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Selecione apenas jornadas válidas para gerar o PDF");
   }
 
-  const recordsById = new Map(records.map((record) => [record.id, record]));
-  const pdfEntries = entries.map((entry) => ({
+  const recordsById = new Map(records.map(record => [record.id, record]));
+  const pdfEntries = entries.map(entry => ({
     nome: entry.nome,
     matricula: entry.matricula,
     dataAlteracao: entry.dataAlteracao,
     requestedCount: entry.ids.length,
-    records: entry.ids
-      .map((id) => recordsById.get(id))
-      .filter((record): record is NonNullable<typeof record> => Boolean(record)),
+    records: entry.ids.map(id => recordsById.get(id)).filter((record): record is NonNullable<typeof record> => Boolean(record)),
   }));
 
-  if (pdfEntries.some((entry) => entry.records.length !== entry.requestedCount)) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Selecione apenas jornadas válidas para gerar o PDF",
-    );
+  if (pdfEntries.some(entry => entry.records.length !== entry.requestedCount)) {
+    return jsonError(400, "VALIDATION_ERROR", "Selecione apenas jornadas válidas para gerar o PDF");
   }
 
-  const pdf = await generateJornadaHistoryPdf(
-    pdfEntries.map(({ requestedCount: _requestedCount, ...entry }) => entry),
-  );
+  const pdf = await generateJornadaHistoryPdf(pdfEntries.map(({ requestedCount: _requestedCount, ...entry }) => entry));
 
-  await prisma.auditLog.create({
-    data: {
-      userId: guard.session.user.id,
-      action: "JORNADA_HISTORY_PDF_EXPORTED",
-      entity: "JornadaValidation",
-      metadata: {
-        count: records.length,
-        ids: records.map((record) => record.id),
-        pessoas: pdfEntries.length,
-      },
+  await db.orm.public.AuditLog.create({
+    userId: guard.session.user.id,
+    action: "JORNADA_HISTORY_PDF_EXPORTED",
+    entity: "JornadaValidation",
+    metadata: {
+      count: records.length,
+      ids: records.map(record => record.id),
+      pessoas: pdfEntries.length,
     },
   });
 

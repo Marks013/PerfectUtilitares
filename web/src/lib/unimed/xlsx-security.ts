@@ -1,16 +1,10 @@
-import {
-  prepareXlsxArchive,
-  validateXlsxArchive,
-  XlsxSecurityError,
-} from "@/lib/spreadsheets/xlsx-security";
+import { prepareXlsxArchive, validateXlsxArchive, XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
 
 export class UnimedXlsxSecurityError extends Error {
   readonly code = "UNIMED_XLSX_UNSAFE";
 
   constructor(reason: string) {
-    super(
-      `A planilha XLSX foi recusada por segurança: ${reason}. Exporte novamente como XLSX e tente outra vez; a base anterior foi preservada.`,
-    );
+    super(`A planilha XLSX foi recusada por segurança: ${reason}. Exporte novamente como XLSX e tente outra vez; a base anterior foi preservada.`);
     this.name = "UnimedXlsxSecurityError";
   }
 }

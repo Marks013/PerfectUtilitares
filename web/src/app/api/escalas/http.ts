@@ -1,4 +1,5 @@
-import { messageWithGuidance } from "@/lib/escalas/error-guidance";
+import { errorCode, isConnectionTimeout, isTransactionTimeout, isUniqueViolation, isWriteConflict } from "@/lib/db-errors";
+import { messageWithGuidance } from "@/lib/escalas/presentation/error-guidance";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
 import { EscalaError } from "@/lib/escalas/access/access";
@@ -15,20 +16,42 @@ export function escalaFailure(error: unknown) {
     response.headers.set("Retry-After", "3");
     return response;
   }
-  if (error instanceof EscalaSolverError) return jsonError(
-    error.code === "SOLVER_INVALID_INPUT" ? 400 : error.code === "SOLVER_INTERNAL_ERROR" ? 500 : error.code === "SOLVER_INPUT_TOO_LARGE" ? 413 : error.code === "SOLVER_CANCELLED" ? 409 : error.code === "SOLVER_TIMED_OUT" ? 504 : 503,
-    error.code, error.message);
-  if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+  if (error instanceof EscalaSolverError)
+    return jsonError(
+      error.code === "SOLVER_INVALID_INPUT"
+        ? 400
+        : error.code === "SOLVER_INTERNAL_ERROR"
+          ? 500
+          : error.code === "SOLVER_INPUT_TOO_LARGE"
+            ? 413
+            : error.code === "SOLVER_CANCELLED"
+              ? 409
+              : error.code === "SOLVER_TIMED_OUT"
+                ? 504
+                : 503,
+      error.code,
+      error.message,
+    );
+  if (isUniqueViolation(error)) {
     return jsonError(409, "ESCALA_ALREADY_EXISTS", "Já existe uma escala para esta filial e período. Abra a proposta existente.");
   }
-  // P2028: a transação não começou ou estourou o tempo; P2034: conflito de escrita. Em ambos a gravação foi desfeita.
-  if (error && typeof error === "object" && "code" in error && (error.code === "P2028" || error.code === "P2034")) {
-    const response = jsonError(503, "ESCALA_BUSY", "Outra gravação do planejamento da empresa ainda estava em andamento. Nada foi salvo e o rascunho foi preservado. Aguarde alguns segundos e tente de novo.");
+  // Transação que não começou ou estourou o tempo, e conflito de escrita: em todos a gravação foi desfeita.
+  if (isTransactionTimeout(error) || isConnectionTimeout(error) || isWriteConflict(error)) {
+    const response = jsonError(
+      503,
+      "ESCALA_BUSY",
+      "Outra gravação do planejamento da empresa ainda estava em andamento. Nada foi salvo e o rascunho foi preservado. Aguarde alguns segundos e tente de novo.",
+    );
     response.headers.set("Retry-After", "5");
     return response;
   }
   // Only the error class and code are logged: messages can carry personal payload.
-  console.error(JSON.stringify({ event: "escalas_unexpected_failure", name: error instanceof Error ? error.name : typeof error,
-    code: error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined }));
+  console.error(
+    JSON.stringify({
+      event: "escalas_unexpected_failure",
+      name: error instanceof Error ? error.name : typeof error,
+      code: errorCode(error),
+    }),
+  );
   return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "O planejamento está temporariamente indisponível. Seu rascunho foi preservado; tente novamente.");
 }

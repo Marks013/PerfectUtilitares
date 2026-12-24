@@ -1,25 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import type { WorkspaceSummary } from "../use-escalas-workspace";
-import { loadWorkspaceIndex } from "../workspace-index";
+import { loadWorkspaceIndex } from "../workspace/workspace-index";
 
 /** Planejamentos da empresa, para as telas de administração escolherem filial e mês. */
 export function useAdminPlans() {
-  const [plans, setPlans] = useState<WorkspaceSummary[]>();
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    // A nova tentativa muda `attempt`, que refaz a consulta.
-    void attempt;
-    const request = new AbortController();
-    setError("");
-    loadWorkspaceIndex(request.signal).then(
-      index => { if (!request.signal.aborted) setPlans(index.workspaces); },
-      cause => { if (!request.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível carregar os planejamentos.")); },
-    );
-    return () => request.abort();
-  }, [attempt]);
-  return { plans, error, retry: () => setAttempt(value => value + 1) };
+  const query = useQuery({
+    queryKey: ["escalas", "admin-plans"],
+    queryFn: async ({ signal }) => (await loadWorkspaceIndex(signal)).workspaces,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
+  return {
+    plans: query.data,
+    error: query.error ? clientErrorMessage(query.error, "Não foi possível carregar os planejamentos.") : "",
+    retry: () => void query.refetch(),
+  };
 }

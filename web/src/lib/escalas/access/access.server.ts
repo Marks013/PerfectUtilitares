@@ -16,7 +16,13 @@ export async function requireEscalaAccess(): Promise<EscalaGuard> {
     if (session) return { ok: true, actor: { userId: null, tenantId: session.principal.tenantId, admin: false, moduleSessionId: session.sessionId } };
   } catch (error) {
     if (error instanceof EscalaError) return { ok: false, response: jsonError(error.status, error.code, error.message) };
-    return { ok: false, response: jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "O acesso está temporariamente indisponível. Seu rascunho foi preservado; tente novamente.") };
+    return {
+      ok: false,
+      response: jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "O acesso está temporariamente indisponível. Seu rascunho foi preservado; tente novamente."),
+    };
   }
-  return { ok: false, response: jsonError(401, "ESCALA_ACCESS_REQUIRED", "O acesso ao planejamento expirou ou está bloqueado. Entre novamente sem descartar seu rascunho.") };
+  return {
+    ok: false,
+    response: jsonError(401, "ESCALA_ACCESS_REQUIRED", "O acesso ao planejamento expirou ou está bloqueado. Entre novamente sem descartar seu rascunho."),
+  };
 }

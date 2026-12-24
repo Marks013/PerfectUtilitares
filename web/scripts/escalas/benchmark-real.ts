@@ -11,7 +11,7 @@ import { previewFphi105Import } from "../../src/lib/escalas/imports/fphi105";
 import { prepareGeneration } from "../../src/lib/escalas/generation/generation";
 import { escalaInputSchema } from "../../src/lib/escalas/schema";
 import { validateEscala } from "../../src/lib/escalas/validation/validation";
-import { newInput, changeBranchWeeklyHours } from "../../src/components/escalas/workspace-model";
+import { newInput, changeBranchWeeklyHours } from "../../src/components/escalas/workspace/workspace-model";
 import type { EscalaInput, EscalaSolveResult } from "../../src/lib/escalas/types";
 
 import { independentShortage, weekendMetrics } from "./benchmark-metrics";

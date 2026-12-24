@@ -9,7 +9,9 @@ afterEach(() => vi.useRealTimers());
 function streamRequest(kind: "json" | "multipart", cancel = vi.fn()) {
   let source!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({
-    start(controller) { source = controller; },
+    start(controller) {
+      source = controller;
+    },
     cancel,
   });
   const request = new Request("http://localhost/api/test", {
@@ -27,11 +29,14 @@ function parse(kind: "json" | "multipart", request: Request, limit = 1024) {
 }
 
 describe("request body stream safety", () => {
-  it.each(["json", "multipart"] as const)("bounds idle %s reads and cancels the source", async (kind) => {
+  it.each(["json", "multipart"] as const)("bounds idle %s reads and cancels the source", async kind => {
     vi.useFakeTimers();
     const { request, cancel } = streamRequest(kind);
     let settled = false;
-    const pending = parse(kind, request).then((result) => { settled = true; return result; });
+    const pending = parse(kind, request).then(result => {
+      settled = true;
+      return result;
+    });
     await vi.advanceTimersByTimeAsync(30_001);
     expect(settled).toBe(true);
     const result = await pending;
@@ -44,11 +49,14 @@ describe("request body stream safety", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(["json", "multipart"] as const)("does not let dripping %s extend the total budget", async (kind) => {
+  it.each(["json", "multipart"] as const)("does not let dripping %s extend the total budget", async kind => {
     vi.useFakeTimers();
     const { request, source } = streamRequest(kind);
     let settled = false;
-    const pending = parse(kind, request).then((result) => { settled = true; return result; });
+    const pending = parse(kind, request).then(result => {
+      settled = true;
+      return result;
+    });
     for (let index = 0; index < 15; index += 1) {
       source.enqueue(new TextEncoder().encode(kind === "json" ? " " : "x"));
       await vi.advanceTimersByTimeAsync(20_000);
@@ -62,10 +70,16 @@ describe("request body stream safety", () => {
 
   it("does not await an uncooperative JSON cancellation or mask the size error", async () => {
     vi.useFakeTimers();
-    const { request, source, cancel } = streamRequest("json", vi.fn(() => new Promise<void>(() => {})));
+    const { request, source, cancel } = streamRequest(
+      "json",
+      vi.fn(() => new Promise<void>(() => {})),
+    );
     source.enqueue(new TextEncoder().encode("0123456789"));
     let settled = false;
-    const pending = parse("json", request, 4).then((result) => { settled = true; return result; });
+    const pending = parse("json", request, 4).then(result => {
+      settled = true;
+      return result;
+    });
     await vi.advanceTimersByTimeAsync(1);
     expect(settled).toBe(true);
     const result = await pending;

@@ -42,8 +42,7 @@ describe("Escalas operator username lookup key", () => {
   });
 
   it("bounds both raw input and the normalized key without truncating", () => {
-    expect(normalizeEscalaOperatorUsername("A".repeat(ESCALA_OPERATOR_USERNAME_MAX_LENGTH)))
-      .toBe("a".repeat(ESCALA_OPERATOR_USERNAME_MAX_LENGTH));
+    expect(normalizeEscalaOperatorUsername("A".repeat(ESCALA_OPERATOR_USERNAME_MAX_LENGTH))).toBe("a".repeat(ESCALA_OPERATOR_USERNAME_MAX_LENGTH));
     expect(normalizeEscalaOperatorUsername("a".repeat(ESCALA_OPERATOR_USERNAME_MAX_LENGTH + 1))).toBeNull();
     expect(normalizeEscalaOperatorUsername("ﬃ".repeat(22))).toBeNull();
     expect(normalizeEscalaOperatorUsername(`${" ".repeat(256)}a`)).toBeNull();

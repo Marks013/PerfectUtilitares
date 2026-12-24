@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { FeriasWorkspace } from "@/components/ferias/ferias-workspace";
 
@@ -9,12 +10,12 @@ export const metadata = {
 
 export default async function FeriasPage() {
   const session = await auth();
-  if (
-    session?.user.status !== "ACTIVE" ||
-    session.user.role !== "ADMIN" ||
-    !session.user.tenantId
-  ) {
+  if (session?.user.status !== "ACTIVE" || session.user.role !== "ADMIN" || !session.user.tenantId) {
     redirect("/dashboard");
   }
-  return <FeriasWorkspace />;
+  return (
+    <Providers key={session.user.id}>
+      <FeriasWorkspace />
+    </Providers>
+  );
 }

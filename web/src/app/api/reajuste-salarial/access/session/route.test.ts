@@ -10,8 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("bcryptjs", () => ({ compare: mocks.compare }));
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: vi.fn(async () => null),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
   readJsonBody: async (request: Request) => ({
     ok: true,
     data: await request.json(),
@@ -49,14 +48,11 @@ beforeEach(() => {
 });
 
 function request(password: string) {
-  return new Request(
-    "https://example.test/api/reajuste-salarial/access/session",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    },
-  );
+  return new Request("https://example.test/api/reajuste-salarial/access/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
 }
 
 describe("salary adjustment access session API", () => {
@@ -66,10 +62,7 @@ describe("salary adjustment access session API", () => {
 
     expect(response.status).toBe(200);
     expect(mocks.compare).toHaveBeenCalledOnce();
-    expect(mocks.compare).toHaveBeenCalledWith(
-      "standard-secret",
-      process.env.REAJUSTE_ACCESS_STANDARD_PASSWORD_HASH,
-    );
+    expect(mocks.compare).toHaveBeenCalledWith("standard-secret", process.env.REAJUSTE_ACCESS_STANDARD_PASSWORD_HASH);
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(response.headers.get("set-cookie")).toMatch(/HttpOnly/i);
     expect(response.headers.get("set-cookie")).toMatch(/SameSite=strict/i);
@@ -89,8 +82,7 @@ describe("salary adjustment access session API", () => {
       new Request("https://example.test/api/reajuste-salarial/access/session", {
         method: "DELETE",
         headers: {
-          cookie:
-            "perfectutilitares.reajuste-salarial-access=opaque.signed",
+          cookie: "perfectutilitares.reajuste-salarial-access=opaque.signed",
         },
       }),
     );

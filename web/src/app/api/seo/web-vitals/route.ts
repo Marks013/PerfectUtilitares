@@ -1,14 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  enforceLocalRateLimit,
-  methodNotAllowed,
-  readJsonBody,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
+import { enforceLocalRateLimit, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
+import { db } from "@/lib/db";
 
 const bodySchema = z.object({
   id: z
@@ -50,17 +43,14 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(parsedBody.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: { code: "INVALID_METRIC", message: "Métrica de desempenho inválida." } },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: { code: "INVALID_METRIC", message: "Métrica de desempenho inválida." } }, { status: 400 });
   }
 
   const { id: metricId, ...metric } = parsed.data;
-  await prisma.seoWebVital.upsert({
-    where: { metricId },
-    update: metric,
+  await db.orm.public.SeoWebVital.upsert({
     create: { ...metric, metricId },
+    update: metric,
+    conflictOn: ["metricId"],
   });
 
   return new NextResponse(null, {

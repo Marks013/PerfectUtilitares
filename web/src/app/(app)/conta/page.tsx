@@ -25,11 +25,7 @@ export default async function ContaPage() {
       </header>
 
       <Providers>
-        <AccountProfilePanel
-          name={session.user.name ?? ""}
-          email={session.user.email ?? ""}
-          role={session.user.role}
-        />
+        <AccountProfilePanel name={session.user.name ?? ""} email={session.user.email ?? ""} role={session.user.role} />
         <AccountDeletePanel email={session.user.email ?? ""} />
       </Providers>
     </div>

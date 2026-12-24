@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { timestampParam } from "@/lib/db-sql";
 
 const buckets = new Map<string, { count: number; resetAt: number }>();
 const MAX_BUCKETS = 10_000;
@@ -28,7 +29,7 @@ export function getClientIp(headers: Headers) {
   const forwarded = headers
     .get("x-forwarded-for")
     ?.split(",")
-    .map((value) => value.trim())
+    .map(value => value.trim())
     .filter(Boolean);
   const forwardedIp = forwarded?.at(-1);
   return forwardedIp && isIP(forwardedIp) ? forwardedIp : "local";
@@ -39,10 +40,7 @@ export function getHashedRateLimitKey(prefix: string, identifier: string) {
   if (!secret && process.env.NODE_ENV === "production") {
     throw new SharedRateLimitUnavailableError();
   }
-  const identifierHash = createHmac(
-    "sha256",
-    secret || "perfectutilitares-local-rate-limit",
-  )
+  const identifierHash = createHmac("sha256", secret || "perfectutilitares-local-rate-limit")
     .update(identifier)
     .digest("hex");
   return `${prefix}:${identifierHash}`;
@@ -75,31 +73,29 @@ export function checkRateLimit(key: string, options: RateLimitOptions) {
   };
 }
 
-export async function checkSharedRateLimit(
-  key: string,
-  options: RateLimitOptions,
-) {
+export async function checkSharedRateLimit(key: string, options: RateLimitOptions) {
   const now = new Date();
-  const nextReset = new Date(now.getTime() + options.windowMs);
+  const nowParam = timestampParam(now);
+  const nextReset = timestampParam(new Date(now.getTime() + options.windowMs));
 
   try {
-    const [bucket] = await prisma.$queryRaw<
-      Array<{ count: number; resetAt: Date }>
-    >`
-      INSERT INTO "ApiRateLimitBucket" ("key", "count", "resetAt", "updatedAt")
-      VALUES (${key}, 1, ${nextReset}, ${now})
-      ON CONFLICT ("key") DO UPDATE SET
-        "count" = CASE
-          WHEN "ApiRateLimitBucket"."resetAt" <= ${now} THEN 1
-          ELSE "ApiRateLimitBucket"."count" + 1
-        END,
-        "resetAt" = CASE
-          WHEN "ApiRateLimitBucket"."resetAt" <= ${now} THEN ${nextReset}
-          ELSE "ApiRateLimitBucket"."resetAt"
-        END,
-        "updatedAt" = ${now}
-      RETURNING "count", "resetAt"
-    `;
+    const [bucket] = await db.query(
+      db.raw.sql`INSERT INTO "ApiRateLimitBucket" ("key", "count", "resetAt", "updatedAt")
+        VALUES (${key}, 1, ${nextReset}, ${nowParam})
+        ON CONFLICT ("key") DO UPDATE SET
+          "count" = CASE
+            WHEN "ApiRateLimitBucket"."resetAt" <= ${nowParam} THEN 1
+            ELSE "ApiRateLimitBucket"."count" + 1
+          END,
+          "resetAt" = CASE
+            WHEN "ApiRateLimitBucket"."resetAt" <= ${nowParam} THEN ${nextReset}
+            ELSE "ApiRateLimitBucket"."resetAt"
+          END,
+          "updatedAt" = ${nowParam}
+        RETURNING "count", "resetAt"`
+        .returnsRow({ count: "pg/int4@1", resetAt: "pg/timestamp-date@1" })
+        .build(),
+    );
 
     sharedChecks += 1;
     if (sharedChecks % 500 === 0 && !cleanupRunning) {
@@ -125,17 +121,20 @@ export async function checkSharedRateLimit(
 
 async function cleanupSharedRateLimits(now: Date) {
   try {
-    await prisma.$executeRaw`
-      WITH expired AS (
-        SELECT "key" FROM "ApiRateLimitBucket"
-        WHERE "resetAt" < ${now}
-        ORDER BY "resetAt" ASC
-        LIMIT 500 FOR UPDATE SKIP LOCKED
-      )
-      DELETE FROM "ApiRateLimitBucket" b
-      USING expired
-      WHERE b."key" = expired."key" AND b."resetAt" < ${now}
-    `;
+    const expiredBefore = timestampParam(now);
+    await db.execute(
+      db.raw.sql`WITH expired AS (
+          SELECT "key" FROM "ApiRateLimitBucket"
+          WHERE "resetAt" < ${expiredBefore}
+          ORDER BY "resetAt" ASC
+          LIMIT 500 FOR UPDATE SKIP LOCKED
+        )
+        DELETE FROM "ApiRateLimitBucket" b
+        USING expired
+        WHERE b."key" = expired."key" AND b."resetAt" < ${expiredBefore}`
+        .affectedCount()
+        .build(),
+    );
   } catch {
     console.warn(JSON.stringify({ event: "rate_limit_cleanup_failed" }));
   }

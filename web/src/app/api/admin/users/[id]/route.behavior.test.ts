@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  findUnique: vi.fn(),
   update: vi.fn(),
   deleteAccount: vi.fn(),
 }));
@@ -21,12 +20,7 @@ const session = {
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: async () => null,
   enforceRateLimit: () => null,
-  jsonError: (
-    status: number,
-    code: string,
-    message: string,
-    details?: unknown,
-  ) => Response.json({ error: { code, message, details } }, { status }),
+  jsonError: (status: number, code: string, message: string, details?: unknown) => Response.json({ error: { code, message, details } }, { status }),
   methodNotAllowed: (allowed: string[]) =>
     new Response(null, {
       status: 405,
@@ -38,10 +32,7 @@ vi.mock("@/lib/api/security", () => ({
     } catch {
       return {
         ok: false as const,
-        response: Response.json(
-          { error: { code: "INVALID_JSON" } },
-          { status: 400 },
-        ),
+        response: Response.json({ error: { code: "INVALID_JSON" } }, { status: 400 }),
       };
     }
   },
@@ -51,17 +42,19 @@ vi.mock("@/lib/api/security", () => ({
   requireSameOrigin: () => null,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: { user: { findUnique: mocks.findUnique } },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
-vi.mock("@/lib/users/account-mutations", () => ({
-  adminUserSelect: { id: true, email: true },
+vi.mock("@/lib/users/account-mutations", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/users/account-mutations")>()),
   updateUserWithAdminInvariant: mocks.update,
   deleteAccountWithAdminInvariant: mocks.deleteAccount,
 }));
 
+import { dbFake, foreignKeyViolation, uniqueViolation } from "@/test/db-fake";
+import { RecordNotFoundError } from "@/lib/db-errors";
 import { DELETE, GET, PATCH } from "./route";
+
+const findUser = dbFake.models.User.first;
 
 const origin = "http://localhost:3000";
 const targetId = "target-user-id";
@@ -85,7 +78,8 @@ function request(method: string, body?: unknown) {
 describe("admin user resource behavior", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.findUnique.mockResolvedValue({
+    dbFake.reset();
+    findUser.mockResolvedValue({
       id: targetId,
       email: "user@example.test",
     });
@@ -109,29 +103,34 @@ describe("admin user resource behavior", () => {
     const success = await GET(request("GET"), context());
     expect(success.status).toBe(200);
     await expect(success.json()).resolves.toMatchObject({ id: targetId });
-    expect(mocks.findUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    expect(findUser).toHaveBeenCalledExactlyOnceWith({
       where: { id: targetId },
-    }));
+      select: {
+        id: true,
+        tenantId: true,
+        email: true,
+        name: true,
+        role: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        tenant: { select: { id: true, name: true, slug: true } },
+      },
+    });
 
     const invalid = await GET(request("GET"), context("short"));
     expect(invalid.status).toBe(400);
 
-    mocks.findUnique.mockResolvedValueOnce(null);
+    findUser.mockResolvedValueOnce(null);
     const missing = await GET(request("GET"), context());
     expect(missing.status).toBe(404);
   });
 
   it("validates PATCH identity and body before persistence", async () => {
-    const self = await PATCH(
-      request("PATCH", { name: "Updated" }),
-      context(session.user.id),
-    );
+    const self = await PATCH(request("PATCH", { name: "Updated" }), context(session.user.id));
     expect(self.status).toBe(400);
 
-    const invalidId = await PATCH(
-      request("PATCH", { name: "Updated" }),
-      context("short"),
-    );
+    const invalidId = await PATCH(request("PATCH", { name: "Updated" }), context("short"));
     expect(invalidId.status).toBe(400);
 
     const empty = await PATCH(request("PATCH", {}), context());
@@ -150,10 +149,7 @@ describe("admin user resource behavior", () => {
   });
 
   it("updates a user and maps invariant outcomes", async () => {
-    const success = await PATCH(
-      request("PATCH", { name: "Updated User" }),
-      context(),
-    );
+    const success = await PATCH(request("PATCH", { name: "Updated User" }), context());
     expect(success.status).toBe(200);
     expect(mocks.update).toHaveBeenCalledWith({
       targetUserId: targetId,
@@ -165,17 +161,13 @@ describe("admin user resource behavior", () => {
       ok: false,
       reason: "USER_NOT_FOUND",
     });
-    expect(
-      (await PATCH(request("PATCH", { role: "OPERATOR" }), context())).status,
-    ).toBe(404);
+    expect((await PATCH(request("PATCH", { role: "OPERATOR" }), context())).status).toBe(404);
 
     mocks.update.mockResolvedValueOnce({
       ok: false,
       reason: "LAST_ACTIVE_ADMIN",
     });
-    expect(
-      (await PATCH(request("PATCH", { status: "BLOCKED" }), context())).status,
-    ).toBe(400);
+    expect((await PATCH(request("PATCH", { status: "BLOCKED" }), context())).status).toBe(400);
   });
 
   it("deletes a user and maps invariant outcomes", async () => {
@@ -215,8 +207,22 @@ describe("admin user resource behavior", () => {
     const response = await handler(request(method, body), context());
     expect(response.status).toBe(409);
     expect((await response.json()).error).toMatchObject({
-      code: "ESCALA_POLICY_APPROVER", message: expect.stringContaining("Bloqueie"),
+      code: "ESCALA_POLICY_APPROVER",
+      message: expect.stringContaining("Bloqueie"),
     });
+  });
+
+  it.each([
+    { error: () => new RecordNotFoundError(), status: 404, code: "USER_NOT_FOUND" },
+    { error: () => uniqueViolation("User_email_key"), status: 409, code: "USER_EMAIL_EXISTS" },
+    { error: () => foreignKeyViolation("User_tenantId_fkey"), status: 404, code: "TENANT_NOT_FOUND" },
+  ])("translates a database failure into $code", async ({ error, status, code }) => {
+    mocks.update.mockRejectedValueOnce(error());
+    mocks.deleteAccount.mockRejectedValueOnce(error());
+    for (const response of [await PATCH(request("PATCH", { name: "Updated" }), context()), await DELETE(request("DELETE"), context())]) {
+      expect(response.status).toBe(status);
+      expect((await response.json()).error.code).toBe(code);
+    }
   });
 
   it("lets an active administrator transfer a user to another company", async () => {

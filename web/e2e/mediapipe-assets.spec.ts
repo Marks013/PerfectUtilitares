@@ -3,7 +3,6 @@ import { expect, test } from "./fixtures";
 const assets = [
   "/mediapipe/tasks-vision/vision_bundle.mjs",
   "/mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm",
-  "/mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.wasm",
   "/mediapipe/models/blaze_face_short_range.tflite",
 ];
 

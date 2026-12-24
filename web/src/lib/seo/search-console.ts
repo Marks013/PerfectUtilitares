@@ -86,36 +86,24 @@ function formatDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-async function querySearchAnalytics(
-  token: string,
-  property: string,
-  startDate: string,
-  endDate: string,
-  dimensions: string[] = [],
-) {
-  const response = await fetch(
-    `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`,
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions, rowLimit: dimensions.length ? 10 : 1 }),
-      signal: AbortSignal.timeout(10_000),
-    },
-  );
+async function querySearchAnalytics(token: string, property: string, startDate: string, endDate: string, dimensions: string[] = []) {
+  const response = await fetch(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ startDate, endDate, dimensions, rowLimit: dimensions.length ? 10 : 1 }),
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) throw new Error("Não foi possível consultar os dados de pesquisa da propriedade.");
   return (await response.json()) as SearchAnalyticsResponse;
 }
 
 async function inspectUrl(token: string, property: string, url: string) {
-  const response = await fetch(
-    "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ inspectionUrl: url, siteUrl: property, languageCode: "pt-BR" }),
-      signal: AbortSignal.timeout(10_000),
-    },
-  );
+  const response = await fetch("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ inspectionUrl: url, siteUrl: property, languageCode: "pt-BR" }),
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) {
     return { url, verdict: "INDEFINIDO", coverage: "Inspeção indisponível" };
   }
@@ -159,16 +147,8 @@ export async function getSearchConsoleSnapshot(): Promise<SearchConsoleSnapshot>
     ]);
 
     const base = getSiteUrl();
-    const inspectionUrls = [
-      "/dashboard",
-      "/jornada/validar",
-      "/fotos",
-      "/pdf",
-      "/pdf/comprimir",
-    ].map((path) => new URL(path, base).toString());
-    const indexing = await Promise.all(
-      inspectionUrls.map((url) => inspectUrl(token, property, url)),
-    );
+    const inspectionUrls = ["/dashboard", "/jornada/validar", "/fotos", "/pdf", "/pdf/comprimir"].map(path => new URL(path, base).toString());
+    const indexing = await Promise.all(inspectionUrls.map(url => inspectUrl(token, property, url)));
 
     const value: SearchConsoleSnapshot = {
       configured: true,

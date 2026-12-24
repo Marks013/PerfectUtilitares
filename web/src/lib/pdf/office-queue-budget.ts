@@ -13,7 +13,7 @@ export const PDF_DEFAULT_QUEUE_PRIORITY = 0;
 export const PDF_OFFICE_OPERATIONS = ["WORD_TO_PDF", "EXCEL_TO_PDF"] as const;
 
 export function isPdfOfficeOperation(operation: string) {
-  return PDF_OFFICE_OPERATIONS.some((value) => value === operation);
+  return PDF_OFFICE_OPERATIONS.some(value => value === operation);
 }
 
 export function getPdfOfficeBatchBudget(fileCount: number) {
@@ -26,15 +26,16 @@ export function getPdfOfficeBatchBudget(fileCount: number) {
   return Math.min(MAX_OFFICE_BATCH_SECONDS, Math.max(PDF_QUEUE_DEFAULT_EXPIRY_SECONDS, estimatedUpperBound));
 }
 
-export function readPdfOfficeDeliveryBudget(delivery: {
-  priority?: number;
-  expireInSeconds?: number;
-}) {
+export function readPdfOfficeDeliveryBudget(delivery: { priority?: number; expireInSeconds?: number }) {
   const { priority, expireInSeconds } = delivery;
-  if (priority !== PDF_OFFICE_QUEUE_PRIORITY ||
-      typeof expireInSeconds !== "number" || !Number.isInteger(expireInSeconds) ||
-      expireInSeconds < PDF_QUEUE_DEFAULT_EXPIRY_SECONDS ||
-      expireInSeconds > MAX_OFFICE_BATCH_SECONDS) return undefined;
+  if (
+    priority !== PDF_OFFICE_QUEUE_PRIORITY ||
+    typeof expireInSeconds !== "number" ||
+    !Number.isInteger(expireInSeconds) ||
+    expireInSeconds < PDF_QUEUE_DEFAULT_EXPIRY_SECONDS ||
+    expireInSeconds > MAX_OFFICE_BATCH_SECONDS
+  )
+    return undefined;
   return expireInSeconds;
 }
 
@@ -50,9 +51,11 @@ export function getPdfQueuedExpiry(queuedAt: Date) {
 export function getPdfGuestQueueAccessSeconds(resultRetentionMinutes: number) {
   // Initial delivery plus queue retries, settlement, and one recovery. This
   // extends the owner credential, never the lifetime of a finished document.
-  return PDF_QUEUE_DELIVERY_RETENTION_SECONDS +
+  return (
+    PDF_QUEUE_DELIVERY_RETENTION_SECONDS +
     (PDF_QUEUE_RETRY_LIMIT + 3) * MAX_OFFICE_BATCH_SECONDS +
     2 * PDF_RECOVERY_GRACE_SECONDS +
     PDF_QUEUE_RETRY_LIMIT * PDF_QUEUE_RETRY_DELAY_MAX_SECONDS +
-    resultRetentionMinutes * 60;
+    resultRetentionMinutes * 60
+  );
 }

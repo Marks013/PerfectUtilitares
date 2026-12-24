@@ -26,12 +26,8 @@ const emailSchema = z
   .min(1, "Informe o e-mail.")
   .check(z.email("Informe um e-mail válido, como nome@empresa.com."))
   .max(254, "O e-mail deve ter no máximo 254 caracteres.")
-  .transform((value) => value.toLowerCase());
-const nameSchema = z
-  .string()
-  .trim()
-  .min(2, "Informe o nome com pelo menos 2 caracteres.")
-  .max(120, "O nome deve ter no máximo 120 caracteres.");
+  .transform(value => value.toLowerCase());
+const nameSchema = z.string().trim().min(2, "Informe o nome com pelo menos 2 caracteres.").max(120, "O nome deve ter no máximo 120 caracteres.");
 const passwordSchema = z
   .string()
   .min(1, "Informe a senha.")
@@ -47,16 +43,12 @@ export const userPatchSchema = z
     role: userRoleSchema.optional(),
     status: userStatusSchema.optional(),
   })
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "Informe ao menos um campo para atualizar.",
+  .refine(value => Object.keys(value).length > 0, {
+    error: "Informe ao menos um campo para atualizar.",
   });
 
 export const tenantCreateSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, "Informe o nome da empresa com pelo menos 2 caracteres.")
-    .max(120, "O nome da empresa deve ter no máximo 120 caracteres."),
+  name: z.string().trim().min(2, "Informe o nome da empresa com pelo menos 2 caracteres.").max(120, "O nome da empresa deve ter no máximo 120 caracteres."),
   slug: z
     .string()
     .trim()
@@ -73,21 +65,14 @@ export const invitationCreateSchema = z.object({
 });
 
 export const invitationAcceptSchema = z.object({
-  token: z
-    .string()
-    .min(32, "Link de convite inválido. Solicite um novo convite.")
-    .max(160, "Link de convite inválido. Solicite um novo convite."),
+  token: z.string().min(32, "Link de convite inválido. Solicite um novo convite.").max(160, "Link de convite inválido. Solicite um novo convite."),
   password: passwordSchema,
 });
 
-
 export function zodIssueDetails(error: z.ZodError) {
-  return error.issues.map((issue) => ({
+  return error.issues.map(issue => ({
     path: issue.path.join("."),
-    field:
-      typeof issue.path[0] === "string"
-        ? fieldLabels[issue.path[0]] ?? issue.path[0]
-        : undefined,
+    field: typeof issue.path[0] === "string" ? (fieldLabels[issue.path[0]] ?? issue.path[0]) : undefined,
     message: issue.message,
   }));
 }

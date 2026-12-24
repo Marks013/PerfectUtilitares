@@ -1,14 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  methodNotAllowed,
-  requireSameOrigin,
-} from "@/lib/api/security";
-import {
-  releasePresenceGift,
-  reservePresenceGift,
-} from "@/lib/presence/mutations";
+import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
+import { releasePresenceGift, reservePresenceGift } from "@/lib/presence/mutations";
 import { presenceGiftRouteSchema } from "@/lib/presence/schema";
 import { resolvePresenceSession } from "@/lib/presence/session";
 
@@ -31,10 +23,7 @@ type ResolvedMutation =
       giftId: string;
     };
 
-async function resolveMutation(
-  request: Request,
-  context: RouteContext,
-): Promise<ResolvedMutation> {
+async function resolveMutation(request: Request, context: RouteContext): Promise<ResolvedMutation> {
   const originError = requireSameOrigin(request);
   if (originError) return { ok: false, response: originError };
 
@@ -52,11 +41,7 @@ async function resolveMutation(
       response: jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado."),
     };
   }
-  const session = await resolvePresenceSession(
-    request,
-    route.data.eventSlug,
-    route.data.guestSlug,
-  );
+  const session = await resolvePresenceSession(request, route.data.eventSlug, route.data.guestSlug);
   if (!session) {
     return {
       ok: false,
@@ -70,23 +55,13 @@ async function resolveMutation(
   };
 }
 
-function resultResponse(
-  result: Awaited<ReturnType<typeof reservePresenceGift>>,
-) {
+function resultResponse(result: Awaited<ReturnType<typeof reservePresenceGift>>) {
   if (!result.ok) {
     if (result.code === "CLOSED") {
-      return jsonError(
-        409,
-        "GIFT_LIST_CLOSED",
-        "A lista de presentes não aceita mais alterações.",
-      );
+      return jsonError(409, "GIFT_LIST_CLOSED", "A lista de presentes não aceita mais alterações.");
     }
     if (result.code === "CONFLICT") {
-      return jsonError(
-        409,
-        "GIFT_ALREADY_RESERVED",
-        "Este presente acabou de ser escolhido por outra pessoa.",
-      );
+      return jsonError(409, "GIFT_ALREADY_RESERVED", "Este presente acabou de ser escolhido por outra pessoa.");
     }
     return jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado.");
   }
@@ -98,17 +73,13 @@ function resultResponse(
 export async function POST(request: Request, context: RouteContext) {
   const resolved = await resolveMutation(request, context);
   if (!resolved.ok) return resolved.response;
-  return resultResponse(
-    await reservePresenceGift(resolved.session, resolved.giftId),
-  );
+  return resultResponse(await reservePresenceGift(resolved.session, resolved.giftId));
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
   const resolved = await resolveMutation(request, context);
   if (!resolved.ok) return resolved.response;
-  return resultResponse(
-    await releasePresenceGift(resolved.session, resolved.giftId),
-  );
+  return resultResponse(await releasePresenceGift(resolved.session, resolved.giftId));
 }
 
 export function GET() {

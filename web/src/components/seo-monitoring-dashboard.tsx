@@ -51,42 +51,28 @@ function indexLabel(verdict: string) {
   return "Sem confirmação";
 }
 
-export function SeoMonitoringDashboard({
-  search,
-  vitals,
-}: {
-  search: SearchConsoleSnapshot;
-  vitals: WebVitalsSnapshot;
-}) {
+export function SeoMonitoringDashboard({ search, vitals }: { search: SearchConsoleSnapshot; vitals: WebVitalsSnapshot }) {
   const summary = search.current;
 
   return (
     <div className={styles.workspace}>
       <header className={styles.header}>
         <h1>Desempenho no Google</h1>
-        <p>
-          Acompanhe como as páginas aparecem nas pesquisas e como elas se comportam
-          nos dispositivos reais dos visitantes.
-        </p>
+        <p>Acompanhe como as páginas aparecem nas pesquisas e como elas se comportam nos dispositivos reais dos visitantes.</p>
       </header>
 
       {!search.configured ? (
         <section className={`${styles.panel} p-5`}>
           <SearchCheck className="size-5 text-app-gold" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-extrabold text-app-fg">
-            Search Console aguardando conexão
-          </h2>
+          <h2 className="mt-3 text-base font-extrabold text-app-fg">Search Console aguardando conexão</h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-app-muted">
-            Verifique o domínio no Google Search Console e autorize a conta de
-            leitura do PerfectUtilitares. Depois disso, consultas, cliques, CTR,
-            posição e indexação serão atualizados aqui automaticamente.
+            Verifique o domínio no Google Search Console e autorize a conta de leitura do PerfectUtilitares. Depois disso, consultas, cliques, CTR, posição e
+            indexação serão atualizados aqui automaticamente.
           </p>
         </section>
       ) : search.error ? (
         <section className="app-panel border-app-warning-border p-5">
-          <h2 className="text-base font-extrabold text-app-fg">
-            Search Console temporariamente indisponível
-          </h2>
+          <h2 className="text-base font-extrabold text-app-fg">Search Console temporariamente indisponível</h2>
           <p className="mt-2 text-sm text-app-muted">{search.error}</p>
         </section>
       ) : (
@@ -98,8 +84,7 @@ export function SeoMonitoringDashboard({
               </h2>
               {search.period ? (
                 <p className="text-xs text-app-muted">
-                  {search.period.start.split("-").reverse().join("/")} a{" "}
-                  {search.period.end.split("-").reverse().join("/")}
+                  {search.period.start.split("-").reverse().join("/")} a {search.period.end.split("-").reverse().join("/")}
                 </p>
               ) : null}
             </div>
@@ -129,12 +114,10 @@ export function SeoMonitoringDashboard({
               <h2 className="text-base font-extrabold text-app-fg">Indexação principal</h2>
             </div>
             <div className="divide-y divide-app-border">
-              {search.indexing.map((item) => (
+              {search.indexing.map(item => (
                 <div key={item.url} className="grid gap-2 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-app-fg">
-                      {new URL(item.url).pathname}
-                    </p>
+                    <p className="truncate text-sm font-semibold text-app-fg">{new URL(item.url).pathname}</p>
                     <p className="mt-1 text-xs text-app-muted">{item.coverage}</p>
                   </div>
                   <span className="app-badge">{indexLabel(item.verdict)}</span>
@@ -162,17 +145,13 @@ export function SeoMonitoringDashboard({
           </div>
         </div>
         <div className={styles.metrics}>
-          {vitals.metrics.map((metric) => (
+          {vitals.metrics.map(metric => (
             <article key={metric.metric} className={styles.metric}>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black text-app-teal">{metric.metric}</span>
-                <span className={`vital-rating vital-rating-${metric.rating}`}>
-                  {RATING_LABELS[metric.rating]}
-                </span>
+                <span className={`vital-rating vital-rating-${metric.rating}`}>{RATING_LABELS[metric.rating]}</span>
               </div>
-              <p className="mt-3 text-xl font-black text-app-fg">
-                {formatVital(metric.metric, metric.p75)}
-              </p>
+              <p className="mt-3 text-xl font-black text-app-fg">{formatVital(metric.metric, metric.p75)}</p>
               <p className="mt-1 text-xs leading-5 text-app-muted">
                 {METRIC_LABELS[metric.metric] ?? metric.metric} · {metric.samples} amostras
               </p>
@@ -184,25 +163,15 @@ export function SeoMonitoringDashboard({
   );
 }
 
-function SearchTable({
-  title,
-  rows,
-  kind,
-}: {
-  title: string;
-  rows: SearchConsoleSnapshot["queries"];
-  kind: "query" | "page";
-}) {
+function SearchTable({ title, rows, kind }: { title: string; rows: SearchConsoleSnapshot["queries"]; kind: "query" | "page" }) {
   return (
     <section className={styles.panel}>
-      <h2 className="border-b border-app-border p-4 text-base font-extrabold text-app-fg">
-        {title}
-      </h2>
+      <h2 className="border-b border-app-border p-4 text-base font-extrabold text-app-fg">{title}</h2>
       {rows.length === 0 ? (
         <p className="p-4 text-sm text-app-muted">Ainda não há dados neste período.</p>
       ) : (
         <div className="divide-y divide-app-border">
-          {rows.map((row) => {
+          {rows.map(row => {
             const rawLabel = row.keys?.[0] ?? "Sem identificação";
             const label = kind === "page" ? new URL(rawLabel).pathname : rawLabel;
             return (

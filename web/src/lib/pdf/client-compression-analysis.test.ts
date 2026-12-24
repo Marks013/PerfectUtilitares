@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  classifyRenderedColors,
-  deriveCompressionRecommendation,
-  type PdfCompressionAnalysis,
-} from "@/lib/pdf/client-compression-analysis";
+import { classifyRenderedColors, deriveCompressionRecommendation, type PdfCompressionAnalysis } from "@/lib/pdf/client-compression-analysis";
 
 function pixels(red: number, green: number, blue: number) {
   const result = new Uint8ClampedArray(100 * 4);
@@ -13,9 +9,7 @@ function pixels(red: number, green: number, blue: number) {
   return result;
 }
 
-function analysis(
-  overrides: Partial<PdfCompressionAnalysis> = {},
-): PdfCompressionAnalysis {
+function analysis(overrides: Partial<PdfCompressionAnalysis> = {}): PdfCompressionAnalysis {
   return {
     fileKey: "documento.pdf-1",
     fileName: "documento.pdf",
@@ -61,9 +55,7 @@ describe("PDF compression analysis", () => {
   });
 
   it("reduces oversized scans to a readable automatic target", () => {
-    expect(
-      deriveCompressionRecommendation([analysis({ sourceDpi: 287 })]),
-    ).toMatchObject({
+    expect(deriveCompressionRecommendation([analysis({ sourceDpi: 287 })])).toMatchObject({
       method: "AUTO",
       dpi: 150,
       colorMode: "KEEP_DETECTED",

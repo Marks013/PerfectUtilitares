@@ -10,9 +10,11 @@ async function sourceWithNamedDestination(format: "name tree" | "legacy") {
   const name = "Capítulo";
   if (format === "name tree") {
     const key = PDFHexString.fromText(name);
-    const leaf = context.register(context.obj({
-      Names: [key, { D: [to.ref, "XYZ", 18, 22, null] }],
-    }));
+    const leaf = context.register(
+      context.obj({
+        Names: [key, { D: [to.ref, "XYZ", 18, 22, null] }],
+      }),
+    );
     source.catalog.set(PDFName.of("Names"), context.obj({ Dests: { Kids: [leaf] } }));
   } else {
     const table = context.obj({});
@@ -21,11 +23,14 @@ async function sourceWithNamedDestination(format: "name tree" | "legacy") {
   }
   const named = format === "legacy" ? PDFName.of(name) : PDFHexString.fromText(name);
   const link = { Type: "Annot", Subtype: "Link", Rect: [0, 0, 50, 50] };
-  from.node.set(PDFName.of("Annots"), context.obj([
-    context.register(context.obj({ ...link, Dest: named })),
-    context.register(context.obj({ ...link, A: { S: "GoTo", D: named } })),
-    context.register(context.obj({ ...link, A: { S: "URI", URI: PDFString.of("https://example.org/") } })),
-  ]));
+  from.node.set(
+    PDFName.of("Annots"),
+    context.obj([
+      context.register(context.obj({ ...link, Dest: named })),
+      context.register(context.obj({ ...link, A: { S: "GoTo", D: named } })),
+      context.register(context.obj({ ...link, A: { S: "URI", URI: PDFString.of("https://example.org/") } })),
+    ]),
+  );
   return PDFDocument.load(await source.save());
 }
 
@@ -48,7 +53,10 @@ describe("copyPagesWithLocalLinks", () => {
     const page = source.addPage();
     const { context } = source;
     const note = context.obj({
-      Type: "Annot", Subtype: "Text", P: page.ref, Rect: [0, 0, 20, 20],
+      Type: "Annot",
+      Subtype: "Text",
+      P: page.ref,
+      Rect: [0, 0, 20, 20],
       Contents: PDFString.of("Nota"),
     });
     page.node.set(PDFName.of("Annots"), context.obj([context.register(note)]));
@@ -57,8 +65,7 @@ describe("copyPagesWithLocalLinks", () => {
       output.addPage(copied);
     }
     const result = await PDFDocument.load(await output.save());
-    const pages = result.context.enumerateIndirectObjects().filter(([, obj]) =>
-      obj instanceof PDFDict && obj.get(PDFName.of("Type")) === PDFName.of("Page"));
+    const pages = result.context.enumerateIndirectObjects().filter(([, obj]) => obj instanceof PDFDict && obj.get(PDFName.of("Type")) === PDFName.of("Page"));
     expect(pages).toHaveLength(2);
     for (const copied of result.getPages()) {
       const copiedNote = copied.node.Annots()?.lookup(0, PDFDict);
@@ -68,7 +75,7 @@ describe("copyPagesWithLocalLinks", () => {
     expect(note.get(PDFName.of("P"))).toBe(page.ref);
   });
 
-  it.each(["name tree", "legacy"] as const)("remaps named destinations from a %s", async (format) => {
+  it.each(["name tree", "legacy"] as const)("remaps named destinations from a %s", async format => {
     const output = await PDFDocument.create();
     const source = await sourceWithNamedDestination(format);
     const otherSource = await sourceWithNamedDestination(format);

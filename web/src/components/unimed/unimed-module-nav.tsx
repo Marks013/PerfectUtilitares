@@ -8,11 +8,7 @@ type UnimedModuleNavProps = {
   current: "calculo" | "importar" | "configuracoes";
 };
 
-export function UnimedModuleNav({
-  showManagement = false,
-  accessRole,
-  current,
-}: UnimedModuleNavProps) {
+export function UnimedModuleNav({ showManagement = false, accessRole, current }: UnimedModuleNavProps) {
   return (
     <header className={styles.moduleHeader}>
       <div className={styles.headerLine}>

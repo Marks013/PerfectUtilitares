@@ -7,12 +7,9 @@ import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
+import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
 import styles from "./portal-auth.module.css";
-
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
 
 const acceptFormSchema = z
   .object({
@@ -20,34 +17,25 @@ const acceptFormSchema = z
       .string()
       .min(1, "Informe a senha.")
       .min(8, "A senha deve ter pelo menos 8 caracteres.")
-      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres."),
+      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres.")
+      .refine(fitsBcryptPassword, "A senha deve ter no máximo 72 bytes em UTF-8; acentos e emojis ocupam mais de um byte."),
     confirmPassword: z
       .string()
       .min(1, "Confirme a senha.")
       .min(8, "A confirmação deve ter pelo menos 8 caracteres.")
       .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres."),
   })
-  .refine((value) => value.password === value.confirmPassword, {
+  .refine(value => value.password === value.confirmPassword, {
     path: ["confirmPassword"],
-    message: "As senhas não conferem. Digite a mesma senha nos dois campos.",
+    error: "As senhas não conferem. Digite a mesma senha nos dois campos.",
   });
 
 type AcceptFormInput = z.input<typeof acceptFormSchema>;
 type AcceptFormValues = z.output<typeof acceptFormSchema>;
 
 async function getErrorMessage(response: Response) {
-  const fallback = "Não foi possível definir a senha agora. Tente novamente em instantes.";
-  if (response.status >= 500) return fallback;
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return (
-      data.error?.message ??
-      "Não foi possível definir a senha. Verifique os dados e tente novamente."
-    );
-  } catch {
-    return fallback;
-  }
+  if (response.status >= 500) return "Não foi possível definir a senha agora. Tente novamente em instantes.";
+  return readResponseErrorMessage(response, "Não foi possível definir a senha. Verifique os dados e tente novamente.");
 }
 
 export function AcceptInvitationForm({ token }: { token: string }) {
@@ -72,27 +60,23 @@ export function AcceptInvitationForm({ token }: { token: string }) {
     },
     onSuccess() {
       form.reset();
-      void signOut({ callbackUrl: "/login" });
+      void signOut({ redirectTo: "/login" });
     },
   });
 
-  const submit = form.handleSubmit((values) => {
+  const submit = form.handleSubmit(values => {
     if (!mutation.isPending && !mutation.isSuccess) mutation.mutate(values);
   });
 
   return (
-    <form
-      onSubmit={submit}
-      aria-labelledby="set-password-title"
-      className={styles.card}
-    >
+    <form onSubmit={submit} aria-labelledby="set-password-title" className={styles.card}>
       <div className={styles.formHead}>
-        <span className={styles.formIcon}><KeyRound size={20} aria-hidden="true" /></span>
+        <span className={styles.formIcon}>
+          <KeyRound size={20} aria-hidden="true" />
+        </span>
         <h1 id="set-password-title">Definir senha</h1>
       </div>
-      <p className={styles.description}>
-        Crie ou redefina sua senha para acessar o sistema.
-      </p>
+      <p className={styles.description}>Crie ou redefina sua senha para acessar o sistema.</p>
 
       <label className={styles.field}>
         Senha
@@ -132,9 +116,7 @@ export function AcceptInvitationForm({ token }: { token: string }) {
 
       {mutation.isError ? (
         <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
-          {mutation.error instanceof TypeError
-            ? "Falha de conexão. Verifique sua internet e tente salvar novamente."
-            : mutation.error.message}
+          {mutation.error instanceof TypeError ? "Falha de conexão. Verifique sua internet e tente salvar novamente." : mutation.error.message}
         </p>
       ) : null}
 
@@ -145,18 +127,11 @@ export function AcceptInvitationForm({ token }: { token: string }) {
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={mutation.isPending || mutation.isSuccess}
-        className={styles.action}
-      >
+      <button type="submit" disabled={mutation.isPending || mutation.isSuccess} className={styles.action}>
         {mutation.isPending ? "Salvando..." : "Salvar senha"}
       </button>
 
-      <Link
-        href="/login"
-        className={styles.link}
-      >
+      <Link href="/login" className={styles.link}>
         Voltar ao login
       </Link>
     </form>

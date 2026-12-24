@@ -13,7 +13,7 @@ import { normalizeEmail } from "@/lib/auth/email";
 import { getSecurityStamp } from "@/lib/auth/security-stamp";
 import { checkSharedRateLimit, getHashedRateLimitKey } from "@/lib/api/rate-limit";
 import { enqueuePasswordRecovery, getRecoveryConfiguration } from "@/lib/auth/password-recovery";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -61,13 +61,13 @@ export async function POST(request: Request) {
   }
 
   const configuration = getRecoveryConfiguration();
-  if (!configuration) return jsonError(503, "RECOVERY_UNAVAILABLE",
-    "A recuperação por e-mail está indisponível. Solicite ajuda ao administrador.");
+  if (!configuration) return jsonError(503, "RECOVERY_UNAVAILABLE", "A recuperação por e-mail está indisponível. Solicite ajuda ao administrador.");
 
   try {
     const email = normalizeEmail(parsed.data.email);
     const accountLimit = await checkSharedRateLimit(getHashedRateLimitKey("password-reset-account", email), {
-      limit: 3, windowMs: 15 * 60_000,
+      limit: 3,
+      windowMs: 15 * 60_000,
     });
     if (accountLimit.limited) {
       const response = jsonError(429, "RATE_LIMITED", "Muitas tentativas. Aguarde alguns minutos e tente novamente.");
@@ -76,11 +76,7 @@ export async function POST(request: Request) {
     }
     // The same lookup and durable enqueue run for known and unknown addresses.
     // Sending email never happens on the HTTP response path.
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true, passwordHash: true, securityVersion: true, tenantId: true,
-        email: true, name: true, role: true, status: true },
-    });
+    const user = await db.orm.public.User.select("id", "passwordHash", "securityVersion", "tenantId", "email", "name", "role", "status").first({ email });
     const eligible = user?.status === "ACTIVE" && user.tenantId;
     await enqueuePasswordRecovery({
       ...configuration,
@@ -92,7 +88,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   } catch {
     console.error(JSON.stringify({ event: "password_recovery_request_failed" }));
-    return jsonError(503, "RECOVERY_UNAVAILABLE",
-      "A recuperação por e-mail está indisponível. Solicite ajuda ao administrador.");
+    return jsonError(503, "RECOVERY_UNAVAILABLE", "A recuperação por e-mail está indisponível. Solicite ajuda ao administrador.");
   }
 }

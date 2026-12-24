@@ -8,7 +8,12 @@ const issue = (line: number, message = `erro ${line}`): WorkbookIssue => ({ line
 describe("withPartialRows", () => {
   it("sem allowPartial roda uma vez e deixa o erro passar", async () => {
     let calls = 0;
-    await expect(withPartialRows(false, async () => { calls++; throw workbookIssuesError({ issues: [issue(5)] }); })).rejects.toBeInstanceOf(ScheduleWorkbookContentError);
+    await expect(
+      withPartialRows(false, async () => {
+        calls++;
+        throw workbookIssuesError({ issues: [issue(5)] });
+      }),
+    ).rejects.toBeInstanceOf(ScheduleWorkbookContentError);
     expect(calls).toBe(1);
   });
 
@@ -20,7 +25,13 @@ describe("withPartialRows", () => {
       return "ok";
     });
     expect(result).toBe("ok");
-    expect(seen).toEqual([[[], []], [[7, 9], [7, 9]]]);
+    expect(seen).toEqual([
+      [[], []],
+      [
+        [7, 9],
+        [7, 9],
+      ],
+    ]);
   });
 
   it("acumula linhas novas que só aparecem depois das primeiras", async () => {
@@ -34,21 +45,45 @@ describe("withPartialRows", () => {
 
   it("não repete a mesma linha: erro que não nomeia linha nova bloqueia", async () => {
     let calls = 0;
-    await expect(withPartialRows(true, async () => { calls++; throw workbookIssuesError({ issues: [issue(5)] }); })).rejects.toThrow(/linha 5/i);
+    await expect(
+      withPartialRows(true, async () => {
+        calls++;
+        throw workbookIssuesError({ issues: [issue(5)] });
+      }),
+    ).rejects.toThrow(/linha 5/i);
     expect(calls).toBe(2);
   });
 
   it("erro só com diagnóstico geral e erros de outro tipo continuam bloqueando", async () => {
     let calls = 0;
-    const general = new ScheduleWorkbookContentError("geral", { issues: [], general: [{ source: "RULE", title: "t", message: "m" }] }, "ESCALA_WORKBOOK_CONFLICT");
-    await expect(withPartialRows(true, async () => { calls++; throw general; })).rejects.toBe(general);
-    await expect(withPartialRows(true, async () => { calls++; throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "mudou"); })).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_STALE" });
+    const general = new ScheduleWorkbookContentError(
+      "geral",
+      { issues: [], general: [{ source: "RULE", title: "t", message: "m" }] },
+      "ESCALA_WORKBOOK_CONFLICT",
+    );
+    await expect(
+      withPartialRows(true, async () => {
+        calls++;
+        throw general;
+      }),
+    ).rejects.toBe(general);
+    await expect(
+      withPartialRows(true, async () => {
+        calls++;
+        throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "mudou");
+      }),
+    ).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_STALE" });
     expect(calls).toBe(2);
   });
 
   it("limita o número de passagens", async () => {
     let calls = 0;
-    await expect(withPartialRows(true, async () => { calls++; throw workbookIssuesError({ issues: [issue(100 + calls)] }); })).rejects.toBeInstanceOf(ScheduleWorkbookContentError);
+    await expect(
+      withPartialRows(true, async () => {
+        calls++;
+        throw workbookIssuesError({ issues: [issue(100 + calls)] });
+      }),
+    ).rejects.toBeInstanceOf(ScheduleWorkbookContentError);
     expect(calls).toBe(5);
   });
 });

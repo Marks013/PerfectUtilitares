@@ -17,9 +17,7 @@ export function generatePresenceInvitationToken() {
 }
 
 export function derivePresenceInvitationToken(deliveryId: string) {
-  const secret = createHmac("sha256", presencePepper())
-    .update(`presence-delivery:${deliveryId}`)
-    .digest("base64url");
+  const secret = createHmac("sha256", presencePepper()).update(`presence-delivery:${deliveryId}`).digest("base64url");
   return `${INVITATION_PREFIX}${secret}`;
 }
 
@@ -32,10 +30,7 @@ export function generatePresenceShortCode() {
 }
 
 export function derivePresenceShortCode(deliveryId: string) {
-  const value = createHmac("sha256", presencePepper())
-    .update(`presence-short-link:${deliveryId}`)
-    .digest("base64url")
-    .slice(0, 16);
+  const value = createHmac("sha256", presencePepper()).update(`presence-short-link:${deliveryId}`).digest("base64url").slice(0, 16);
   return `${SHORT_PREFIX}${value}`;
 }
 
@@ -44,10 +39,7 @@ export function hashPresenceSecret(secret: string) {
 }
 
 export function getPresenceCookieName(eventSlug: string, guestSlug: string) {
-  const routeHash = createHash("sha256")
-    .update(`${eventSlug}/${guestSlug}`)
-    .digest("hex")
-    .slice(0, 16);
+  const routeHash = createHash("sha256").update(`${eventSlug}/${guestSlug}`).digest("hex").slice(0, 16);
   const prefix = process.env.NODE_ENV === "production" ? "__Host-" : "";
   return `${prefix}pu-presence-${routeHash}`;
 }

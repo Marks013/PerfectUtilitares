@@ -1,11 +1,4 @@
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { strToU8, zipSync } from "fflate";
@@ -30,9 +23,7 @@ const originalStorageDirectory = process.env.PDF_STORAGE_DIR;
 let temporaryDirectory: string | null = null;
 
 async function useTemporaryStorage() {
-  temporaryDirectory = await mkdtemp(
-    path.join(tmpdir(), "perfect-pdf-storage-control-"),
-  );
+  temporaryDirectory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-storage-control-"));
   process.env.PDF_STORAGE_DIR = temporaryDirectory;
   return temporaryDirectory;
 }
@@ -68,45 +59,25 @@ describe("PDF storage control paths", () => {
     const root = await useTemporaryStorage();
 
     expect(() => resolvePdfStorageKey("../escape.pdf")).toThrow(PdfStorageError);
-    expect(resolvePdfStorageKey("job/file.pdf")).toBe(
-      path.join(root, "job", "file.pdf"),
-    );
+    expect(resolvePdfStorageKey("job/file.pdf")).toBe(path.join(root, "job", "file.pdf"));
   });
 
   it("normalizes image and Office names for their target formats", () => {
-    expect(
-      sanitizeImageFileName(
-        encodeURIComponent("../Foto.PNG"),
-        "image/jpeg",
-      ),
-    ).toBe("Foto.jpg");
+    expect(sanitizeImageFileName(encodeURIComponent("../Foto.PNG"), "image/jpeg")).toBe("Foto.jpg");
 
-    expect(
-      sanitizeOfficeFileName(
-        encodeURIComponent("../Relatorio.DOCX"),
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      ),
-    ).toBe("Relatorio.xlsx");
+    expect(sanitizeOfficeFileName(encodeURIComponent("../Relatorio.DOCX"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).toBe(
+      "Relatorio.xlsx",
+    );
 
-    expect(() =>
-      sanitizeImageFileName("%E0%A4%A", "image/png"),
-    ).toThrow(PdfStorageError);
+    expect(() => sanitizeImageFileName("%E0%A4%A", "image/png")).toThrow(PdfStorageError);
   });
 
   it("rejects missing image and Office upload streams", async () => {
-    await expect(
-      writeImageUpload(null, "job-image", "image/png"),
-    ).rejects.toMatchObject({
+    await expect(writeImageUpload(null, "job-image", "image/png")).rejects.toMatchObject({
       code: "EMPTY_FILE",
     });
 
-    await expect(
-      writeOfficeUpload(
-        null,
-        "job-office",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      ),
-    ).rejects.toMatchObject({
+    await expect(writeOfficeUpload(null, "job-office", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")).rejects.toMatchObject({
       code: "EMPTY_FILE",
     });
   });
@@ -124,29 +95,18 @@ describe("PDF storage control paths", () => {
       .png()
       .toBuffer();
 
-    const result = await writeImageUpload(
-      streamFrom(bytes),
-      "job-image",
-      "image/png",
-    );
+    const result = await writeImageUpload(streamFrom(bytes), "job-image", "image/png");
 
-    expect(result.storageKey).toMatch(
-      /^job-image\/input\/[0-9a-f-]+\.png$/,
-    );
+    expect(result.storageKey).toMatch(/^job-image\/input\/[0-9a-f-]+\.png$/);
     expect(result.sizeBytes).toBe(BigInt(bytes.byteLength));
     expect(result.sha256).toHaveLength(64);
-    await expect(
-      readFile(path.join(root, result.storageKey)),
-    ).resolves.toEqual(bytes);
+    await expect(readFile(path.join(root, result.storageKey))).resolves.toEqual(bytes);
   });
 
   it("reserves and commits an atomic PDF output", async () => {
     await useTemporaryStorage();
 
-    const reservation = await reservePdfOutput(
-      "job-reserve",
-      "../resultado.pdf",
-    );
+    const reservation = await reservePdfOutput("job-reserve", "../resultado.pdf");
     const contents = Buffer.from("%PDF-1.7\nreserved output");
 
     await writeFile(reservation.temporaryPath, contents);
@@ -164,10 +124,7 @@ describe("PDF storage control paths", () => {
   it("rejects an invalid reserved PDF and discards partial files", async () => {
     await useTemporaryStorage();
 
-    const reservation = await reservePdfOutput(
-      "job-invalid-reserve",
-      "resultado.pdf",
-    );
+    const reservation = await reservePdfOutput("job-invalid-reserve", "resultado.pdf");
 
     await writeFile(reservation.temporaryPath, "not a pdf");
 
@@ -188,30 +145,18 @@ describe("PDF storage control paths", () => {
       "xl/workbook.xml": strToU8("<workbook />"),
     });
 
-    const result = await writeOfficeOutput(
-      "job-xlsx-output",
-      "../relatorio.docx",
-      "xlsx",
-      contents,
-    );
+    const result = await writeOfficeOutput("job-xlsx-output", "../relatorio.docx", "xlsx", contents);
 
     expect(result.originalName).toBe("relatorio.xlsx");
     expect(result.sizeBytes).toBe(BigInt(contents.byteLength));
     expect(result.sha256).toHaveLength(64);
-    await expect(
-      readFile(path.join(root, result.storageKey)),
-    ).resolves.toEqual(Buffer.from(contents));
+    await expect(readFile(path.join(root, result.storageKey))).resolves.toEqual(Buffer.from(contents));
   });
 
   it("removes individual storage keys and complete job directories", async () => {
     const root = await useTemporaryStorage();
 
-    const singleFile = path.join(
-      root,
-      "job-clean",
-      "output",
-      "single.pdf",
-    );
+    const singleFile = path.join(root, "job-clean", "output", "single.pdf");
     await mkdir(path.dirname(singleFile), { recursive: true });
     await writeFile(singleFile, "%PDF-1.7");
 
@@ -219,12 +164,7 @@ describe("PDF storage control paths", () => {
 
     await expect(stat(singleFile)).rejects.toThrow();
 
-    const remainingFile = path.join(
-      root,
-      "job-clean",
-      "input",
-      "remaining.pdf",
-    );
+    const remainingFile = path.join(root, "job-clean", "input", "remaining.pdf");
     await mkdir(path.dirname(remainingFile), { recursive: true });
     await writeFile(remainingFile, "%PDF-1.7");
 

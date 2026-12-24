@@ -1,8 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { PHOTO_DEFAULTS } from "@/lib/photos/schema";
-import { JornadaValidationFormView } from "./jornada-validation-form-view";
-import { Photo3x4WorkspaceView } from "./photo-3x4-workspace-view";
+import { JornadaValidationFields } from "./jornada-validation-form-sections";
+import { PhotoOutputPanel } from "./photo-3x4-workspace-output-panel";
 
 type Props = { children?: ReactNode; [key: string]: unknown };
 
@@ -18,38 +17,30 @@ function text(root: ReactNode): string {
   return isValidElement<Props>(root) ? text(root.props.children) : "";
 }
 
-const Icon = () => null;
+/** Abre as seções da tela de fotos (sem hooks) para enxergar o que elas desenham. */
+function photoElements(root: ReactNode): ReactElement<Props>[] {
+  return elements(root).flatMap(node =>
+    typeof node.type === "function" ? [node, ...photoElements((node.type as (props: Props) => ReactNode)(node.props))] : [node],
+  );
+}
 
-function jornadaModel(errors: Record<string, { message: string }>, mode: string) {
+function jornadaProps(errors: Record<string, { message: string }>, mode: string, onClear?: () => void) {
   return {
-    CheckCircle2: Icon, Clock3: Icon, Download: Icon, FileSpreadsheet: Icon,
-    Info: Icon, Loader2: Icon, ResultCard: Icon, RotateCcw: Icon,
-    TableProperties: Icon, Upload: Icon,
-    form: {
-      formState: { errors },
-      register: vi.fn(() => ({})),
-      handleSubmit: vi.fn(() => vi.fn()),
-    },
-    mutation: { isPending: false, isError: false },
-    batchMutation: { isPending: false, isError: false },
+    errors,
     horariosField: { name: "horarios" },
     segundaJornadaField: { name: "segundaJornadaHorarios" },
     sabadoField: { name: "sabadoHorarios" },
-    batchTopErrors: [],
     interjornadaAtiva: mode === "interjornada",
     canShowSabado: mode === "sabado",
-  } as unknown as Parameters<typeof JornadaValidationFormView>[0]["model"];
+    onClear,
+  } as unknown as Parameters<typeof JornadaValidationFields>[0];
 }
 
-function photoModel(addBorder: boolean, borderWidth: number) {
+function photoProps(addBorder: boolean, borderWidth: number) {
   return {
-    Archive: Icon, ChevronLeft: Icon, ChevronRight: Icon, Cropper: Icon,
-    Download: Icon, ImageIcon: Icon, Loader2: Icon, RotateCcw: Icon,
-    ScanFace: Icon, Scissors: Icon, SlidersHorizontal: Icon, Upload: Icon, X: Icon,
-    PHOTO_DEFAULTS,
-    files: [],
     hasFiles: false,
-    selectedEditor: { contrast: 1, brightness: 1 },
+    contrast: 1,
+    brightness: 1,
     watchedAddBorder: addBorder,
     watchedQuality: 92,
     form: {
@@ -57,9 +48,7 @@ function photoModel(addBorder: boolean, borderWidth: number) {
       register: vi.fn(() => ({})),
       formState: { errors: {} },
     },
-    singlePhotoMutation: {},
-    zipMutation: {},
-  } as unknown as Parameters<typeof Photo3x4WorkspaceView>[0]["model"];
+  } as unknown as Parameters<typeof PhotoOutputPanel>[0];
 }
 
 describe("workspace accessibility and output information", () => {
@@ -68,9 +57,7 @@ describe("workspace accessibility and output information", () => {
     ["segundaJornadaHorarios", "jornada-segunda", "interjornada"],
     ["sabadoHorarios", "jornada-sabado", "sabado"],
   ])("associates the %s validation error with its input", (field, id, mode) => {
-    const nodes = elements(JornadaValidationFormView({
-      model: jornadaModel({ [field]: { message: "Confira os horários." } }, mode),
-    }));
+    const nodes = elements(JornadaValidationFields(jornadaProps({ [field]: { message: "Confira os horários." } }, mode)));
     const input = nodes.find(node => node.type === "input" && node.props.id === id);
     expect(input?.props["aria-invalid"]).toBe(true);
     const references = String(input?.props["aria-describedby"]).split(" ");
@@ -84,7 +71,7 @@ describe("workspace accessibility and output information", () => {
   });
 
   it("does not mark a valid field invalid and preserves its hint", () => {
-    const nodes = elements(JornadaValidationFormView({ model: jornadaModel({}, "principal") }));
+    const nodes = elements(JornadaValidationFields(jornadaProps({}, "principal")));
     const input = nodes.find(node => node.props.id === "jornada-horarios");
     expect(input?.props["aria-invalid"]).toBeUndefined();
     expect(input?.props["aria-describedby"]).toBe("jornada-horarios-hint");
@@ -93,7 +80,7 @@ describe("workspace accessibility and output information", () => {
 
   it("places Jornada's clear action after the input and its primary action", () => {
     const onClear = vi.fn();
-    const nodes = elements(JornadaValidationFormView({ model: jornadaModel({}, "principal"), onClear }));
+    const nodes = elements(JornadaValidationFields(jornadaProps({}, "principal", onClear)));
     const input = nodes.findIndex(node => node.props.id === "jornada-horarios");
     const submit = nodes.findIndex(node => node.type === "button" && node.props.type === "submit");
     const clear = nodes.findIndex(node => node.type === "button" && node.props.onClick === onClear);
@@ -110,10 +97,16 @@ describe("workspace accessibility and output information", () => {
     [true, 0, "Confira a borda"],
     [true, 2.5, "Confira a borda"],
   ])("reports actual dimensions for border=%s width=%s", (addBorder, borderWidth, expected) => {
-    const root = Photo3x4WorkspaceView({ model: photoModel(addBorder, borderWidth) });
-    const output = elements(root).find(node => node.type === "output");
+    const root = PhotoOutputPanel(photoProps(addBorder, borderWidth));
+    const nodes = photoElements(root);
+    const output = nodes.find(node => node.type === "output");
     expect(text(output)).toBe(expected);
     expect(output?.props["aria-live"]).toBe("polite");
-    expect(text(root)).not.toContain("NaN");
+    expect(
+      nodes
+        .filter(node => typeof node.type === "string")
+        .map(text)
+        .join(""),
+    ).not.toContain("NaN");
   });
 });

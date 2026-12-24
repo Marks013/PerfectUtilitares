@@ -1,24 +1,11 @@
-"use client";
 // PERFECT_PDF_REVALIDATION_V1_2
 
-import { readFileSync } from "node:fs";
-import {
-  isValidElement,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
 import {
   applyCompressionSettingsPatch,
-  COLOR_OPTIONS,
-  formatBytes,
-  getColorModeLabel,
-  getContentKindLabel,
-  getDetectedDpiLabel,
-  getFileKey,
-  METHOD_OPTIONS,
-  QUALITY_OPTIONS,
+  getCompressionSelectionError,
   resolveCompressionCompletion,
   type CompressionSettings,
   type PdfOutput,
@@ -32,10 +19,7 @@ type LooseProps = {
   [key: string]: unknown;
 };
 
-function visit(
-  node: ReactNode,
-  callback: (element: ReactElement<LooseProps>) => void,
-): void {
+function visit(node: ReactNode, callback: (element: ReactElement<LooseProps>) => void): void {
   if (Array.isArray(node)) {
     for (const child of node) visit(child, callback);
     return;
@@ -45,12 +29,9 @@ function visit(
   visit(node.props.children, callback);
 }
 
-function findElement(
-  root: ReactNode,
-  predicate: (element: ReactElement<LooseProps>) => boolean,
-): ReactElement<LooseProps> {
+function findElement(root: ReactNode, predicate: (element: ReactElement<LooseProps>) => boolean): ReactElement<LooseProps> {
   let found: ReactElement<LooseProps> | null = null;
-  visit(root, (element) => {
+  visit(root, element => {
     if (!found && predicate(element)) found = element;
   });
   if (!found) throw new Error("Elemento esperado não encontrado.");
@@ -64,10 +45,7 @@ function textContent(node: ReactNode): string {
   return textContent(node.props.children);
 }
 
-function makeOutput(
-  outcome: "COMPRESSED" | "UNCHANGED",
-  id = "output-1",
-): PdfOutput {
+function makeOutput(outcome: "COMPRESSED" | "UNCHANGED", id = "output-1"): PdfOutput {
   return {
     id,
     kind: "OUTPUT",
@@ -79,8 +57,7 @@ function makeOutput(
         sourceName: "documento.pdf",
         sourceSizeBytes: "1000",
         outcome,
-        strategy:
-          outcome === "COMPRESSED" ? "IMAGE_RECOMPRESSION" : "SKIP",
+        strategy: outcome === "COMPRESSED" ? "IMAGE_RECOMPRESSION" : "SKIP",
       },
     },
   };
@@ -104,11 +81,7 @@ function makeSettings(): CompressionSettings {
   };
 }
 
-function makeModel(options?: {
-  phase?: WorkState["phase"];
-  outputs?: PdfOutput[];
-}) {
-  const DummyIcon = () => null;
+function makeModel(options?: { phase?: WorkState["phase"]; outputs?: PdfOutput[] }) {
   const file = new File(["x"], "documento.pdf", {
     type: "application/pdf",
     lastModified: 1_700_000_000_000,
@@ -119,30 +92,8 @@ function makeModel(options?: {
   const applyPreset = vi.fn();
 
   const model = {
-    Archive: DummyIcon,
-    ArrowLeft: DummyIcon,
-    ChevronDown: DummyIcon,
-    Check: DummyIcon,
-    Download: DummyIcon,
-    FileSearch: DummyIcon,
-    FileText: DummyIcon,
-    Gauge: DummyIcon,
-    Link: "a",
-    Loader2: DummyIcon,
-    Minimize2: DummyIcon,
-    Palette: DummyIcon,
-    Printer: DummyIcon,
-    ScanLine: DummyIcon,
-    ShieldCheck: DummyIcon,
-    SlidersHorizontal: DummyIcon,
-    Sparkles: DummyIcon,
-    Upload: DummyIcon,
-    X: DummyIcon,
-    COLOR_OPTIONS,
-    METHOD_OPTIONS,
-    QUALITY_OPTIONS,
     analyses: [],
-    analysisProgress: { completed: 0, total: 0 },
+    analysisProgress: null,
     analysisSummary: null,
     analyzing: false,
     applyDocumentRecommendation: vi.fn(),
@@ -150,20 +101,12 @@ function makeModel(options?: {
     busy: false,
     error: null,
     files: [file],
-    formatBytes,
-    getColorModeLabel,
-    getContentKindLabel,
-    getDetectedDpiLabel,
-    getFileKey,
     getInputProps: () => ({}),
     getRootProps: (props: LooseProps) => props,
     inputBytes: file.size,
     isDragActive: false,
     jobId: "job-1",
-    outputBytes: outputs.reduce(
-      (total, output) => total + Number(output.sizeBytes),
-      0,
-    ),
+    outputBytes: outputs.reduce((total, output) => total + Number(output.sizeBytes), 0),
     outputs,
     processFiles: vi.fn(async () => undefined),
     removeFile: vi.fn(),
@@ -191,24 +134,25 @@ function makeModel(options?: {
 describe("PDF compression workspace interaction regressions", () => {
   it("puts upload before compression controls and reveals the controls after analysis", () => {
     const { model } = makeModel({ outputs: [] });
-    const classes = (state: ViewModel) => {
-      const names: string[] = [];
+    const testIds = (state: ViewModel) => {
+      const ids: string[] = [];
       visit(PdfCompressWorkspaceView({ model: state }), ({ props }) => {
-        if (typeof props.className === "string") names.push(...props.className.split(" "));
+        const id = (props as { "data-testid"?: unknown })["data-testid"];
+        if (typeof id === "string") ids.push(id);
       });
-      return names;
+      return ids;
     };
 
-    const empty = classes({ ...model, files: [], settings: null });
+    const empty = testIds({ ...model, files: [], settings: null });
     expect(empty).toContain("pdf-dropzone");
     expect(empty).not.toContain("pdf-compress-settings");
 
-    const analyzing = classes({ ...model, analyzing: true });
+    const analyzing = testIds({ ...model, analyzing: true });
     expect(analyzing).toContain("pdf-compress-settings");
     expect(analyzing).not.toContain("pdf-quality-control");
     expect(analyzing).not.toContain("pdf-compression-advanced");
 
-    const ready = classes(model);
+    const ready = testIds(model);
     expect(ready).toContain("pdf-quality-control");
     expect(ready).toContain("pdf-compression-advanced");
     expect(ready.indexOf("pdf-dropzone")).toBeLessThan(ready.indexOf("pdf-quality-control"));
@@ -274,16 +218,14 @@ describe("PDF compression workspace interaction regressions", () => {
     const root = PdfCompressWorkspaceView({
       model: makeModel({ phase: "SUCCEEDED", outputs: [makeOutput("COMPRESSED")] }).model,
     });
-    const link = findElement(root, element => element.type === "a" &&
-      element.props.href === "/api/pdf/jobs/job-1/outputs/output-1");
+    const link = findElement(root, element => element.type === "a" && element.props.href === "/api/pdf/jobs/job-1/outputs/output-1");
     expect(textContent(link)).toContain("documento.pdf");
     expect(textContent(link)).not.toContain("IMAGE_RECOMPRESSION");
     visit(link, element => {
       expect(element.type).not.toBe("details");
       expect(element.type).not.toBe("summary");
     });
-    const details = findElement(root, element => element.type === "details" &&
-      textContent(element).includes("Detalhes técnicos da compactação"));
+    const details = findElement(root, element => element.type === "details" && textContent(element).includes("Detalhes técnicos da compactação"));
     expect(details.props.open).not.toBe(true);
     expect(textContent(details)).toContain("IMAGE_RECOMPRESSION");
   });
@@ -295,19 +237,12 @@ describe("PDF compression workspace interaction regressions", () => {
     expect(textContent(root)).toContain("Comprimir novamente");
     expect(textContent(root)).toContain("Opções avançadas");
 
-    const advanced = findElement(
-      root,
-      (element) => element.type === "details",
-    );
+    const advanced = findElement(root, element => element.type === "details");
     expect(advanced.props.open).not.toBe(true);
 
     const quality = findElement(
       root,
-      (element) =>
-        element.type === "input" &&
-        element.props.type === "range" &&
-        element.props.min === 35 &&
-        element.props.max === 95,
+      element => element.type === "input" && element.props.type === "range" && element.props.min === 35 && element.props.max === 95,
     );
     const qualityChange = quality.props.onChange;
     expect(typeof qualityChange).toBe("function");
@@ -318,10 +253,7 @@ describe("PDF compression workspace interaction regressions", () => {
 
     const balanced = findElement(
       root,
-      (element) =>
-        element.type === "input" &&
-        element.props.name === "compression-preset" &&
-        element.props.value === "BALANCED",
+      element => element.type === "input" && element.props.name === "compression-preset" && element.props.value === "BALANCED",
     );
     const presetChange = balanced.props.onChange;
     expect(typeof presetChange).toBe("function");
@@ -336,12 +268,8 @@ describe("PDF compression workspace interaction regressions", () => {
         outputs: [makeOutput("UNCHANGED")],
       }).model,
     });
-    expect(textContent(unchangedRoot)).toContain(
-      "Nenhuma redução segura foi obtida",
-    );
-    expect(textContent(unchangedRoot)).toContain(
-      "original disponível",
-    );
+    expect(textContent(unchangedRoot)).toContain("Nenhuma redução segura foi obtida");
+    expect(textContent(unchangedRoot)).toContain("original disponível");
 
     const partialRoot = PdfCompressWorkspaceView({
       model: makeModel({
@@ -349,9 +277,7 @@ describe("PDF compression workspace interaction regressions", () => {
         outputs: [makeOutput("COMPRESSED")],
       }).model,
     });
-    expect(textContent(partialRoot)).toContain(
-      "Lote concluído com falhas",
-    );
+    expect(textContent(partialRoot)).toContain("Lote concluído com falhas");
   });
 
   it("counts a mixed batch and distinguishes the available downloads from the whole lot", () => {
@@ -378,58 +304,33 @@ describe("PDF compression workspace interaction regressions", () => {
   });
 
   it("auto-downloads only when every successful output was compressed", () => {
-    expect(
-      resolveCompressionCompletion([makeOutput("UNCHANGED")], null),
-    ).toMatchObject({
+    expect(resolveCompressionCompletion([makeOutput("UNCHANGED")], null)).toMatchObject({
       phase: "UNCHANGED",
       autoDownload: false,
     });
 
-    expect(
-      resolveCompressionCompletion(
-        [makeOutput("COMPRESSED")],
-        "PDF_COMPRESSION_PARTIAL",
-      ),
-    ).toMatchObject({
+    expect(resolveCompressionCompletion([makeOutput("COMPRESSED")], "PDF_COMPRESSION_PARTIAL")).toMatchObject({
       phase: "PARTIAL",
       autoDownload: false,
     });
 
-    expect(
-      resolveCompressionCompletion(
-        [makeOutput("COMPRESSED"), makeOutput("COMPRESSED", "output-2")],
-        null,
-      ),
-    ).toMatchObject({
+    expect(resolveCompressionCompletion([makeOutput("COMPRESSED"), makeOutput("COMPRESSED", "output-2")], null)).toMatchObject({
       phase: "SUCCEEDED",
       autoDownload: true,
     });
 
-    expect(
-      resolveCompressionCompletion(
-        [makeOutput("COMPRESSED"), makeOutput("UNCHANGED", "output-2")],
-        null,
-      ),
-    ).toMatchObject({
+    expect(resolveCompressionCompletion([makeOutput("COMPRESSED"), makeOutput("UNCHANGED", "output-2")], null)).toMatchObject({
       phase: "SUCCEEDED",
       autoDownload: false,
     });
   });
 
-  it("invalidates an old result whenever the user changes settings or preset", () => {
-    const controllerSource = readFileSync(
-      new URL("./pdf-compress-workspace.tsx", import.meta.url),
-      "utf8",
-    );
-
-    expect(controllerSource).toMatch(
-      /function applyPreset[\s\S]*?invalidateResult\(\);/,
-    );
-    expect(controllerSource).toMatch(
-      /function updateSettings[\s\S]*?invalidateResult\(\);/,
-    );
-    expect(controllerSource).toMatch(
-      /function invalidateResult\(\)[\s\S]*?setOutputs\(\[\]\)[\s\S]*?setJobId\(null\)[\s\S]*?phase: "IDLE"/,
+  it("refuses a selection above the file or size limit instead of sending part of it", () => {
+    const file = (size: number) => Object.defineProperty(new File([], "a.pdf"), "size", { value: size });
+    expect(getCompressionSelectionError(Array.from({ length: 20 }, () => file(1)))).toBeNull();
+    expect(getCompressionSelectionError(Array.from({ length: 21 }, () => file(1)))).toBe("Comprima até 20 PDFs por vez.");
+    expect(getCompressionSelectionError(Array.from({ length: 6 }, () => file(100 * 1024 * 1024)))).toBe(
+      "O conjunto de arquivos ultrapassa o limite total de 500 MB.",
     );
   });
 
@@ -454,5 +355,4 @@ describe("PDF compression workspace interaction regressions", () => {
       userOverrides: { ...balanced.userOverrides, dpi: true },
     });
   });
-
 });

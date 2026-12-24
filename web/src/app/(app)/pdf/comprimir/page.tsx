@@ -5,24 +5,17 @@ import { PublicToolGuide } from "@/components/public-tool-guide";
 import { buildPublicMetadata, buildWebApplicationJsonLd } from "@/lib/seo";
 
 const title = "Comprimir PDF Online | PerfectUtilitares";
-const description =
-  "Comprima arquivos PDF online com análise do documento e controle de DPI, tonalidade e intensidade para equilibrar tamanho e legibilidade.";
+const description = "Comprima arquivos PDF online com análise do documento e controle de DPI, tonalidade e intensidade para equilibrar tamanho e legibilidade.";
 const path = "/pdf/comprimir";
 
 export const metadata: Metadata = buildPublicMetadata({
   title,
   description,
   path,
-  keywords: [
-    "comprimir PDF online",
-    "reduzir tamanho de PDF",
-    "alterar DPI de PDF",
-    "PDF em tons de cinza",
-  ],
+  keywords: ["comprimir PDF online", "reduzir tamanho de PDF", "alterar DPI de PDF", "PDF em tons de cinza"],
 });
 
 export default function ComprimirPdfPage() {
-
   return (
     <>
       <JsonLd
@@ -30,12 +23,7 @@ export default function ComprimirPdfPage() {
           title,
           description,
           path,
-          features: [
-            "Análise automática do documento",
-            "Controle de DPI e tonalidade",
-            "Perfis de compactação",
-            "Download individual ou em lote por ZIP",
-          ],
+          features: ["Análise automática do documento", "Controle de DPI e tonalidade", "Perfis de compactação", "Download individual ou em lote por ZIP"],
         })}
       />
       <PdfCompressWorkspace />

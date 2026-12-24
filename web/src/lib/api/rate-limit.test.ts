@@ -7,17 +7,13 @@ import {
   getRateLimitKey,
   SharedRateLimitUnavailableError,
 } from "@/lib/api/rate-limit";
+import { dbFake } from "@/test/db-fake";
 
-const prisma = vi.hoisted(() => ({
-  $queryRaw: vi.fn(),
-  $executeRaw: vi.fn(),
-  apiRateLimitBucket: { deleteMany: vi.fn() },
-}));
-
-vi.mock("@/lib/prisma", () => ({ prisma }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
 });
 
 describe("getClientIp", () => {
@@ -61,23 +57,33 @@ describe("getClientIp", () => {
 });
 
 describe("checkSharedRateLimit", () => {
-  it("fails closed when the shared PostgreSQL bucket is unavailable", async () => {
-    prisma.$queryRaw.mockRejectedValue(new Error("database unavailable"));
+  it("decides from the shared counter returned by the upsert", async () => {
+    const resetAt = new Date(Date.now() + 60_000);
+    dbFake.query.mockResolvedValue([{ count: 3, resetAt }]);
 
-    await expect(
-      checkSharedRateLimit("pdf:test", { limit: 2, windowMs: 60_000 }),
-    ).rejects.toBeInstanceOf(SharedRateLimitUnavailableError);
+    await expect(checkSharedRateLimit("pdf:test", { limit: 2, windowMs: 60_000 })).resolves.toEqual({
+      limited: true,
+      remaining: 0,
+      resetAt: resetAt.getTime(),
+    });
+    expect(dbFake.query.mock.calls[0]?.[0].sql).toContain('ON CONFLICT ("key") DO UPDATE');
+  });
+
+  it("fails closed when the shared PostgreSQL bucket is unavailable", async () => {
+    dbFake.query.mockRejectedValue(new Error("database unavailable"));
+
+    await expect(checkSharedRateLimit("pdf:test", { limit: 2, windowMs: 60_000 })).rejects.toBeInstanceOf(SharedRateLimitUnavailableError);
   });
 
   it("keeps valid quota decisions when the opportunistic cleanup fails", async () => {
-    prisma.$queryRaw.mockResolvedValue([{ count: 1, resetAt: new Date() }]);
-    prisma.$executeRaw.mockRejectedValue(new Error("maintenance unavailable"));
+    dbFake.query.mockResolvedValue([{ count: 1, resetAt: new Date() }]);
+    dbFake.execute.mockRejectedValue(new Error("maintenance unavailable"));
     const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       for (let index = 0; index < 501; index += 1) {
         await expect(checkSharedRateLimit("valid", { limit: 2, windowMs: 60_000 })).resolves.toMatchObject({ limited: false });
       }
-      expect(prisma.$executeRaw).toHaveBeenCalledOnce();
+      expect(dbFake.execute).toHaveBeenCalledOnce();
       expect(warning).toHaveBeenCalledWith('{"event":"rate_limit_cleanup_failed"}');
     } finally {
       warning.mockRestore();
@@ -94,14 +100,19 @@ describe("rate-limit secret boundary", () => {
       expect(checkRateLimit(key, { limit: 1, windowMs: 15 * 60_000 }).limited).toBe(true);
       vi.advanceTimersByTime(15 * 60_000);
       expect(checkRateLimit(key, { limit: 1, windowMs: 15 * 60_000 }).limited).toBe(false);
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not use a public fallback in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("AUTH_SECRET", "");
-    try { expect(() => getHashedRateLimitKey("login-account", "user@example.test")).toThrow(); }
-    finally { vi.unstubAllEnvs(); }
+    try {
+      expect(() => getHashedRateLimitKey("login-account", "user@example.test")).toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it("separates account recovery and login without storing email", () => {
     const login = getHashedRateLimitKey("login-account", "user@example.test");

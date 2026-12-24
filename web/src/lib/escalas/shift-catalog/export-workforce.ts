@@ -1,11 +1,11 @@
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import type { EscalaActor } from "../access/access";
 import { EscalaError } from "../errors";
 import { escalaWorkforceSnapshotSchema, type EscalaWorkforceSnapshot } from "../workforce/global-workforce-domain";
 
 /** The latest imported registry, which holds the clock payroll currently has. */
 export async function currentTurnoWorkforce(actor: EscalaActor) {
-  const row = await prisma.escalaWorkforce.findUnique({ where: { tenantId: actor.tenantId }, select: { snapshot: true } });
+  const row = await db.orm.public.EscalaWorkforce.select("snapshot").first({ tenantId: actor.tenantId });
   const people = new Map<string, EscalaWorkforceSnapshot["people"][number]>();
   if (!row) return people;
   const snapshot = escalaWorkforceSnapshotSchema.safeParse(row.snapshot);

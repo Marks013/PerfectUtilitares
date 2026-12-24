@@ -1,11 +1,11 @@
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { CsvImportDiagnosticsError } from "../imports/csv-import-diagnostics";
 import { EscalaError } from "../errors";
-import { applyJourney } from "../journey";
+import { applyJourney } from "../hours/journey";
 import { hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaImportPreview } from "../imports/import";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 
 type WorkforcePerson = EscalaWorkforceSnapshot["people"][number];
 type BranchCatalog = EscalaWorkforceSnapshot["catalogs"][number];
@@ -27,12 +27,21 @@ function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchC
     const report = preview.report;
     const coverage = preview.replacement;
     const branchCode = canonicalBranchCode(report?.branchCode ?? "");
-    if (report?.format !== "FPRE136" || !confirmed.has(branchCode) || branches.has(branchCode) ||
-      !coverage || coverage.rejectedRows || coverage.invalidIdentityRows || coverage.paginationIssues?.length ||
-      coverage.missingRegistrations?.some(row => !row.resolved) || preview.issues.some(issue => issue.rejected) ||
+    if (
+      report?.format !== "FPRE136" ||
+      !confirmed.has(branchCode) ||
+      branches.has(branchCode) ||
+      !coverage ||
+      coverage.rejectedRows ||
+      coverage.invalidIdentityRows ||
+      coverage.paginationIssues?.length ||
+      coverage.missingRegistrations?.some(row => !row.resolved) ||
+      preview.issues.some(issue => issue.rejected) ||
       preview.totalRows !== preview.employees.length ||
       new Set(preview.shifts.map(shift => shift.id)).size !== preview.shifts.length ||
-      sourceEmployees !== report.sourceEmployees || report.otherBranchesExcluded !== report.sourceEmployees - preview.totalRows) {
+      sourceEmployees !== report.sourceEmployees ||
+      report.otherBranchesExcluded !== report.sourceEmployees - preview.totalRows
+    ) {
       if (confirmed.has(branchCode) && (coverage?.paginationIssues?.length || preview.issues.some(item => item.rejected))) {
         const issues = previews.flatMap(candidate => {
           const branch = canonicalBranchCode(candidate.report?.branchCode ?? "");
@@ -43,14 +52,12 @@ function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchC
           ];
         });
         const issue = issues[0];
-        throw new CsvImportDiagnosticsError("ESCALA_WORKFORCE_INCOMPLETE_TEAM",
-          `Linha ${issue.line}: ${issue.message}`, issues);
+        throw new CsvImportDiagnosticsError("ESCALA_WORKFORCE_INCOMPLETE_TEAM", `Linha ${issue.line}: ${issue.message}`, issues);
       }
       reject("A prévia ainda não está pronta para importar. Corrija as pendências ou envie o FPRE136 completo e confira novamente.");
     }
     for (const source of preview.employees) {
-      if (!/^\d{1,60}$/.test(source.registration) || employees.has(source.registration) ||
-        source.sourceSchedule?.report !== "FPRE136") {
+      if (!/^\d{1,60}$/.test(source.registration) || employees.has(source.registration) || source.sourceSchedule?.report !== "FPRE136") {
         reject("Há matrícula inválida, repetida ou sem registro no FPRE136. Confira as matrículas oficiais e exporte o arquivo completo novamente.");
       }
       employees.set(source.registration, { branchCode, source });
@@ -63,25 +70,32 @@ function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchC
   return { branches, employees };
 }
 
-function updateExisting(
-  previous: WorkforcePerson, { branchCode, source }: { branchCode: string; source: SourceRow },
-): WorkforcePerson {
+function updateExisting(previous: WorkforcePerson, { branchCode, source }: { branchCode: string; source: SourceRow }): WorkforcePerson {
   const employee = previous.employee;
   const fixed = employee.fixedImportedShiftId;
-  const sameLoad = employee.weeklyHoursMode === "INDIVIDUAL"
-    || employee.weeklyHours === source.weeklyHours
-    || hasFpre136FortyHourWeek(employee) && hasFpre136FortyHourWeek(source);
+  const sameLoad =
+    employee.weeklyHoursMode === "INDIVIDUAL" ||
+    employee.weeklyHours === source.weeklyHours ||
+    (hasFpre136FortyHourWeek(employee) && hasFpre136FortyHourWeek(source));
   // The newest information prevails: a different payroll clock replaces the journey chosen by hand.
   const journeyReplaced = Boolean(employee.journey) && stableEscalaJson(employee.sourceSchedule) !== stableEscalaJson(source.sourceSchedule);
   const current = journeyReplaced ? applyJourney(employee, "42H", source.weeklyHours) : employee;
-  const retainChosenClock = branchCode === previous.branchCode && fixed
-    && employee.shiftIds.length === 1 && employee.shiftIds[0] === fixed
-    && employee.originalShiftIds?.length === 1 && employee.originalShiftIds[0] === fixed
-    && employee.scheduleMode === "TIMED" && source.scheduleMode === "TIMED" && source.shiftIds.length > 0
-    && sameLoad
-    && stableEscalaJson(employee.sourceSchedule) === stableEscalaJson(source.sourceSchedule);
-  const previousBranchCodes = branchCode === previous.branchCode ? previous.previousBranchCodes
-    : [...new Set([...(previous.previousBranchCodes ?? []), previous.branchCode])].filter(code => code !== branchCode).sort();
+  const retainChosenClock =
+    branchCode === previous.branchCode &&
+    fixed &&
+    employee.shiftIds.length === 1 &&
+    employee.shiftIds[0] === fixed &&
+    employee.originalShiftIds?.length === 1 &&
+    employee.originalShiftIds[0] === fixed &&
+    employee.scheduleMode === "TIMED" &&
+    source.scheduleMode === "TIMED" &&
+    source.shiftIds.length > 0 &&
+    sameLoad &&
+    stableEscalaJson(employee.sourceSchedule) === stableEscalaJson(source.sourceSchedule);
+  const previousBranchCodes =
+    branchCode === previous.branchCode
+      ? previous.previousBranchCodes
+      : [...new Set([...(previous.previousBranchCodes ?? []), previous.branchCode])].filter(code => code !== branchCode).sort();
   // Keep the official identity and inherited policy. The file only updates the supplied team data.
   return {
     branchCode,
@@ -125,7 +139,9 @@ function updateCatalog(branchCode: string, old: BranchCatalog | undefined, previ
  * The caller owns file identity and CAS checks. Current assignments are never changed here.
  */
 export function applyEscalaWorkforceFpre136(
-  snapshot: EscalaWorkforceSnapshot, previews: readonly EscalaImportPreview[], confirmedBranchCodes: readonly string[],
+  snapshot: EscalaWorkforceSnapshot,
+  previews: readonly EscalaImportPreview[],
+  confirmedBranchCodes: readonly string[],
 ): EscalaWorkforceSnapshot {
   const { branches, employees } = confirmBatch(previews, confirmedBranchCodes);
   // A stripped zero is a conflict, not permission to create a second identity or to rename the first.

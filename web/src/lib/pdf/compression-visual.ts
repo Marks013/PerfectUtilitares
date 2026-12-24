@@ -4,10 +4,7 @@ import sharp from "sharp";
 import { openPdfPageRenderer, renderPdfPagesToPng } from "@/lib/pdf/render";
 import { ensureServerLocalStorage } from "@/lib/pdf/server-runtime";
 import { runCompressionTool } from "./compression-process";
-import {
-  PdfToolError,
-  type PdfCompressionEffectiveOptions,
-} from "./compression-types";
+import { PdfToolError, type PdfCompressionEffectiveOptions } from "./compression-types";
 import { throwIfPdfExecutionAborted } from "./execution-abort";
 import { pageUserUnit, USER_UNIT } from "./page-units";
 // PERFECT_PDF_FULL32_V2_2
@@ -66,10 +63,7 @@ function readPageGeometry(page: PDFPage): PdfPageGeometry {
   };
 }
 
-function setPageBox(
-  setter: (x: number, y: number, width: number, height: number) => void,
-  box: PdfPageBox,
-) {
+function setPageBox(setter: (x: number, y: number, width: number, height: number) => void, box: PdfPageBox) {
   setter(box.x, box.y, box.width, box.height);
 }
 
@@ -87,10 +81,7 @@ function readPixelByte(buffer: Buffer, index: number) {
   const value = buffer[index];
 
   if (value === undefined) {
-    throw new PdfToolError(
-      "PDF_VISUAL_INTEGRITY_FAILED",
-      "Os dados renderizados do PDF estão incompletos.",
-    );
+    throw new PdfToolError("PDF_VISUAL_INTEGRITY_FAILED", "Os dados renderizados do PDF estão incompletos.");
   }
 
   return value;
@@ -106,30 +97,15 @@ async function assertVisualCompleteness({
   sourceBytes: Buffer;
 }) {
   const normalize = (bytes: Buffer) =>
-    sharp(bytes, { failOn: "error" })
-      .flatten({ background: "#FFFFFF" })
-      .resize(256, 256, { fit: "fill" })
-      .removeAlpha()
-      .raw()
-      .toBuffer();
-  const [source, candidate] = await Promise.all([
-    normalize(sourceBytes),
-    normalize(candidateBytes),
-  ]);
-  const sourceContentThreshold =
-    colorMode === "MONOCHROME"
-      ? Math.max(64, 255 - monochromeThreshold + 16)
-      : 48;
+    sharp(bytes, { failOn: "error" }).flatten({ background: "#FFFFFF" }).resize(256, 256, { fit: "fill" }).removeAlpha().raw().toBuffer();
+  const [source, candidate] = await Promise.all([normalize(sourceBytes), normalize(candidateBytes)]);
+  const sourceContentThreshold = colorMode === "MONOCHROME" ? Math.max(64, 255 - monochromeThreshold + 16) : 48;
   const toleratedMissingRatio = colorMode === "MONOCHROME" ? 0.08 : 0.015;
   let sourceContentPixels = 0;
   let missingPixels = 0;
 
   for (let index = 0; index < source.length; index += 3) {
-    const sourceDistance = Math.max(
-      255 - readPixelByte(source, index),
-      255 - readPixelByte(source, index + 1),
-      255 - readPixelByte(source, index + 2),
-    );
+    const sourceDistance = Math.max(255 - readPixelByte(source, index), 255 - readPixelByte(source, index + 1), 255 - readPixelByte(source, index + 2));
     if (sourceDistance < sourceContentThreshold) continue;
     sourceContentPixels += 1;
     const candidateDistance = Math.max(
@@ -140,113 +116,66 @@ async function assertVisualCompleteness({
     if (candidateDistance < 8) missingPixels += 1;
   }
 
-  if (
-    sourceContentPixels >= 64 &&
-    missingPixels / sourceContentPixels > toleratedMissingRatio
-  ) {
-    throw new PdfToolError(
-      "PDF_VISUAL_INTEGRITY_FAILED",
-      "A recompressão visual omitiu conteúdo da página e foi descartada.",
-    );
+  if (sourceContentPixels >= 64 && missingPixels / sourceContentPixels > toleratedMissingRatio) {
+    throw new PdfToolError("PDF_VISUAL_INTEGRITY_FAILED", "A recompressão visual omitiu conteúdo da página e foi descartada.");
   }
 }
 
 function samePageBox(left: PdfPageBox, right: PdfPageBox) {
-  return (["x", "y", "width", "height"] as const).every(
-    (key) => Math.abs(left[key] - right[key]) < 0.01,
-  );
+  return (["x", "y", "width", "height"] as const).every(key => Math.abs(left[key] - right[key]) < 0.01);
 }
 
-async function assertVisualEquivalence(
-  sourceBytes: Buffer,
-  candidateBytes: Buffer,
-) {
+async function assertVisualEquivalence(sourceBytes: Buffer, candidateBytes: Buffer) {
   const normalize = (bytes: Buffer) =>
-    sharp(bytes, { failOn: "error" })
-      .flatten({ background: "#FFFFFF" })
-      .resize(256, 256, { fit: "fill" })
-      .removeAlpha()
-      .raw()
-      .toBuffer();
-  const [source, candidate] = await Promise.all([
-    normalize(sourceBytes),
-    normalize(candidateBytes),
-  ]);
+    sharp(bytes, { failOn: "error" }).flatten({ background: "#FFFFFF" }).resize(256, 256, { fit: "fill" }).removeAlpha().raw().toBuffer();
+  const [source, candidate] = await Promise.all([normalize(sourceBytes), normalize(candidateBytes)]);
   if (source.length !== candidate.length) {
-    throw new PdfToolError(
-      "PDF_STRUCTURAL_INTEGRITY_FAILED",
-      "A compactação alterou as dimensões dos dados renderizados.",
-    );
+    throw new PdfToolError("PDF_STRUCTURAL_INTEGRITY_FAILED", "A compactação alterou as dimensões dos dados renderizados.");
   }
 
   let absoluteError = 0;
   let stronglyDifferent = 0;
   for (let index = 0; index < source.length; index += 1) {
-    const difference = Math.abs(
-      readPixelByte(source, index) - readPixelByte(candidate, index),
-    );
+    const difference = Math.abs(readPixelByte(source, index) - readPixelByte(candidate, index));
     absoluteError += difference;
     if (difference > 16) stronglyDifferent += 1;
   }
   const meanAbsoluteError = absoluteError / source.length;
   const strongDifferenceRatio = stronglyDifferent / source.length;
   if (meanAbsoluteError > 1.5 || strongDifferenceRatio > 0.005) {
-    throw new PdfToolError(
-      "PDF_STRUCTURAL_INTEGRITY_FAILED",
-      "A compactação sem perdas alterou o conteúdo visual e foi descartada.",
-    );
+    throw new PdfToolError("PDF_STRUCTURAL_INTEGRITY_FAILED", "A compactação sem perdas alterou o conteúdo visual e foi descartada.");
   }
 }
 
 function selectValidationPageIndexes(pageCount: number) {
   if (pageCount <= 5) return Array.from({ length: pageCount }, (_, index) => index);
-  return [
-    0,
-    Math.round((pageCount - 1) * 0.25),
-    Math.round((pageCount - 1) * 0.5),
-    Math.round((pageCount - 1) * 0.75),
-    pageCount - 1,
-  ].filter((page, index, pages) => pages.indexOf(page) === index);
+  return [0, Math.round((pageCount - 1) * 0.25), Math.round((pageCount - 1) * 0.5), Math.round((pageCount - 1) * 0.75), pageCount - 1].filter(
+    (page, index, pages) => pages.indexOf(page) === index,
+  );
 }
 
-export async function validateStructuralCandidate(
-  inputPath: string,
-  candidatePath: string,
-) {
-  const [sourceRenderer, candidateRenderer] = await Promise.all([
-    openPdfPageRenderer(inputPath),
-    openPdfPageRenderer(candidatePath),
-  ]);
+export async function validateStructuralCandidate(inputPath: string, candidatePath: string) {
+  const [sourceRenderer, candidateRenderer] = await Promise.all([openPdfPageRenderer(inputPath), openPdfPageRenderer(candidatePath)]);
   const source = sourceRenderer.document;
   const candidate = candidateRenderer.document;
   const pageCount = source.getPageCount();
   if (pageCount !== candidate.getPageCount()) {
-    throw new PdfToolError(
-      "PDF_STRUCTURAL_INTEGRITY_FAILED",
-      "A compactação alterou a quantidade de páginas e foi descartada.",
-    );
+    throw new PdfToolError("PDF_STRUCTURAL_INTEGRITY_FAILED", "A compactação alterou a quantidade de páginas e foi descartada.");
   }
   for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
     const sourceGeometry = readPageGeometry(source.getPage(pageIndex));
     const candidateGeometry = readPageGeometry(candidate.getPage(pageIndex));
-    const boxesMatch = (
-      ["mediaBox", "cropBox", "bleedBox", "trimBox", "artBox"] as const
-    ).every((box) => samePageBox(sourceGeometry[box], candidateGeometry[box]));
-    if (!boxesMatch || sourceGeometry.rotation !== candidateGeometry.rotation ||
-        sourceGeometry.userUnit !== candidateGeometry.userUnit) {
-      throw new PdfToolError(
-        "PDF_STRUCTURAL_INTEGRITY_FAILED",
-        "A compactação alterou a geometria das páginas e foi descartada.",
-      );
+    const boxesMatch = (["mediaBox", "cropBox", "bleedBox", "trimBox", "artBox"] as const).every(box =>
+      samePageBox(sourceGeometry[box], candidateGeometry[box]),
+    );
+    if (!boxesMatch || sourceGeometry.rotation !== candidateGeometry.rotation || sourceGeometry.userUnit !== candidateGeometry.userUnit) {
+      throw new PdfToolError("PDF_STRUCTURAL_INTEGRITY_FAILED", "A compactação alterou a geometria das páginas e foi descartada.");
     }
   }
   for (const pageIndex of selectValidationPageIndexes(pageCount)) {
     throwIfPdfExecutionAborted();
     const options = { dpi: 72, pageNumber: pageIndex + 1 };
-    const [sourcePage, candidatePage] = await Promise.all([
-      sourceRenderer.renderPage(options),
-      candidateRenderer.renderPage(options),
-    ]);
+    const [sourcePage, candidatePage] = await Promise.all([sourceRenderer.renderPage(options), candidateRenderer.renderPage(options)]);
     await assertVisualEquivalence(sourcePage, candidatePage);
   }
 }
@@ -255,10 +184,7 @@ async function encodeRenderedPage({
   imageQuality,
   monochromeThreshold,
   pngBytes,
-}: Pick<
-  PdfCompressionEffectiveOptions,
-  "colorMode" | "imageQuality" | "monochromeThreshold"
-> & {
+}: Pick<PdfCompressionEffectiveOptions, "colorMode" | "imageQuality" | "monochromeThreshold"> & {
   pngBytes: Buffer;
 }) {
   const image = sharp(pngBytes, { failOn: "error" });
@@ -313,38 +239,24 @@ export async function rasterizePdfForCompression({
   try {
     const pageCount = source.getPageCount();
     if (pageCount > 1_000) {
-      throw new PdfToolError(
-        "PDF_PAGE_LIMIT_EXCEEDED",
-        "O PDF ultrapassa o limite de 1.000 páginas para recompressão visual.",
-      );
+      throw new PdfToolError("PDF_PAGE_LIMIT_EXCEEDED", "O PDF ultrapassa o limite de 1.000 páginas para recompressão visual.");
     }
-    const configuredTargetPixels = Number(
-      process.env.PDF_RASTER_CHUNK_TARGET_PIXELS ?? 18_000_000,
-    );
+    const configuredTargetPixels = Number(process.env.PDF_RASTER_CHUNK_TARGET_PIXELS ?? 18_000_000);
     const targetPixels =
-      Number.isFinite(configuredTargetPixels) &&
-      configuredTargetPixels >= 2_000_000 &&
-      configuredTargetPixels <= 80_000_000
+      Number.isFinite(configuredTargetPixels) && configuredTargetPixels >= 2_000_000 && configuredTargetPixels <= 80_000_000
         ? configuredTargetPixels
         : 18_000_000;
     let chunkStart = 1;
     while (chunkStart <= pageCount) {
       const pageNumbers: number[] = [];
       let estimatedPixels = 0;
-      for (
-        let candidate = chunkStart;
-        candidate <= pageCount && pageNumbers.length < 16;
-        candidate += 1
-      ) {
+      for (let candidate = chunkStart; candidate <= pageCount && pageNumbers.length < 16; candidate += 1) {
         const sourcePage = source.getPage(candidate - 1);
         const box = sourcePage.getCropBox();
-        const scale = options.dpi * pageUserUnit(sourcePage) / 72;
+        const scale = (options.dpi * pageUserUnit(sourcePage)) / 72;
         const pagePixels = Math.ceil(box.width * scale) * Math.ceil(box.height * scale);
         if (!Number.isFinite(pagePixels) || scale <= 0 || pagePixels > 25_000_000) {
-          throw new PdfToolError(
-            "PDF_PAGE_RENDER_LIMIT_EXCEEDED",
-            "Uma página ficou grande demais para o DPI escolhido. Reduza a resolução.",
-          );
+          throw new PdfToolError("PDF_PAGE_RENDER_LIMIT_EXCEEDED", "Uma página ficou grande demais para o DPI escolhido. Reduza a resolução.");
         }
         if (pageNumbers.length > 0 && estimatedPixels + pagePixels > targetPixels) {
           break;
@@ -367,10 +279,7 @@ export async function rasterizePdfForCompression({
         const geometry = readPageGeometry(sourcePage);
         const renderedPage = renderedPages.get(pageIndex);
         if (!renderedPage) {
-          throw new PdfToolError(
-            "PDF_RENDER_MISSING_PAGE",
-            "O renderizador não devolveu uma das páginas solicitadas.",
-          );
+          throw new PdfToolError("PDF_RENDER_MISSING_PAGE", "O renderizador não devolveu uma das páginas solicitadas.");
         }
         const unrotatedPage = geometry.rotation
           ? await sharp(renderedPage, { failOn: "error" })
@@ -384,26 +293,15 @@ export async function rasterizePdfForCompression({
           monochromeThreshold: options.monochromeThreshold,
           pngBytes: unrotatedPage,
         });
-        const encodedVisual = geometry.rotation
-          ? await sharp(encoded.bytes, { failOn: "error" })
-              .rotate(geometry.rotation)
-              .png()
-              .toBuffer()
-          : encoded.bytes;
+        const encodedVisual = geometry.rotation ? await sharp(encoded.bytes, { failOn: "error" }).rotate(geometry.rotation).png().toBuffer() : encoded.bytes;
         await assertVisualCompleteness({
           candidateBytes: encodedVisual,
           colorMode: options.colorMode,
           monochromeThreshold: options.monochromeThreshold,
           sourceBytes: renderedPage,
         });
-        const image =
-          encoded.format === "PNG"
-            ? await output.embedPng(encoded.bytes)
-            : await output.embedJpg(encoded.bytes);
-        const outputPage = output.addPage([
-          geometry.mediaBox.width,
-          geometry.mediaBox.height,
-        ]);
+        const image = encoded.format === "PNG" ? await output.embedPng(encoded.bytes) : await output.embedJpg(encoded.bytes);
+        const outputPage = output.addPage([geometry.mediaBox.width, geometry.mediaBox.height]);
         applyPageGeometry(outputPage, geometry);
         outputPage.drawImage(image, {
           height: geometry.cropBox.height,

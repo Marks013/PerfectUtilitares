@@ -3,6 +3,7 @@ node_modules
 dist
 .turbo
 tsconfig.tsbuildinfo
+.contract-build
 .env
 .env.*
 !.env.example

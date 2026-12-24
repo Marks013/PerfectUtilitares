@@ -10,10 +10,10 @@ const lifetimeMs = 60 * 60_000;
 const sessions = new Map<string, { savedAt: number; cookies: Cookies }>();
 const sessionCookie = z.object({
   name: z.string().regex(/^(?:__Secure-)?authjs\.session-token(?:\.\d+)?$/), value: z.string().min(1),
-  domain: z.string().min(1), path: z.literal("/"), expires: z.number().finite(),
+  domain: z.string().min(1), path: z.literal("/"), expires: z.number(),
   httpOnly: z.literal(true), secure: z.boolean(), sameSite: z.enum(["Strict", "Lax", "None"]),
 });
-const cachedSession = z.strictObject({ savedAt: z.number().finite(), cookies: z.array(sessionCookie).min(1) });
+const cachedSession = z.strictObject({ savedAt: z.number(), cookies: z.array(sessionCookie).min(1) });
 
 // Only Linux CI persists across worker restarts. Keep secrets outside test-results/playwright-report/repository artifacts.
 function directory(key: string): string | undefined {

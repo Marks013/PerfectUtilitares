@@ -98,9 +98,7 @@ export async function readUnimedEmailFailure(response: Response): Promise<Unimed
   } | null;
   const code = body?.error?.code;
   const details = body?.error?.details;
-  const serviceFailure = serviceFailures.find((entry) =>
-    entry.publicCode === code && entry.status === response.status,
-  );
+  const serviceFailure = serviceFailures.find(entry => entry.publicCode === code && entry.status === response.status);
   if (serviceFailure) {
     const { message, diagnostic } = serviceFailure;
     return details?.diagnosticCode === diagnostic.code ? { message, diagnostic } : { message };
@@ -110,9 +108,7 @@ export async function readUnimedEmailFailure(response: Response): Promise<Unimed
   if (response.status === 403) return { message: "Sua sessão do Unimed não permite esse envio. Confira seu acesso ao módulo." };
   if (response.status === 429) return { message: "Houve muitas tentativas de envio. Aguarde um minuto para tentar novamente." };
 
-  const requestFailure = requestFailures.find((entry) =>
-    entry.code === code && entry.status === response.status,
-  );
+  const requestFailure = requestFailures.find(entry => entry.code === code && entry.status === response.status);
   if (requestFailure) {
     return { message: `O envio não foi iniciado. ${requestFailure.reason}` };
   }
@@ -122,9 +118,7 @@ export async function readUnimedEmailFailure(response: Response): Promise<Unimed
       if (response.status !== 409) return { message: fallbackFailure.message };
 
       const eventId = details?.eventId;
-      const reference = typeof eventId === "string" && /^[\w-]{1,80}$/.test(eventId)
-        ? ` Informe a referência ${eventId}.`
-        : "";
+      const reference = typeof eventId === "string" && /^[\w-]{1,80}$/.test(eventId) ? ` Informe a referência ${eventId}.` : "";
       return { message: `Não conseguimos confirmar a entrega. Peça ao administrador para verificar o envio antes de tentar novamente.${reference}` };
     }
     case "UNIMED_EMAIL_IN_PROGRESS":

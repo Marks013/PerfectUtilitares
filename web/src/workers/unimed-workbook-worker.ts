@@ -8,8 +8,8 @@ const PAYROLL_SHEETS = ["PLANILHA1", "GERAL"];
 /** Planilha1 is the raw export; a complete GERAL sheet is accepted when it is missing. */
 async function readPayrollSheet(bytes: Buffer) {
   const workbook = await readXlsxFile(bytes);
-  const byName = (name: string) => workbook.find((item) => item.sheet.trim().toLocaleUpperCase("pt-BR") === name);
-  return PAYROLL_SHEETS.map(byName).find((item) => item !== undefined);
+  const byName = (name: string) => workbook.find(item => item.sheet.trim().toLocaleUpperCase("pt-BR") === name);
+  return PAYROLL_SHEETS.map(byName).find(item => item !== undefined);
 }
 
 async function main() {
@@ -18,9 +18,7 @@ async function main() {
     if (!(workerData?.buffer instanceof Uint8Array) || workerData.buffer.byteLength > 10 * 1024 * 1024) {
       throw new Error("Invalid workbook input.");
     }
-    const bytes = prepareUnimedXlsxArchive(
-      Buffer.from(workerData.buffer.buffer, workerData.buffer.byteOffset, workerData.buffer.byteLength),
-    );
+    const bytes = prepareUnimedXlsxArchive(Buffer.from(workerData.buffer.buffer, workerData.buffer.byteOffset, workerData.buffer.byteLength));
     let rows: Row[];
     let sheet: string | undefined;
     if (workerData.source === "PAYROLL_LOANS") {

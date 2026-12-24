@@ -1,63 +1,107 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import type { EventAdjustmentReport } from "@/lib/reajuste-salarial/event-adjustment-types";
 import type { SalaryAdvanceScope } from "@/lib/reajuste-salarial/types";
 import { appendEventSettings, initialEventSettings, validateEventInputs, type EventSettings, type HistoricOverride } from "./event-adjustment-workspace-model";
+import { analyzeSalaryEvents, failureMessages } from "./reajuste-requests";
+import { useAbortable } from "./use-abortable";
 
-export function useEventAdjustmentWorkspaceController(active: boolean, files: File[], salaryScope: SalaryAdvanceScope = "standard", excludeAbsentLatest = false) {
-  const requestRef = useRef<AbortController | null>(null);
-  const versionRef = useRef(0);
+type Fields = { settings: EventSettings; overrides: HistoricOverride[] };
+
+/** The bases and filters the preview is computed from; they belong to the advance screen. */
+export type EventDataset = { files: File[]; salaryScope: SalaryAdvanceScope; excludeAbsentLatest: boolean };
+
+export function useEventAdjustmentWorkspaceController({ files, salaryScope, excludeAbsentLatest }: EventDataset) {
+  const { control, getValues, setValue } = useForm<Fields>({
+    defaultValues: { settings: { ...initialEventSettings }, overrides: [] },
+  });
+  const [settings, overrides] = useWatch({ control, name: ["settings", "overrides"] });
+  // Restarts the preview's own filters and pages whenever the bases change.
   const [datasetVersion, setDatasetVersion] = useState(0);
-  const [settings, setSettings] = useState<EventSettings>({ ...initialEventSettings });
-  const [overrides, setOverrides] = useState<HistoricOverride[]>([]);
   const [report, setReport] = useState<EventAdjustmentReport | null>(null);
-  const [status, setStatus] = useState<"idle" | "analyzing" | "error">("idle");
-  const [messages, setMessages] = useState<string[]>([]);
-  function cancel() { versionRef.current++; requestRef.current?.abort(); requestRef.current = null; }
-  useEffect(() => { if (!active) { versionRef.current++; requestRef.current?.abort(); requestRef.current = null; setStatus("idle"); } }, [active]);
-  useEffect(() => () => { versionRef.current++; requestRef.current?.abort(); }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Selection changes invalidate the preview while keeping the same files.
-  useEffect(() => {
-    versionRef.current++; requestRef.current?.abort(); requestRef.current = null;
-    setReport(null); setMessages([]); setStatus("idle"); setDatasetVersion(current => current + 1);
-    setOverrides(current => current.filter(row => files.some(file => file.name.replace(/\.xlsx$/i, "") === row.competencyKey)));
-  }, [files, salaryScope, excludeAbsentLatest]);
-  function invalidate() { cancel(); setReport(null); setMessages([]); setStatus("idle"); }
-  function reset() {
-    invalidate(); setDatasetVersion(current => current + 1); setSettings({ ...initialEventSettings }); setOverrides([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  const request = useAbortable();
+  const analysis = useMutation({ mutationFn: analyzeSalaryEvents, gcTime: 0 });
+  const busy = analysis.isPending;
+  const messages = problems.length > 0 ? problems : analysis.isError ? failureMessages(analysis.error, "Falha de conexão. Tente novamente.") : [];
+  const status = busy ? "analyzing" : messages.length > 0 ? "error" : "idle";
+
+  /** Stops a pending analysis, leaving the preview as it is. */
+  function cancel() {
+    request.abort();
+    analysis.reset();
   }
-  async function analyze() {
-    if (!active) return;
-    const errors = validateEventInputs(files, settings, overrides);
-    if (errors.length) { setMessages(errors); setStatus("error"); return; }
-    cancel(); const version = versionRef.current; const controller = new AbortController(); requestRef.current = controller;
+
+  /** What was previewed no longer matches what is configured. */
+  function invalidate() {
+    cancel();
+    setReport(null);
+    setProblems([]);
+  }
+
+  /** Bases removed from the selection take their historical exceptions with them. */
+  function datasetChanged(next: File[]) {
+    invalidate();
+    setDatasetVersion(current => current + 1);
+    setValue(
+      "overrides",
+      getValues("overrides").filter(row => next.some(file => file.name.replace(/\.xlsx$/i, "") === row.competencyKey)),
+    );
+  }
+
+  function reset() {
+    invalidate();
+    setDatasetVersion(current => current + 1);
+    setValue("settings", { ...initialEventSettings });
+    setValue("overrides", []);
+  }
+
+  function analyze() {
+    const current = getValues();
+    const errors = validateEventInputs(files, current.settings, current.overrides);
+    if (errors.length) {
+      cancel();
+      setProblems(errors);
+      return;
+    }
     const data = new FormData();
     for (const file of files) data.append("files", file, file.name);
     data.set("salaryScope", salaryScope);
     data.set("excludeAbsentLatest", String(excludeAbsentLatest));
-    appendEventSettings(data, settings, overrides);
-    setMessages([]); setStatus("analyzing");
-    try {
-      const response = await fetch("/api/reajuste-salarial/eventos/analisar", { method: "POST", body: data, signal: controller.signal });
-      if (!response.ok) {
-        const body = await response.json();
-        const details = body.error?.details?.map((item: { message?: string }) => item.message).filter(Boolean) ?? [];
-        if (version !== versionRef.current) return;
-        setMessages([body.error?.message ?? "Não foi possível apurar os eventos.", ...details]); setStatus("error"); return;
-      }
-      const body = await response.json(); if (version !== versionRef.current) return;
-      setReport(body.report); setStatus("idle");
-    } catch {
-      if (version !== versionRef.current || controller.signal.aborted) return;
-      setMessages(["Falha de conexão. Tente novamente."]); setStatus("error");
-    } finally { if (version === versionRef.current) requestRef.current = null; }
+    appendEventSettings(data, current.settings, current.overrides);
+    setProblems([]);
+    analysis.mutate({ data, signal: request.start() }, { onSuccess: setReport });
   }
-  return { files, datasetVersion, settings, overrides, report, status, messages, reset,
-    busy: status === "analyzing",
+
+  return {
+    files,
+    datasetVersion,
+    settings,
+    overrides,
+    report,
+    status,
+    messages,
+    busy,
     canGenerate: Boolean(report && report.issueCount === 0 && (settings.bonusNewValue.trim() || settings.sundayNewValue.trim())),
     analyze,
-    updateSetting: (key: keyof EventSettings, value: string) => { invalidate(); setSettings(current => ({ ...current, [key]: value })); },
-    updateOverride: (competencyKey: string, key: "bonusOldValue" | "sundayOldValue", value: string) => { invalidate(); setOverrides(current => { const existing = current.find(row => row.competencyKey === competencyKey); return [...current.filter(row => row.competencyKey !== competencyKey), { competencyKey, bonusOldValue: "", sundayOldValue: "", ...existing, [key]: value }]; }); },
+    cancel,
+    datasetChanged,
+    reset,
+    updateSetting: (key: keyof EventSettings, value: string) => {
+      invalidate();
+      setValue("settings", { ...getValues("settings"), [key]: value });
+    },
+    updateOverride: (competencyKey: string, key: "bonusOldValue" | "sundayOldValue", value: string) => {
+      invalidate();
+      const current = getValues("overrides");
+      const existing = current.find(row => row.competencyKey === competencyKey);
+      setValue("overrides", [
+        ...current.filter(row => row.competencyKey !== competencyKey),
+        { bonusOldValue: "", sundayOldValue: "", ...existing, competencyKey, [key]: value },
+      ]);
+    },
   };
 }

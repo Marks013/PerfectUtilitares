@@ -47,12 +47,7 @@ vi.mock("@/lib/unimed/importer", () => {
 vi.mock("@/lib/unimed/publisher", () => {
   class UnimedPublishError extends Error {
     constructor(
-      readonly code:
-        | "IMPORT_REJECTED"
-        | "IMPORT_IN_PROGRESS"
-        | "INVALID_ACTOR"
-        | "MISSING_BRANCH"
-        | "DUPLICATE_BRANCH_CNPJ",
+      readonly code: "IMPORT_REJECTED" | "IMPORT_IN_PROGRESS" | "INVALID_ACTOR" | "MISSING_BRANCH" | "DUPLICATE_BRANCH_CNPJ",
       message: string,
     ) {
       super(message);
@@ -66,8 +61,8 @@ vi.mock("@/lib/unimed/publisher", () => {
   };
 });
 
-vi.mock("@/lib/unimed/workbook-processing", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/unimed/workbook-processing")>(),
+vi.mock("@/lib/unimed/workbook-processing", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/unimed/workbook-processing")>()),
   readAddressWorkbook: async (bytes: Buffer) => {
     try {
       const workbook = await mocks.readXlsxFile(bytes);
@@ -80,15 +75,15 @@ vi.mock("@/lib/unimed/workbook-processing", async (importOriginal) => ({
   },
 }));
 
-vi.mock("@/lib/unimed/xlsx-security", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/unimed/xlsx-security")>();
+vi.mock("@/lib/unimed/xlsx-security", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/unimed/xlsx-security")>();
   return {
     ...actual,
     validateUnimedXlsxArchive: mocks.validateUnimedXlsxArchive,
   };
 });
 
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "@/app/api/unimed/imports/route";
 import { UnimedImportValidationError } from "@/lib/unimed/importer";
 import { UnimedPublishError } from "@/lib/unimed/publisher";
@@ -124,13 +119,7 @@ const addressSource = {
 let requestSequence = 1;
 
 function importRequest(
-  options: {
-    addressName?: string;
-    includeAddress?: boolean;
-    includeBeneficiaries?: boolean;
-    includeInvoices?: boolean;
-    origin?: string;
-  } = {},
+  options: { addressName?: string; includeAddress?: boolean; includeBeneficiaries?: boolean; includeInvoices?: boolean; origin?: string } = {},
 ) {
   const data = new FormData();
   data.set("year", "2026");
@@ -226,9 +215,7 @@ describe("Unimed import API", () => {
   });
 
   it("rejects another origin before checking module access", async () => {
-    const response = await POST(
-      importRequest({ origin: "https://attacker.test" }),
-    );
+    const response = await POST(importRequest({ origin: "https://attacker.test" }));
 
     expect(response.status).toBe(403);
     expect(mocks.requireUnimedAccess).not.toHaveBeenCalled();
@@ -237,10 +224,7 @@ describe("Unimed import API", () => {
   it("requires PUBLISH permission", async () => {
     mocks.requireUnimedAccess.mockResolvedValue({
       ok: false,
-      response: Response.json(
-        { error: { code: "UNIMED_FORBIDDEN" } },
-        { status: 403 },
-      ),
+      response: Response.json({ error: { code: "UNIMED_FORBIDDEN" } }, { status: 403 }),
     });
 
     const response = await POST(importRequest());
@@ -251,9 +235,7 @@ describe("Unimed import API", () => {
   });
 
   it("names the files when two branches carry the same CNPJ", async () => {
-    mocks.publishUnimedImport.mockRejectedValueOnce(
-      new UnimedPublishError("DUPLICATE_BRANCH_CNPJ", "Lojas MATRIZ e COPIA"),
-    );
+    mocks.publishUnimedImport.mockRejectedValueOnce(new UnimedPublishError("DUPLICATE_BRANCH_CNPJ", "Lojas MATRIZ e COPIA"));
 
     const response = await POST(importRequest());
 
@@ -264,12 +246,8 @@ describe("Unimed import API", () => {
   });
 
   it("accepts one source independently and validates an address when present", async () => {
-    const partial = await POST(
-      importRequest({ includeInvoices: false, includeAddress: false }),
-    );
-    const wrongAddress = await POST(
-      importRequest({ addressName: "enderecos.csv" }),
-    );
+    const partial = await POST(importRequest({ includeInvoices: false, includeAddress: false }));
+    const wrongAddress = await POST(importRequest({ addressName: "enderecos.csv" }));
 
     expect(partial.status).toBe(201);
     expect(mocks.parseInvoiceCsvFiles).not.toHaveBeenCalled();
@@ -303,10 +281,7 @@ describe("Unimed import API", () => {
 
   it("rejects an oversized multipart body before reading files", async () => {
     const request = importRequest();
-    request.headers.set(
-      "content-length",
-      String(20 * 1024 * 1024 + 1024 * 1024 + 1),
-    );
+    request.headers.set("content-length", String(20 * 1024 * 1024 + 1024 * 1024 + 1));
 
     const response = await POST(request);
 
@@ -333,10 +308,7 @@ describe("Unimed import API", () => {
       }),
     ]);
     expect(mocks.readXlsxFile).toHaveBeenCalledWith(expect.any(Buffer));
-    expect(mocks.parseAddressRows).toHaveBeenCalledWith("enderecos.xlsx", [
-      ["CADASTRO"],
-      ["1"],
-    ]);
+    expect(mocks.parseAddressRows).toHaveBeenCalledWith("enderecos.xlsx", [["CADASTRO"], ["1"]]);
     expect(mocks.publishUnimedImport).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: "tenant-12345678",
@@ -366,18 +338,11 @@ describe("Unimed import API", () => {
     const response = await POST(importRequest());
 
     expect(response.status).toBe(201);
-    expect(mocks.parseAddressRows).toHaveBeenCalledWith("enderecos.xlsx", [
-      ["A"],
-    ]);
+    expect(mocks.parseAddressRows).toHaveBeenCalledWith("enderecos.xlsx", [["A"]]);
   });
 
   it("maps publication conflicts without exposing internal messages", async () => {
-    mocks.publishUnimedImport.mockRejectedValue(
-      new UnimedPublishError(
-        "IMPORT_IN_PROGRESS",
-        "CPF 12345678900 já estava sendo processado",
-      ),
-    );
+    mocks.publishUnimedImport.mockRejectedValue(new UnimedPublishError("IMPORT_IN_PROGRESS", "CPF 12345678900 já estava sendo processado"));
 
     const response = await POST(importRequest());
     const text = await response.text();

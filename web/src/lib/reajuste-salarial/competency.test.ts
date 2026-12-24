@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseCompetencyFileName,
-  sortAndValidateCompetencies,
-} from "./competency";
+import { parseCompetencyFileName, sortAndValidateCompetencies } from "./competency";
 
 describe("salary adjustment competencies", () => {
   it("parses and orders MM-AAAA.xlsx names", () => {

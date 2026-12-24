@@ -1,16 +1,9 @@
-import {
-  createHash,
-  createHmac,
-  randomBytes,
-  timingSafeEqual,
-} from "node:crypto";
 import { cookies } from "next/headers";
-import type { UnimedAccessLevel } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { moduleSessionCookie, newSessionToken, sessionCookieOptions, sessionExpiry, sessionTtlMinutes } from "@/lib/auth/module-session-cookie";
+import { and, db, or } from "@/lib/db";
+import type { UnimedAccessLevel } from "@/lib/unimed/types";
 
 export const UNIMED_ACCESS_COOKIE = "perfectutilitares.unimed-access";
-const DEFAULT_TTL_MINUTES = 480;
-const MIN_COOKIE_SECRET_LENGTH = 32;
 
 export type UnimedModuleRole = "STANDARD" | "ADMIN";
 
@@ -33,127 +26,52 @@ const UNIMED_SESSION_AUDIT: ModuleSessionAudit = {
   auditEntity: "UnimedModuleSession",
 };
 
-function cookieSecret() {
-  const value = process.env.UNIMED_ACCESS_COOKIE_SECRET?.trim();
-  if (!value || value.length < MIN_COOKIE_SECRET_LENGTH) {
-    throw new Error("UNIMED_ACCESS_COOKIE_SECRET is not configured securely");
-  }
-  return value;
-}
+const unimedCookie = moduleSessionCookie({ secretVariable: "UNIMED_ACCESS_COOKIE_SECRET", namespace: "" });
 
-function getUnimedAccessTtlMinutes() {
-  const parsed = Number(process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES);
-  return Number.isInteger(parsed) && parsed >= 15 && parsed <= 24 * 60
-    ? parsed
-    : DEFAULT_TTL_MINUTES;
-}
+export const encodeUnimedSessionCookie = unimedCookie.encode;
+export const decodeUnimedSessionCookie = unimedCookie.decode;
+export const unimedSessionCookieOptions = sessionCookieOptions;
 
-function signToken(token: string) {
-  return createHmac("sha256", cookieSecret()).update(token).digest("base64url");
-}
-
-function tokenHash(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-export function encodeUnimedSessionCookie(token: string) {
-  return `${token}.${signToken(token)}`;
-}
-
-export function decodeUnimedSessionCookie(value: string | null | undefined) {
-  if (!value) return null;
-  const [token, signature, extra] = value.split(".");
-  if (extra || !token || !signature || token.length < 32) return null;
-
-  const expected = Buffer.from(signToken(token));
-  const received = Buffer.from(signature);
-  if (
-    expected.length !== received.length ||
-    !timingSafeEqual(expected, received)
-  ) {
-    return null;
-  }
-  return token;
-}
-
-export function unimedSessionCookieOptions(maxAgeSeconds: number) {
-  return {
-    httpOnly: true,
-    maxAge: maxAgeSeconds,
-    path: "/",
-    sameSite: "strict" as const,
-    secure: process.env.NODE_ENV === "production",
-  };
-}
-
-export async function createUnimedModuleSession(
-  role: UnimedModuleRole,
-  operatorName: string,
-  audit: ModuleSessionAudit = UNIMED_SESSION_AUDIT,
-) {
-  const tenant = await prisma.tenant.findUnique({
-    where: { slug: process.env.DEFAULT_TENANT_SLUG?.trim() || "principal" },
-    select: { id: true },
-  });
+export async function createUnimedModuleSession(role: UnimedModuleRole, operatorName: string, audit: ModuleSessionAudit = UNIMED_SESSION_AUDIT) {
+  const tenant = await db.orm.public.Tenant.select("id").first({ slug: process.env.DEFAULT_TENANT_SLUG?.trim() || "principal" });
   if (!tenant) {
     throw new Error("Default tenant was not found");
   }
 
   const now = new Date();
-  const ttlMinutes = getUnimedAccessTtlMinutes();
-  const expiresAt = new Date(now.getTime() + ttlMinutes * 60_000);
-  const token = randomBytes(32).toString("base64url");
+  const { expiresAt, maxAgeSeconds } = sessionExpiry(now, sessionTtlMinutes(process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES));
+  const token = newSessionToken();
   const level: UnimedAccessLevel = role === "ADMIN" ? "ADMIN" : "OPERATOR";
   const normalizedOperatorName = operatorName.trim().replace(/\s+/g, " ");
-  const excessActiveSessions = await prisma.unimedModuleSession.findMany({
-    where: {
-      tenantId: tenant.id,
-      level,
-      revokedAt: null,
-      expiresAt: { gt: now },
-    },
-    orderBy: { createdAt: "desc" },
-    skip: 19,
-    take: 1_000,
-    select: { id: true },
-  });
+  const excessActiveSessions = await db.orm.public.UnimedModuleSession.where(session =>
+    and(session.tenantId.eq(tenant.id), session.level.eq(level), session.revokedAt.isNull(), session.expiresAt.gt(now)),
+  )
+    .select("id")
+    .orderBy(session => session.createdAt.desc())
+    .offset(19)
+    .limit(1_000)
+    .all();
 
-  const session = await prisma.$transaction(async (tx) => {
-    await tx.unimedModuleSession.deleteMany({
-      where: {
-        OR: [
-          { expiresAt: { lt: now } },
-          {
-            revokedAt: {
-              lt: new Date(now.getTime() - 24 * 60 * 60_000),
-            },
-          },
-        ],
-      },
+  const session = await db.transaction(async tx => {
+    const revokedBefore = new Date(now.getTime() - 24 * 60 * 60_000);
+    await tx.orm.public.UnimedModuleSession.where(row => or(row.expiresAt.lt(now), row.revokedAt.lt(revokedBefore))).deleteAndCount();
+    const excessIds = excessActiveSessions.map(({ id }) => id);
+    await tx.orm.public.UnimedModuleSession.where(row => row.id.in(excessIds)).deleteAndCount();
+    const created = await tx.orm.public.UnimedModuleSession.select("id").create({
+      tenantId: tenant.id,
+      tokenHash: unimedCookie.hashToken(token),
+      level,
+      operatorName: normalizedOperatorName,
+      expiresAt,
     });
-    await tx.unimedModuleSession.deleteMany({
-      where: { id: { in: excessActiveSessions.map((session) => session.id) } },
-    });
-    const created = await tx.unimedModuleSession.create({
-      data: {
-        tenantId: tenant.id,
-        tokenHash: tokenHash(token),
-        level,
+    await tx.orm.public.AuditLog.create({
+      action: "LOGIN",
+      entity: audit.auditEntity,
+      entityId: created.id,
+      metadata: {
+        accessChannel: audit.accessChannel,
+        accessLevel: level,
         operatorName: normalizedOperatorName,
-        expiresAt,
-      },
-      select: { id: true },
-    });
-    await tx.auditLog.create({
-      data: {
-        action: "LOGIN",
-        entity: audit.auditEntity,
-        entityId: created.id,
-        metadata: {
-          accessChannel: audit.accessChannel,
-          accessLevel: level,
-          operatorName: normalizedOperatorName,
-        },
       },
     });
     return created;
@@ -163,15 +81,13 @@ export async function createUnimedModuleSession(
     id: session.id,
     value: encodeUnimedSessionCookie(token),
     expiresAt,
-    maxAgeSeconds: ttlMinutes * 60,
+    maxAgeSeconds,
     operatorName: normalizedOperatorName,
     role,
   };
 }
 
-export async function verifyUnimedModuleSessionCookie(
-  cookieValue: string | null | undefined,
-): Promise<UnimedModuleSessionContext | null> {
+export async function verifyUnimedModuleSessionCookie(cookieValue: string | null | undefined): Promise<UnimedModuleSessionContext | null> {
   let token: string | null;
   try {
     token = decodeUnimedSessionCookie(cookieValue);
@@ -180,20 +96,10 @@ export async function verifyUnimedModuleSessionCookie(
   }
   if (!token) return null;
 
-  const session = await prisma.unimedModuleSession.findFirst({
-    where: {
-      tokenHash: tokenHash(token),
-      revokedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    select: {
-      id: true,
-      tenantId: true,
-      level: true,
-      operatorName: true,
-      expiresAt: true,
-    },
-  });
+  const hash = unimedCookie.hashToken(token);
+  const session = await db.orm.public.UnimedModuleSession.where(row => and(row.tokenHash.eq(hash), row.revokedAt.isNull(), row.expiresAt.gt(new Date())))
+    .select("id", "tenantId", "level", "operatorName", "expiresAt")
+    .first();
   if (!session) return null;
 
   return {
@@ -204,14 +110,10 @@ export async function verifyUnimedModuleSessionCookie(
 
 export async function getUnimedModuleSession() {
   const cookieStore = await cookies();
-  return verifyUnimedModuleSessionCookie(
-    cookieStore.get(UNIMED_ACCESS_COOKIE)?.value,
-  );
+  return verifyUnimedModuleSessionCookie(cookieStore.get(UNIMED_ACCESS_COOKIE)?.value);
 }
 
-export async function revokeUnimedModuleSessionCookie(
-  cookieValue: string | null | undefined,
-) {
+export async function revokeUnimedModuleSessionCookie(cookieValue: string | null | undefined) {
   let token: string | null;
   try {
     token = decodeUnimedSessionCookie(cookieValue);
@@ -219,8 +121,5 @@ export async function revokeUnimedModuleSessionCookie(
     return;
   }
   if (!token) return;
-  await prisma.unimedModuleSession.updateMany({
-    where: { tokenHash: tokenHash(token), revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
+  await db.orm.public.UnimedModuleSession.where({ tokenHash: unimedCookie.hashToken(token), revokedAt: null }).updateAndCount({ revokedAt: new Date() });
 }

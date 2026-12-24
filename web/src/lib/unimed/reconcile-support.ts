@@ -12,21 +12,14 @@ export function key(value: string | null | undefined) {
 
 export function isFuneralAddonDescription(value: string | null | undefined) {
   const description = key(value);
-  return (
-    description.includes("ADITIVO") ||
-    description.includes("FUNERAL") ||
-    description.includes("ACESSORIO")
-  );
+  return description.includes("ADITIVO") || description.includes("FUNERAL") || description.includes("ACESSORIO");
 }
 
 function nonEmpty<T>(primary: T | null, fallback: T | null) {
   return primary ?? fallback;
 }
 
-export function mergeAddress(
-  current: AddressFields,
-  imported: ParsedAddress | undefined,
-): AddressFields {
+export function mergeAddress(current: AddressFields, imported: ParsedAddress | undefined): AddressFields {
   if (!imported) return current;
   return {
     addressLine: nonEmpty(imported.addressLine, current.addressLine),
@@ -40,20 +33,12 @@ export function mergeAddress(
   };
 }
 
-export function uniqueMap<T>(
-  items: T[],
-  getKey: (item: T) => string | null | undefined,
-) {
+export function uniqueMap<T>(items: T[], getKey: (item: T) => string | null | undefined) {
   const grouped = new Map<string, T[]>();
   for (const item of items) {
     const normalized = key(getKey(item));
     if (!normalized) continue;
     grouped.set(normalized, [...(grouped.get(normalized) ?? []), item]);
   }
-  return new Map(
-    [...grouped.entries()]
-      .filter(([, matches]) => matches.length === 1)
-      .map(([normalized, matches]) => [normalized, matches[0]]),
-  );
+  return new Map([...grouped.entries()].filter(([, matches]) => matches.length === 1).map(([normalized, matches]) => [normalized, matches[0]]));
 }
-

@@ -1,12 +1,10 @@
 import { createHash } from "node:crypto";
 
+import { digits, isValidCnpj, isValidCpf } from "../tax-id";
 import {
   UnimedImportValidationError,
   addCompetenceMonths,
   canonicalCompetence,
-  digits,
-  isValidCnpj,
-  isValidCpf,
   normalizeAddressHeader,
   normalizeHeader,
   parseBrazilianMoney,
@@ -27,31 +25,14 @@ function paddedDigits(value: unknown, length: number) {
   return number ? number.padStart(length, "0") : null;
 }
 
-export function parseAddressRows(
-  workbookName: string,
-  workbookRows: unknown[][],
-): ParsedUnimedSource<ParsedAddress> {
-  const expected = [
-    "CADASTRO",
-    "NOME",
-    "CPF",
-    "ENDERECO",
-    "N",
-    "BAIRRO",
-    "CEP",
-    "CIDADE",
-    "UF",
-    "PIS",
-  ];
-  const headerIndex = workbookRows.findIndex((row) => {
+export function parseAddressRows(workbookName: string, workbookRows: unknown[][]): ParsedUnimedSource<ParsedAddress> {
+  const expected = ["CADASTRO", "NOME", "CPF", "ENDERECO", "N", "BAIRRO", "CEP", "CIDADE", "UF", "PIS"];
+  const headerIndex = workbookRows.findIndex(row => {
     const headers = new Set(row.map(normalizeAddressHeader));
-    return expected.every((name) => headers.has(name));
+    return expected.every(name => headers.has(name));
   });
   if (headerIndex < 0) {
-    throw new UnimedImportValidationError(
-      "UNIMED_ADDRESS_FILE_INVALID",
-      `A planilha ${workbookName} não possui o cabeçalho de endereços esperado.`,
-    );
+    throw new UnimedImportValidationError("UNIMED_ADDRESS_FILE_INVALID", `A planilha ${workbookName} não possui o cabeçalho de endereços esperado.`);
   }
 
   const header = workbookRows[headerIndex].map(normalizeAddressHeader);
@@ -65,23 +46,13 @@ export function parseAddressRows(
   const rejectedCount = 0;
   let skippedCount = 0;
 
-  for (
-    let offset = headerIndex + 1;
-    offset < workbookRows.length;
-    offset += 1
-  ) {
+  for (let offset = headerIndex + 1; offset < workbookRows.length; offset += 1) {
     const row = workbookRows[offset];
-    if (!row.some((cell) => text(cell))) continue;
+    if (!row.some(cell => text(cell))) continue;
     const fullName = text(value(row, "NOME"));
     if (!fullName) {
       skippedCount += 1;
-      rowWarning(
-        diagnostics,
-        workbookName,
-        offset + 1,
-        "SKIPPED_ADDRESS_ROW",
-        "A linha sem nome foi ignorada.",
-      );
+      rowWarning(diagnostics, workbookName, offset + 1, "SKIPPED_ADDRESS_ROW", "A linha sem nome foi ignorada.");
       continue;
     }
 
@@ -108,9 +79,7 @@ export function parseAddressRows(
 
   return {
     fileCount: 1,
-    checksum: createHash("sha256")
-      .update(JSON.stringify(workbookRows))
-      .digest("hex"),
+    checksum: createHash("sha256").update(JSON.stringify(workbookRows)).digest("hex"),
     rows,
     rejectedCount,
     skippedCount,
@@ -156,12 +125,9 @@ export function parsePayrollLoanRows(
   workbookRows: unknown[][],
   expectedCompetence: { year: number; month: number },
 ): ParsedPayrollLoanSource {
-  const headerIndex = workbookRows.slice(0, 50).findIndex((row) => {
+  const headerIndex = workbookRows.slice(0, 50).findIndex(row => {
     const headers = new Set(row.map(normalizeHeader));
-    return (
-      PAYROLL_LOAN_REQUIRED_HEADERS.every((name) => headers.has(name)) ||
-      PAYROLL_LOAN_GERAL_REQUIRED_HEADERS.every((name) => headers.has(name))
-    );
+    return PAYROLL_LOAN_REQUIRED_HEADERS.every(name => headers.has(name)) || PAYROLL_LOAN_GERAL_REQUIRED_HEADERS.every(name => headers.has(name));
   });
   if (headerIndex < 0) {
     throw new UnimedImportValidationError(
@@ -176,11 +142,8 @@ export function parsePayrollLoanRows(
     const position = index.get(name);
     return position === undefined ? undefined : row[position];
   };
-  const isGeralLayout = PAYROLL_LOAN_GERAL_REQUIRED_HEADERS.every((name) =>
-    index.has(name),
-  );
-  const mappedValue = (row: unknown[], rawName: string, geralName: string) =>
-    value(row, isGeralLayout ? geralName : rawName);
+  const isGeralLayout = PAYROLL_LOAN_GERAL_REQUIRED_HEADERS.every(name => index.has(name));
+  const mappedValue = (row: unknown[], rawName: string, geralName: string) => value(row, isGeralLayout ? geralName : rawName);
   const expected = `${expectedCompetence.year}-${String(expectedCompetence.month).padStart(2, "0")}`;
   const rows: ParsedPayrollLoan[] = [];
   const diagnostics: UnimedImportDiagnostic[] = [];
@@ -188,46 +151,26 @@ export function parsePayrollLoanRows(
   let rejectedCount = 0;
   let skippedCount = 0;
 
-  for (
-    let offset = headerIndex + 1;
-    offset < workbookRows.length;
-    offset += 1
-  ) {
+  for (let offset = headerIndex + 1; offset < workbookRows.length; offset += 1) {
     const row = workbookRows[offset];
     const rowNumber = offset + 1;
-    if (!row.some((cell) => text(cell))) continue;
+    if (!row.some(cell => text(cell))) continue;
 
     const employeeName = text(mappedValue(row, "NOMETRABALHADOR", "NOME"));
     const contractNumber = text(value(row, "CONTRATO"));
     const bankCode = text(mappedValue(row, "IFCONCESSORA.CODIGO", "CODIGO"));
-    const bankName = text(
-      mappedValue(row, "IFCONCESSORA.DESCRICAO", "DESCRICAO"),
-    );
+    const bankName = text(mappedValue(row, "IFCONCESSORA.DESCRICAO", "DESCRICAO"));
     const registration = isGeralLayout ? null : text(value(row, "MATRICULA"));
     const rawCpf = text(value(row, "CPF"));
     const cpfNormalized = rawCpf ? digits(rawCpf).padStart(11, "0") : null;
-    const competence = isGeralLayout
-      ? expected
-      : canonicalCompetence(value(row, "COMPETENCIA"));
-    const startCompetence = canonicalCompetence(
-      mappedValue(row, "COMPETENCIAINICIODESCONTO", "COMPETENCIA"),
-    );
-    const rawEndCompetence = isGeralLayout
-      ? null
-      : canonicalCompetence(value(row, "COMPETENCIAFIMDESCONTO"));
-    const installmentAmount = parseBrazilianMoney(
-      mappedValue(row, "VALORPARCELA", "VALOR"),
-    );
-    const totalInstallments = positiveInteger(
-      mappedValue(row, "TOTALPARCELAS", "PARCELA"),
-    );
+    const competence = isGeralLayout ? expected : canonicalCompetence(value(row, "COMPETENCIA"));
+    const startCompetence = canonicalCompetence(mappedValue(row, "COMPETENCIAINICIODESCONTO", "COMPETENCIA"));
+    const rawEndCompetence = isGeralLayout ? null : canonicalCompetence(value(row, "COMPETENCIAFIMDESCONTO"));
+    const installmentAmount = parseBrazilianMoney(mappedValue(row, "VALORPARCELA", "VALOR"));
+    const totalInstallments = positiveInteger(mappedValue(row, "TOTALPARCELAS", "PARCELA"));
     const endCompetence =
-      isGeralLayout && startCompetence && totalInstallments
-        ? addCompetenceMonths(startCompetence, totalInstallments - 1)
-        : rawEndCompetence;
-    const companyCnpjRaw = isGeralLayout
-      ? null
-      : text(value(row, "NUMEROINSCRICAOESTABELECIMENTO"));
+      isGeralLayout && startCompetence && totalInstallments ? addCompetenceMonths(startCompetence, totalInstallments - 1) : rawEndCompetence;
+    const companyCnpjRaw = isGeralLayout ? null : text(value(row, "NUMEROINSCRICAOESTABELECIMENTO"));
     const companyCnpj = companyCnpjRaw ? digits(companyCnpjRaw) : null;
     const errors: string[] = [];
 
@@ -238,42 +181,27 @@ export function parsePayrollLoanRows(
 
     if (!employeeName) errors.push("nome do trabalhador");
     if (!contractNumber) errors.push("número do contrato");
-    if ((!isGeralLayout && !bankCode) || !bankName)
-      errors.push("código e nome do banco");
+    if ((!isGeralLayout && !bankCode) || !bankName) errors.push("código e nome do banco");
     if (!cpfNormalized && !registration) errors.push("CPF ou matrícula");
     if (cpfNormalized && !isValidCpf(cpfNormalized)) errors.push("CPF válido");
     if (!isGeralLayout && typeof value(row, "MATRICULA") === "number") {
       errors.push("matrícula textual sem perda de zeros");
     }
     if (!competence || competence !== expected) {
-      errors.push(
-        `competência ${String(expectedCompetence.month).padStart(2, "0")}/${expectedCompetence.year}`,
-      );
+      errors.push(`competência ${String(expectedCompetence.month).padStart(2, "0")}/${expectedCompetence.year}`);
     }
     if (!startCompetence || !endCompetence) {
       errors.push("competências inicial e final válidas");
     } else if (startCompetence > endCompetence) {
       errors.push("competência inicial anterior ou igual à final");
     }
-    if (installmentAmount === null || installmentAmount <= 0)
-      errors.push("valor da parcela positivo");
+    if (installmentAmount === null || installmentAmount <= 0) errors.push("valor da parcela positivo");
     if (totalInstallments === null) errors.push("total de parcelas válido");
-    if (companyCnpj && !isValidCnpj(companyCnpj))
-      errors.push("CNPJ do estabelecimento válido");
+    if (companyCnpj && !isValidCnpj(companyCnpj)) errors.push("CNPJ do estabelecimento válido");
 
-    if (
-      errors.length > 0 || !employeeName || !contractNumber || !competence ||
-      installmentAmount === null || !startCompetence ||
-      !endCompetence || !bankName
-    ) {
+    if (errors.length > 0 || !employeeName || !contractNumber || !competence || installmentAmount === null || !startCompetence || !endCompetence || !bankName) {
       rejectedCount += 1;
-      rowError(
-        diagnostics,
-        workbookName,
-        rowNumber,
-        "INVALID_PAYROLL_LOAN_ROW",
-        `Revise: ${errors.join(", ")}.`,
-      );
+      rowError(diagnostics, workbookName, rowNumber, "INVALID_PAYROLL_LOAN_ROW", `Revise: ${errors.join(", ")}.`);
       continue;
     }
     const sourceKey = createHash("sha256")
@@ -289,23 +217,13 @@ export function parsePayrollLoanRows(
       .digest("hex");
     if (sourceKeys.has(sourceKey)) {
       rejectedCount += 1;
-      rowError(
-        diagnostics,
-        workbookName,
-        rowNumber,
-        "DUPLICATE_PAYROLL_LOAN",
-        "Contrato duplicado para o mesmo colaborador, banco e competência.",
-      );
+      rowError(diagnostics, workbookName, rowNumber, "DUPLICATE_PAYROLL_LOAN", "Contrato duplicado para o mesmo colaborador, banco e competência.");
       continue;
     }
     sourceKeys.add(sourceKey);
 
-    const loanAmount = parseBrazilianMoney(
-      mappedValue(row, "VALOREMPRESTIMO", "EMPRESTIMO"),
-    );
-    const releasedAmount = parseBrazilianMoney(
-      mappedValue(row, "VALORLIBERADO", "LIBERADO"),
-    );
+    const loanAmount = parseBrazilianMoney(mappedValue(row, "VALOREMPRESTIMO", "EMPRESTIMO"));
+    const releasedAmount = parseBrazilianMoney(mappedValue(row, "VALORLIBERADO", "LIBERADO"));
     rows.push({
       sourceKey,
       sourceRow: rowNumber,
@@ -322,12 +240,8 @@ export function parsePayrollLoanRows(
       totalInstallments,
       loanAmount,
       releasedAmount,
-      contractStartDate: toIsoDate(
-        mappedValue(row, "DATAINICIOCONTRATO", "DATA INICIO"),
-      ),
-      contractEndDate: toIsoDate(
-        mappedValue(row, "DATAFIMCONTRATO", "DATA FIM"),
-      ),
+      contractStartDate: toIsoDate(mappedValue(row, "DATAINICIOCONTRATO", "DATA INICIO")),
+      contractEndDate: toIsoDate(mappedValue(row, "DATAFIMCONTRATO", "DATA FIM")),
       companyCnpj,
     });
   }
@@ -344,30 +258,14 @@ export function parsePayrollLoanRows(
 
   if (rows.length === 0 && rejectedCount === 0) {
     skippedCount += 1;
-    rowWarning(
-      diagnostics,
-      workbookName,
-      headerIndex + 1,
-      "EMPTY_PAYROLL_LOAN_SHEET",
-      "A aba de consignado não possui contratos.",
-    );
+    rowWarning(diagnostics, workbookName, headerIndex + 1, "EMPTY_PAYROLL_LOAN_SHEET", "A aba de consignado não possui contratos.");
   }
 
-  const canonicalRows = [...rows].sort((left, right) =>
-    left.sourceKey.localeCompare(right.sourceKey),
-  );
+  const canonicalRows = [...rows].sort((left, right) => left.sourceKey.localeCompare(right.sourceKey));
   return {
     fileCount: 1,
     checksum: createHash("sha256")
-      .update(
-        JSON.stringify(
-          canonicalRows.map((row) =>
-            Object.fromEntries(
-              Object.entries(row).filter(([name]) => name !== "sourceRow"),
-            ),
-          ),
-        ),
-      )
+      .update(JSON.stringify(canonicalRows.map(row => Object.fromEntries(Object.entries(row).filter(([name]) => name !== "sourceRow")))))
       .digest("hex"),
     rows,
     rejectedCount,

@@ -1,0 +1,72 @@
+/* Moldura do estúdio de fotos 3x4. */
+
+.studio {
+  --photo-accent: var(--app-teal);
+  --photo-border: var(--app-border);
+  --photo-panel: var(--app-card);
+  --photo-radius: 0.75rem;
+  --photo-file-meta: var(--app-muted);
+  --photo-file-meta-active: oklch(92.2% 0 none);
+  padding: clamp(0.85rem, 2vw, 1.5rem);
+  border: 1px solid var(--photo-border);
+  border-radius: var(--photo-radius);
+  background: var(--photo-panel);
+}
+
+:global(html[data-theme="light"]) .studio {
+  --photo-file-meta-active: var(--app-fg);
+}
+
+.studioBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.48fr);
+  align-items: start;
+  gap: 0.85rem;
+}
+
+.studioBody[data-has-files="true"] {
+  grid-template-columns: minmax(8.5rem, 0.47fr) minmax(0, 1.55fr) minmax(15rem, 0.9fr);
+}
+
+.uploadButton {
+  position: relative;
+  cursor: pointer;
+}
+
+.uploadButton:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.studio :is(button, select, input, summary):focus-visible,
+.uploadButton:has(input:focus-visible) {
+  outline: 2px solid var(--photo-accent);
+  outline-offset: 3px;
+}
+
+.studio :is(button, label.uploadButton):hover:not(:disabled) {
+  border-color: var(--photo-accent);
+}
+
+.studio button:disabled {
+  opacity: 0.53;
+  cursor: not-allowed;
+}
+
+.studio input[type="range"],
+.studio input[type="checkbox"] {
+  accent-color: var(--photo-accent);
+}
+
+@media (max-width: 930px) {
+  .studioBody[data-has-files="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 0.52fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .studioBody,
+  .studioBody[data-has-files="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

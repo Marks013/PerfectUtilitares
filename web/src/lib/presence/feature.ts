@@ -5,6 +5,6 @@ export function isEventsEnabled() {
 
 export function isEventsPath(pathname: string) {
   return ["/admin/presencas", "/api/admin/presencas", "/presenca", "/api/presenca", "/p", "/api/webhooks/resend"].some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    prefix => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 }

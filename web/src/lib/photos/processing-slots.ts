@@ -7,11 +7,7 @@ let occupied = 0;
 export function reservePhotoProcessing(kind: "single" | "batch") {
   const units = kind === "batch" ? capacity : 1;
   if (occupied + units > capacity) {
-    const response = jsonError(
-      429,
-      "PHOTO_PROCESSING_BUSY",
-      "Há fotos sendo processadas. Aguarde alguns segundos e tente novamente.",
-    );
+    const response = jsonError(429, "PHOTO_PROCESSING_BUSY", "Há fotos sendo processadas. Aguarde alguns segundos e tente novamente.");
     response.headers.set("Retry-After", "5");
     return { ok: false as const, response };
   }

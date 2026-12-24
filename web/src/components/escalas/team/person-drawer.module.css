@@ -1,0 +1,4 @@
+.tabs { display: flex; flex-wrap: wrap; gap: .5rem; border-block-end: 1px solid var(--app-border); padding-block-end: .75rem; }
+.tabs button[aria-pressed="true"] { border-color: var(--app-action-blue); background: var(--app-input); box-shadow: inset 0 -2px 0 var(--app-action-blue); }
+.body { min-inline-size: 0; display: grid; align-content: start; gap: .75rem; }
+.body[hidden] { display: none; }

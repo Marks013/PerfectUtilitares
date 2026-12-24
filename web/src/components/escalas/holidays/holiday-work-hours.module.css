@@ -1,0 +1,4 @@
+/* Escalas: horas trabalhadas em feriados. */
+@layer components {
+  .rosterToolbar { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; align-items: end; }
+}

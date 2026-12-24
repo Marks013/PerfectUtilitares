@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { planScheduleWorkbook } from "./schedule-workbook";
 import { escalaInputSchema } from "../schema";
 
@@ -17,10 +17,18 @@ function rehired() {
   return input;
 }
 
-const row = (registration: string, rest: string) => ({
-  line: 5, registration, dates, clocks: new Map(), rests: new Set([rest]), duties: new Set<string>(),
-  works: new Set<string>(), held: new Set<string>(), workDates: new Set<string>(),
-}) as unknown as WorkbookRow;
+const row = (registration: string, rest: string) =>
+  ({
+    line: 5,
+    registration,
+    dates,
+    clocks: new Map(),
+    rests: new Set([rest]),
+    duties: new Set<string>(),
+    works: new Set<string>(),
+    held: new Set<string>(),
+    workDates: new Set<string>(),
+  }) as unknown as WorkbookRow;
 
 describe("importação da planilha com recontratação", () => {
   it("mantém os dois vínculos da mesma matrícula", () => {
@@ -31,9 +39,7 @@ describe("importação da planilha com recontratação", () => {
 
   it("aplica a linha da matrícula ao vínculo atual", () => {
     const { input } = planScheduleWorkbook(rehired(), [row("0001", "2026-12-14")], new Map());
-    expect(input.assignments.filter(day => day.date === "2026-12-14")).toEqual([
-      expect.objectContaining({ employeeId: "novo", kind: "OFF" }),
-    ]);
+    expect(input.assignments.filter(day => day.date === "2026-12-14")).toEqual([expect.objectContaining({ employeeId: "novo", kind: "OFF" })]);
     expect(input.employees.map(person => person.id)).toEqual(["antigo", "novo", "outra"]);
   });
 });

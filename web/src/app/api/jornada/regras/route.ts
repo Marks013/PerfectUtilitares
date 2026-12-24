@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -10,8 +9,10 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { db } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
+import { fromDbList } from "@/lib/db-values";
 import { jornadaRuleSchema, zodIssueDetails } from "@/lib/jornada/rule-schema";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -21,11 +22,13 @@ export async function GET() {
     return guard.response;
   }
 
-  const rules = await prisma.jornadaRule.findMany({
-    orderBy: [{ active: "desc" }, { duracaoMinutos: "asc" }],
-  });
+  // Coluna booleana não tem `desc()` no Prisma 8.
+  const rules = await db.orm.public.JornadaRule.orderBy([
+    (rule, { fns }) => fns.raw`${rule.active}`.returns("pg/bool@1").desc(),
+    rule => rule.duracaoMinutos.asc(),
+  ]).all();
 
-  return NextResponse.json(rules);
+  return NextResponse.json(rules.map(rule => ({ ...rule, diasValidos: fromDbList(rule.diasValidos) })));
 }
 
 export function PATCH() {
@@ -73,38 +76,26 @@ export async function POST(request: Request) {
 
   const parsed = jornadaRuleSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   try {
-    const rule = await prisma.$transaction(async (tx) => {
-      const changed = await tx.jornadaRule.create({
-        data: parsed.data,
-      });
+    const rule = await db.transaction(async tx => {
+      const changed = await tx.orm.public.JornadaRule.create(parsed.data);
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "CREATE",
-          entity: "JornadaRule",
-          entityId: changed.id,
-          metadata: parsed.data,
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "CREATE",
+        entity: "JornadaRule",
+        entityId: changed.id,
+        metadata: parsed.data,
       });
       return changed;
     });
 
-    return NextResponse.json(rule, { status: 201 });
+    return NextResponse.json({ ...rule, diasValidos: fromDbList(rule.diasValidos) }, { status: 201 });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+    if (isUniqueViolation(error)) {
       return jsonError(409, "RULE_NAME_EXISTS", "Já existe regra com este nome");
     }
 

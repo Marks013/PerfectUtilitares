@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ admin: vi.fn(), origin: vi.fn(), rate: vi.fn(), capacity: vi.fn(), worker: vi.fn(), analyze: vi.fn(), capture: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureMessage: mocks.capture }));
 vi.mock("@/lib/api/security", () => ({
-  requireAdmin: mocks.admin, requireSameOrigin: mocks.origin, enforcePersistentRateLimit: mocks.rate,
-  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status, headers: { "Cache-Control": "no-store" } }),
+  requireAdmin: mocks.admin,
+  requireSameOrigin: mocks.origin,
+  enforcePersistentRateLimit: mocks.rate,
+  jsonError: (status: number, code: string, message: string) =>
+    Response.json({ error: { code, message } }, { status, headers: { "Cache-Control": "no-store" } }),
   methodNotAllowed: () => new Response(null, { status: 405 }),
 }));
 vi.mock("@/lib/api/resource-capacity", () => ({ requireResourceCapacity: mocks.capacity }));
@@ -31,8 +34,12 @@ beforeEach(() => {
   mocks.rate.mockResolvedValue(null);
   mocks.capacity.mockResolvedValue(null);
   mocks.worker.mockResolvedValue({ rows: [{ row: 4 }], competency: "2026-09" });
-    mocks.analyze.mockResolvedValue({ revision: "a".repeat(64), canExport: false, rows: [{ row: 4 }],
-      sources: [{ name: "Unimed", ready: false, competency: "2026-09", fallback: false }] });
+  mocks.analyze.mockResolvedValue({
+    revision: "a".repeat(64),
+    canExport: false,
+    rows: [{ row: 4 }],
+    sources: [{ name: "Unimed", ready: false, competency: "2026-09", fallback: false }],
+  });
 });
 
 describe("POST /api/admin/ferias/analisar", () => {
@@ -40,7 +47,13 @@ describe("POST /api/admin/ferias/analisar", () => {
     const response = await POST(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ canExport: false, sources: [{ ready: false }] });
-    expect(mocks.analyze).toHaveBeenCalledWith("tenant-1", [{ row: 4 }], "2026-09", [{ row: 4, holderId: "holder-1" }], expect.stringMatching(/^[a-f0-9]{64}$/));
+    expect(mocks.analyze).toHaveBeenCalledWith(
+      "tenant-1",
+      [{ row: 4 }],
+      "2026-09",
+      [{ row: 4, holderId: "holder-1" }],
+      expect.stringMatching(/^[a-f0-9]{64}$/),
+    );
     expect(mocks.rate).toHaveBeenCalledWith(expect.any(Request), expect.objectContaining({ keyPrefix: "ferias:tenant-1:admin-1" }));
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
@@ -71,5 +84,7 @@ describe("POST /api/admin/ferias/analisar", () => {
     expect(mocks.capture).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects GET", () => { expect(GET().status).toBe(405); });
+  it("rejects GET", () => {
+    expect(GET().status).toBe(405);
+  });
 });

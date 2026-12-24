@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { exportEscalaXlsx } from "../export/export";
 import { planScheduleWorkbook, readScheduleWorkbook } from "./schedule-workbook";
 import { identityTargets, withWorkbookIdentity, workbookIdentityChanges } from "./schedule-workbook-identity";
@@ -19,7 +19,13 @@ describe("cargo e setor da planilha contra o cadastro", () => {
     ]);
     expect(changes).toEqual([
       { line: 5, registration: "0001", name: "Pessoa A", before: { sector: "Caixa", role: "Operador" }, after: { sector: "Frente de loja", role: "Operador" } },
-      { line: 6, registration: "0002", name: "Pessoa B", before: { sector: "Padaria", role: "Padeiro" }, after: { sector: "Padaria", role: "Chefe de Padaria" } },
+      {
+        line: 6,
+        registration: "0002",
+        name: "Pessoa B",
+        before: { sector: "Padaria", role: "Padeiro" },
+        after: { sector: "Padaria", role: "Chefe de Padaria" },
+      },
     ]);
     expect(identityTargets(changes)).toEqual([
       { registration: "0001", sector: "Frente de loja", role: "Operador" },
@@ -28,28 +34,53 @@ describe("cargo e setor da planilha contra o cadastro", () => {
   });
 
   it("ignora maiúsculas, acentos e espaços repetidos e as linhas só de realocação", () => {
-    expect(workbookIdentityChanges(people, [
-      { line: 5, registration: "0001", sector: "  CAIXA ", role: "operador" },
-      { line: 6, registration: "0002", sector: "padaria", role: "PÁDEIRO", training: { only: false } },
-    ])).toEqual([]);
+    expect(
+      workbookIdentityChanges(people, [
+        { line: 5, registration: "0001", sector: "  CAIXA ", role: "operador" },
+        { line: 6, registration: "0002", sector: "padaria", role: "PÁDEIRO", training: { only: false } },
+      ]),
+    ).toEqual([]);
     expect(workbookIdentityChanges(people, [{ line: 5, registration: "0001", sector: "Outro", training: { only: true } }])).toEqual([]);
   });
 
   it("aplica por matrícula somente os valores confirmados", () => {
-    const employees = [{ ...newEmployee(42), id: "a", registration: "0001", sector: "Caixa", role: "Operador" },
-      { ...newEmployee(42), id: "b", registration: "0002", sector: "Padaria", role: "Padeiro" }];
+    const employees = [
+      { ...newEmployee(42), id: "a", registration: "0001", sector: "Caixa", role: "Operador" },
+      { ...newEmployee(42), id: "b", registration: "0002", sector: "Padaria", role: "Padeiro" },
+    ];
     const next = withWorkbookIdentity({ employees }, [{ registration: "0002", sector: "Açougue", role: "Açougueiro" }]);
-    expect(next.employees.map(({ sector, role }) => [sector, role])).toEqual([["Caixa", "Operador"], ["Açougue", "Açougueiro"]]);
+    expect(next.employees.map(({ sector, role }) => [sector, role])).toEqual([
+      ["Caixa", "Operador"],
+      ["Açougue", "Açougueiro"],
+    ]);
     expect(withWorkbookIdentity({ employees }, [])).toEqual({ employees });
   });
 
   it("lê Setor e Cargo da planilha exportada e só aponta diferença quando alguém os alterou", async () => {
     const input = newInput("07", "Loja sintética", "2026-11", 42);
     input.policy = { ...input.policy, calendarMode: "MANUAL", closedDates: [], holidayDates: [] };
-    input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "p1", registration: "0001", name: "Pessoa sintética",
-      sector: "Caixa", role: "Operador", activeFrom: "2026-01-01", scheduleMode: "UNTIMED" }];
-    const workspace: EscalaWorkspace = { id: "w", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: false, updatedAt: "2026-11-01",
-      validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
+    input.employees = [
+      {
+        ...newEmployee(42, input.shifts[0].id),
+        id: "p1",
+        registration: "0001",
+        name: "Pessoa sintética",
+        sector: "Caixa",
+        role: "Operador",
+        activeFrom: "2026-01-01",
+        scheduleMode: "UNTIMED",
+      },
+    ];
+    const workspace: EscalaWorkspace = {
+      id: "w",
+      revision: 1,
+      status: "DRAFT",
+      input,
+      canEdit: true,
+      canPublish: false,
+      updatedAt: "2026-11-01",
+      validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
+    };
     const read = async (source: EscalaWorkspace) => readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "rest")), input, []);
 
     const same = await read(workspace);

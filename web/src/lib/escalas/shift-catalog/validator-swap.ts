@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
+import { isLockUnavailable } from "@/lib/db-errors";
 import { EscalaError } from "../errors";
 import type { EscalaInput, EscalaManualShiftOverride } from "../types";
 import type { TurnoClockMarks } from "./contracts";
@@ -16,46 +17,54 @@ export function validatorShiftWritesEnabled() {
 export function requireValidatorShiftWrites() {
   requirePayrollReferenceCutoverComplete();
   if (!validatorShiftWritesEnabled()) {
-    throw new EscalaError(409, "TURNO_VALIDATOR_SWAP_DISABLED",
-      "Novas escolhas de códigos da folha estão pausadas. O horário atual foi preservado.");
+    throw new EscalaError(409, "TURNO_VALIDATOR_SWAP_DISABLED", "Novas escolhas de códigos da folha estão pausadas. O horário atual foi preservado.");
   }
 }
 
 export function savedShiftCovers(previous: readonly EscalaManualShiftOverride[] | undefined, choice: EscalaManualShiftOverride) {
-  return previous?.some(old => old.catalogCode === choice.catalogCode && old.shiftId === choice.shiftId
-    && markingKey(old.markings) === markingKey(choice.markings) && old.effectiveFrom <= choice.effectiveFrom
-    && old.effectiveUntil >= choice.effectiveUntil && (!choice.continues || old.continues)) ?? false;
+  return (
+    previous?.some(
+      old =>
+        old.catalogCode === choice.catalogCode &&
+        old.shiftId === choice.shiftId &&
+        markingKey(old.markings) === markingKey(choice.markings) &&
+        old.effectiveFrom <= choice.effectiveFrom &&
+        old.effectiveUntil >= choice.effectiveUntil &&
+        (!choice.continues || old.continues),
+    ) ?? false
+  );
 }
 
 /** New Validator bindings must come from a reviewed swap, not a raw draft payload. */
 export function assertValidatorShiftIntent(previous: EscalaInput | undefined, next: EscalaInput, intent?: ValidatorShiftIntent) {
   const known = new Map(previous?.employees.map(person => [person.id, person.manualShiftOverrides ?? []]));
-  for (const person of next.employees) for (const choice of person.manualShiftOverrides ?? []) {
-    const code = choice.catalogCode;
-    if (code === null || !isValidatorIntegrationCode(code)) continue;
-    const key = markingKey(choice.markings);
-    if (intent?.employeeId === person.id && intent.code === code && markingKey(intent.markings) === key) {
-      requireValidatorShiftWrites();
-      continue;
+  for (const person of next.employees)
+    for (const choice of person.manualShiftOverrides ?? []) {
+      const code = choice.catalogCode;
+      if (code === null || !isValidatorIntegrationCode(code)) continue;
+      const key = markingKey(choice.markings);
+      if (intent?.employeeId === person.id && intent.code === code && markingKey(intent.markings) === key) {
+        requireValidatorShiftWrites();
+        continue;
+      }
+      if (savedShiftCovers(known.get(person.id), choice)) continue;
+      throw new EscalaError(403, "TURNO_VALIDATOR_INTENT_REQUIRED", "Use Alterar horário para conferir as novas atribuições da folha antes de salvar.");
     }
-    if (savedShiftCovers(known.get(person.id), choice)) continue;
-    throw new EscalaError(403, "TURNO_VALIDATOR_INTENT_REQUIRED", "Use Alterar horário para conferir as novas atribuições da folha antes de salvar.");
-  }
 }
 
-export async function lockValidatorShiftRegistry(tx: Prisma.TransactionClient) {
+export async function lockValidatorShiftRegistry(tx: Transaction) {
   // Serialize against a copy into the Escalas-owned registry, not the source.
-  try { await tx.$executeRaw`LOCK TABLE "EscalaPayrollShiftReference" IN SHARE MODE NOWAIT`; }
-  catch (error) {
-    const reason = error as { code?: unknown; meta?: { code?: unknown } } | null;
-    if (reason?.code === "55P03" || reason?.meta?.code === "55P03") {
+  try {
+    await tx.execute(tx.raw.sql`LOCK TABLE "EscalaPayrollShiftReference" IN SHARE MODE NOWAIT`.affectedCount().build());
+  } catch (error) {
+    if (isLockUnavailable(error)) {
       throw new EscalaError(409, "TURNO_VALIDATOR_BUSY", "Há uma cópia de códigos em andamento em Escalas. Faça uma nova conferência.");
     }
     throw error;
   }
 }
 
-export async function verifyValidatorShiftIntent(tx: Prisma.TransactionClient, intent: ValidatorShiftIntent) {
+export async function verifyValidatorShiftIntent(tx: Transaction, intent: ValidatorShiftIntent) {
   await lockValidatorShiftRegistry(tx);
   const entry = await getValidatorTurnoClock(intent.code, tx);
   if (!entry || markingKey(entry.markings) !== markingKey(intent.markings)) {

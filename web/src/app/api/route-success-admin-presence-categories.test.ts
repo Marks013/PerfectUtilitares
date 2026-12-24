@@ -1,42 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 
-const mocks = vi.hoisted(() => ({
-  auth: vi.fn(),
-  eventFindFirst: vi.fn(),
-  eventUpdate: vi.fn(),
-  categoryAggregate: vi.fn(),
-  categoryCreate: vi.fn(),
-  categoryFindFirst: vi.fn(),
-  categoryUpdate: vi.fn(),
-  activityCreate: vi.fn(),
-  transaction: vi.fn(),
-}));
+const session = vi.hoisted(() => ({ auth: vi.fn() }));
 
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/auth", () => ({ auth: session.auth }));
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    presenceEvent: {
-      findFirst: mocks.eventFindFirst,
-      update: mocks.eventUpdate,
-    },
-    presenceGiftCategory: {
-      aggregate: mocks.categoryAggregate,
-      create: mocks.categoryCreate,
-      findFirst: mocks.categoryFindFirst,
-      update: mocks.categoryUpdate,
-    },
-    presenceActivity: { create: mocks.activityCreate },
-    $transaction: mocks.transaction,
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import * as categoriesRoute from "./admin/presencas/[eventId]/categorias-presentes/route";
 import * as categoryRoute from "./admin/presencas/[eventId]/categorias-presentes/[categoryId]/route";
 
+const { PresenceEvent, PresenceGiftCategory } = dbFake.models;
 const context = {
   params: Promise.resolve({ eventId: "event-1", categoryId: "category-1" }),
 };
@@ -44,7 +21,8 @@ const context = {
 describe("route-success: admin presence gift categories", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue({
+    dbFake.reset();
+    session.auth.mockResolvedValue({
       user: {
         id: "admin-1",
         tenantId: "tenant-1",
@@ -52,19 +30,8 @@ describe("route-success: admin presence gift categories", () => {
         status: "ACTIVE",
       },
     });
-    mocks.eventFindFirst.mockResolvedValue({ id: "event-1" });
-    mocks.eventUpdate.mockResolvedValue({});
-    mocks.activityCreate.mockResolvedValue({});
-    mocks.transaction.mockImplementation(async (value: unknown) => {
-      if (typeof value === "function") {
-        return value({
-          presenceGiftCategory: { create: mocks.categoryCreate, update: mocks.categoryUpdate },
-          presenceEvent: { update: mocks.eventUpdate },
-          presenceActivity: { create: mocks.activityCreate },
-        });
-      }
-      return Promise.all(value as Promise<unknown>[]);
-    });
+    PresenceEvent.first.mockResolvedValue({ id: "event-1" });
+    PresenceEvent.updateAll.mockResolvedValue([{ publicRevision: 1 }]);
   });
 
   const routeCases = [
@@ -78,17 +45,11 @@ describe("route-success: admin presence gift categories", () => {
     },
   ] as const;
 
-  it.each(routeCases)("returns 2xx for $route", async (routeCase) => {
+  it.each(routeCases)("returns 2xx for $route", async routeCase => {
     let response: Response;
     if (routeCase.route.endsWith("categorias-presentes/route.ts")) {
-      mocks.categoryAggregate.mockResolvedValue({ _max: { position: 0 } });
-      mocks.categoryCreate.mockResolvedValue({
-        id: "category-1",
-        name: "Cozinha",
-        emoji: "🍳",
-        position: 1,
-        _count: { gifts: 0 },
-      });
+      PresenceGiftCategory.aggregate.mockResolvedValue({ position: 0 });
+      PresenceGiftCategory.create.mockResolvedValue({ id: "category-1", name: "Cozinha", emoji: "🍳", position: 1 });
       response = await categoriesRoute.POST(
         new Request("http://localhost/api/admin/presencas/event-1/categorias-presentes", {
           method: "POST",
@@ -98,14 +59,8 @@ describe("route-success: admin presence gift categories", () => {
         context,
       );
     } else {
-      mocks.categoryFindFirst.mockResolvedValue({ id: "category-1" });
-      mocks.categoryUpdate.mockResolvedValue({
-        id: "category-1",
-        name: "Quarto",
-        emoji: "🛏️",
-        position: 0,
-        _count: { gifts: 2 },
-      });
+      PresenceGiftCategory.first.mockResolvedValue({ id: "category-1" });
+      PresenceGiftCategory.updateFirst.mockResolvedValue({ id: "category-1", name: "Quarto", emoji: "🛏️", position: 0, gifts: 2 });
       response = await categoryRoute.PATCH(
         new Request("http://localhost/api/admin/presencas/event-1/categorias-presentes/category-1", {
           method: "PATCH",
@@ -116,5 +71,6 @@ describe("route-success: admin presence gift categories", () => {
       );
     }
     expect(response.status).toBe(routeCase.expectedStatus);
+    expect((await response.json())._count).toEqual({ gifts: routeCase.expectedStatus === 201 ? 0 : 2 });
   });
 });

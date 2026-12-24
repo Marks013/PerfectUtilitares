@@ -5,20 +5,12 @@ import type { UnimedAction } from "@/lib/unimed/types";
 
 export async function requireUnimedManagerPage(action: UnimedAction) {
   const session = await getUnimedModuleSession();
-  const nextPath =
-    action === "MANAGE_CONFIG"
-      ? "/unimed/configuracoes"
-      : "/unimed/importar";
+  const nextPath = action === "MANAGE_CONFIG" ? "/unimed/configuracoes" : "/unimed/importar";
   if (!session) {
     redirect(`/unimed/acesso?next=${encodeURIComponent(nextPath)}`);
   }
 
-  if (
-    !canUseUnimed(
-      { role: "OPERATOR", accessLevel: session.level },
-      action,
-    )
-  ) {
+  if (!canUseUnimed({ role: "OPERATOR", accessLevel: session.level }, action)) {
     redirect("/unimed");
   }
 

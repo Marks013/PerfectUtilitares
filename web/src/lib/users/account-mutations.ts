@@ -1,17 +1,16 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor, type ModelFields, type Transaction } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
 
-export const adminUserSelect = {
-  id: true,
-  tenantId: true,
-  tenant: { select: { id: true, name: true, slug: true } },
-  email: true,
-  name: true,
-  role: true,
-  status: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.UserSelect;
+/** Campos públicos de um usuário na administração, com a empresa. */
+export function adminUsers(executor: DatabaseExecutor = db) {
+  return executor.orm.public.User.select("id", "tenantId", "email", "name", "role", "status", "createdAt", "updatedAt").include("tenant", tenant =>
+    tenant.select("id", "name", "slug"),
+  );
+}
+
+type AdminUser = Pick<ModelFields["User"], "id" | "tenantId" | "email" | "name" | "role" | "status" | "createdAt" | "updatedAt"> & {
+  tenant: Pick<ModelFields["Tenant"], "id" | "name" | "slug"> | null;
+};
 
 type AdminUserUpdateData = {
   email?: string;
@@ -32,7 +31,7 @@ type AccountRefusal = "USER_NOT_FOUND" | "LAST_ACTIVE_ADMIN" | "ESCALA_POLICY_AP
 export type UpdateAdminUserResult =
   | {
       ok: true;
-      user: Prisma.UserGetPayload<{ select: typeof adminUserSelect }>;
+      user: AdminUser;
     }
   | { ok: false; reason: AccountRefusal };
 
@@ -50,79 +49,58 @@ type DeletedUser = {
   status: "ACTIVE" | "BLOCKED" | "BANNED";
 };
 
-export type DeleteAccountResult =
-  | { ok: true; user: DeletedUser }
-  | { ok: false; reason: AccountRefusal };
+export type DeleteAccountResult = { ok: true; user: DeletedUser } | { ok: false; reason: AccountRefusal };
 
 /** An approved policy keeps its approver by (company, user): the database refuses to delete or move that user. */
-async function approvedEscalaPolicy(transaction: Prisma.TransactionClient, userId: string) {
-  return (await transaction.escalaBranchPolicyVersion.count({ where: { approvedById: userId } })) > 0;
+async function approvedEscalaPolicy(tx: Transaction, userId: string) {
+  const { total } = await tx.orm.public.EscalaBranchPolicyVersion.where({ approvedById: userId }).aggregate(policy => ({ total: policy.count() }));
+  return total > 0;
 }
 
-async function lockActiveAdminInvariant(transaction: Prisma.TransactionClient) {
-  await transaction.$queryRaw`
-    SELECT pg_advisory_xact_lock(
-      hashtext('perfectutilitares:active-admin-mutation')
-    )::text AS "lock"
-  `;
+async function activeAdminCount(tx: Transaction) {
+  const { total } = await tx.orm.public.User.where({ role: "ADMIN", status: "ACTIVE" }).aggregate(user => ({ total: user.count() }));
+  return total;
 }
 
-export async function updateUserWithAdminInvariant({
-  targetUserId,
-  actorUserId,
-  data,
-}: UpdateAdminUserInput): Promise<UpdateAdminUserResult> {
-  return prisma.$transaction(
-    async (transaction) => {
-      await lockActiveAdminInvariant(transaction);
+async function lockActiveAdminInvariant(tx: Transaction) {
+  await tx.query(
+    tx.raw.sql`SELECT pg_advisory_xact_lock(hashtext('perfectutilitares:active-admin-mutation'))::text AS "lock"`.returnsRow({ lock: "pg/text@1" }).build(),
+  );
+}
 
-      const currentUser = await transaction.user.findUnique({
-        where: { id: targetUserId },
-        select: { id: true, tenantId: true, role: true, status: true },
-      });
+export async function updateUserWithAdminInvariant({ targetUserId, actorUserId, data }: UpdateAdminUserInput): Promise<UpdateAdminUserResult> {
+  return db.transaction(
+    async tx => {
+      await lockActiveAdminInvariant(tx);
+
+      const currentUser = await tx.orm.public.User.select("id", "tenantId", "role", "status").first({ id: targetUserId });
       if (!currentUser) {
         return { ok: false, reason: "USER_NOT_FOUND" } as const;
       }
 
-      if (data.tenantId !== undefined && data.tenantId !== currentUser.tenantId
-        && await approvedEscalaPolicy(transaction, targetUserId)) {
+      if (data.tenantId !== undefined && data.tenantId !== currentUser.tenantId && (await approvedEscalaPolicy(tx, targetUserId))) {
         return { ok: false, reason: "ESCALA_POLICY_APPROVER" } as const;
       }
 
       const removesActiveAdmin =
-        currentUser.role === "ADMIN" &&
-        currentUser.status === "ACTIVE" &&
-        (data.role === "OPERATOR" ||
-          data.status === "BLOCKED" ||
-          data.status === "BANNED");
+        currentUser.role === "ADMIN" && currentUser.status === "ACTIVE" && (data.role === "OPERATOR" || data.status === "BLOCKED" || data.status === "BANNED");
 
-      if (removesActiveAdmin) {
-        const activeAdminCount = await transaction.user.count({
-          where: { role: "ADMIN", status: "ACTIVE" },
-        });
-        if (activeAdminCount <= 1) {
-          return { ok: false, reason: "LAST_ACTIVE_ADMIN" } as const;
-        }
+      if (removesActiveAdmin && (await activeAdminCount(tx)) <= 1) {
+        return { ok: false, reason: "LAST_ACTIVE_ADMIN" } as const;
       }
 
-      const user = await transaction.user.update({
-        where: { id: targetUserId },
-        data,
-        select: adminUserSelect,
-      });
+      const user = requireRecord(await adminUsers(tx).where({ id: targetUserId }).updateFirst(data));
 
-      await transaction.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: "UPDATE",
-          entity: "User",
-          entityId: user.id,
-          metadata: {
-            email: user.email,
-            tenantId: user.tenantId,
-            role: user.role,
-            status: user.status,
-          },
+      await tx.orm.public.AuditLog.create({
+        userId: actorUserId,
+        action: "UPDATE",
+        entity: "User",
+        entityId: user.id,
+        metadata: {
+          email: user.email,
+          tenantId: user.tenantId,
+          role: user.role,
+          status: user.status,
         },
       });
 
@@ -132,57 +110,37 @@ export async function updateUserWithAdminInvariant({
   );
 }
 
-export async function deleteAccountWithAdminInvariant({
-  targetUserId,
-  actorUserId,
-  action,
-}: DeleteAccountInput): Promise<DeleteAccountResult> {
-  return prisma.$transaction(
-    async (transaction) => {
-      await lockActiveAdminInvariant(transaction);
+export async function deleteAccountWithAdminInvariant({ targetUserId, actorUserId, action }: DeleteAccountInput): Promise<DeleteAccountResult> {
+  return db.transaction(
+    async tx => {
+      await lockActiveAdminInvariant(tx);
 
-      const user = await transaction.user.findUnique({
-        where: { id: targetUserId },
-        select: {
-          id: true,
-          email: true,
-          tenantId: true,
-          role: true,
-          status: true,
-        },
-      });
+      const user = await tx.orm.public.User.select("id", "email", "tenantId", "role", "status").first({ id: targetUserId });
       if (!user) {
         return { ok: false, reason: "USER_NOT_FOUND" } as const;
       }
 
-      if (user.role === "ADMIN" && user.status === "ACTIVE") {
-        const activeAdminCount = await transaction.user.count({
-          where: { role: "ADMIN", status: "ACTIVE" },
-        });
-        if (activeAdminCount <= 1) {
-          return { ok: false, reason: "LAST_ACTIVE_ADMIN" } as const;
-        }
+      if (user.role === "ADMIN" && user.status === "ACTIVE" && (await activeAdminCount(tx)) <= 1) {
+        return { ok: false, reason: "LAST_ACTIVE_ADMIN" } as const;
       }
 
-      if (await approvedEscalaPolicy(transaction, targetUserId)) {
+      if (await approvedEscalaPolicy(tx, targetUserId)) {
         return { ok: false, reason: "ESCALA_POLICY_APPROVER" } as const;
       }
 
-      await transaction.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action,
-          entity: "User",
-          entityId: user.id,
-          metadata: {
-            email: user.email,
-            tenantId: user.tenantId,
-            role: user.role,
-            status: user.status,
-          },
+      await tx.orm.public.AuditLog.create({
+        userId: actorUserId,
+        action,
+        entity: "User",
+        entityId: user.id,
+        metadata: {
+          email: user.email,
+          tenantId: user.tenantId,
+          role: user.role,
+          status: user.status,
         },
       });
-      await transaction.user.delete({ where: { id: targetUserId } });
+      requireRecord(await tx.orm.public.User.where({ id: targetUserId }).select("id").deleteFirst());
 
       return {
         ok: true,

@@ -14,6 +14,7 @@ import {
   getPhotoSettingsStorageKey,
   isSameFileName,
   loadImage,
+  mergePhotoFiles,
   type EditorState,
   type ResultFile,
 } from "./photo-3x4-workspace-model";
@@ -55,12 +56,8 @@ describe("photo 3x4 workspace model helpers", () => {
   });
 
   it("builds stable storage/file keys and compares names case-insensitively", () => {
-    expect(getPhotoSettingsStorageKey("user-1")).toBe(
-      "photo-3x4:settings:v3:user-1",
-    );
-    expect(getFileKey({ name: "Minha Foto.JPG" } as File)).toBe(
-      "Minha Foto.JPG",
-    );
+    expect(getPhotoSettingsStorageKey("user-1")).toBe("photo-3x4:settings:v3:user-1");
+    expect(getFileKey({ name: "Minha Foto.JPG" } as File)).toBe("Minha Foto.JPG");
     expect(isSameFileName(" Foto.JPG ", "foto.jpg")).toBe(true);
     expect(isSameFileName("a.jpg", "b.jpg")).toBe(false);
   });
@@ -75,17 +72,10 @@ describe("photo 3x4 workspace model helpers", () => {
     ).resolves.toBe("Arquivo inválido");
 
     await expect(
-      getErrorMessage(
-        new Response(
-          JSON.stringify({ error: { message: "Imagem muito pequena" } }),
-          { headers: { "content-type": "application/json" } },
-        ),
-      ),
+      getErrorMessage(new Response(JSON.stringify({ error: { message: "Imagem muito pequena" } }), { headers: { "content-type": "application/json" } })),
     ).resolves.toBe("Imagem muito pequena");
 
-    await expect(getErrorMessage(new Response("não-json"))).resolves.toBe(
-      "Não foi possível processar a imagem. Revise a foto e tente novamente.",
-    );
+    await expect(getErrorMessage(new Response("não-json"))).resolves.toBe("Não foi possível processar a imagem. Revise a foto e tente novamente.");
   });
 
   it("reads a download filename or uses the fallback", () => {
@@ -100,9 +90,7 @@ describe("photo 3x4 workspace model helpers", () => {
       ),
     ).toBe("foto-pronta.jpg");
 
-    expect(getDownloadFileName(new Response(""), "fallback.jpg")).toBe(
-      "fallback.jpg",
-    );
+    expect(getDownloadFileName(new Response(""), "fallback.jpg")).toBe("fallback.jpg");
   });
 
   it("serializes photo settings into FormData", () => {
@@ -138,10 +126,7 @@ describe("photo 3x4 workspace model helpers", () => {
 
   it("serializes individual adjustments and available crops in upload order", () => {
     const formData = new FormData();
-    const files = [
-      { name: "a.jpg" } as File,
-      { name: "b.jpg" } as File,
-    ];
+    const files = [{ name: "a.jpg" } as File, { name: "b.jpg" } as File];
     const base: EditorState = {
       crop: { x: 0, y: 0 },
       zoom: 1,
@@ -206,9 +191,7 @@ describe("photo 3x4 workspace model helpers", () => {
       }),
     ).toEqual(["Qualidade inválida"]);
 
-    expect(getPhotoFormErrorMessages({})).toEqual([
-      "Revise formato, qualidade e borda antes de processar.",
-    ]);
+    expect(getPhotoFormErrorMessages({})).toEqual(["Revise formato, qualidade e borda antes de processar."]);
   });
 
   it("loads an image and propagates preview errors", async () => {
@@ -233,15 +216,11 @@ describe("photo 3x4 workspace model helpers", () => {
     vi.stubGlobal("Image", FakeImage);
 
     await expect(loadImage("ok")).resolves.toBeInstanceOf(FakeImage);
-    await expect(loadImage("erro")).rejects.toThrow(
-      "Não foi possível pré-visualizar a foto",
-    );
+    await expect(loadImage("erro")).rejects.toThrow("Não foi possível pré-visualizar a foto");
   });
 
   it("completes frame-based face detection and cleans up the iframe", async () => {
-    const messageHandlers: Array<
-      (event: MessageEvent<Record<string, unknown>>) => void
-    > = [];
+    const messageHandlers: Array<(event: MessageEvent<Record<string, unknown>>) => void> = [];
     const remove = vi.fn();
     const postMessage = vi.fn();
     const clearTimeout = vi.fn();
@@ -256,14 +235,9 @@ describe("photo 3x4 workspace model helpers", () => {
       tabIndex: 0,
       style: { display: "" },
     };
-    const addEventListener = vi.fn(
-      (
-        type: string,
-        handler: (event: MessageEvent<Record<string, unknown>>) => void,
-      ) => {
-        if (type === "message") messageHandlers.push(handler);
-      },
-    );
+    const addEventListener = vi.fn((type: string, handler: (event: MessageEvent<Record<string, unknown>>) => void) => {
+      if (type === "message") messageHandlers.push(handler);
+    });
     const removeEventListener = vi.fn();
     const appendChild = vi.fn();
 
@@ -297,16 +271,11 @@ describe("photo 3x4 workspace model helpers", () => {
     const promise = detectFaceInFrame({ name: "foto.jpg" } as File, 5_000);
 
     expect(appendChild).toHaveBeenCalledWith(iframe);
-    expect(addEventListener).toHaveBeenCalledWith(
-      "message",
-      expect.any(Function),
-    );
+    expect(addEventListener).toHaveBeenCalledWith("message", expect.any(Function));
 
     iframe.onload?.();
     expect(postMessage).toHaveBeenCalledOnce();
-    const request = postMessage.mock.calls[0]?.[0] as
-      | { requestId?: string }
-      | undefined;
+    const request = postMessage.mock.calls[0]?.[0] as { requestId?: string } | undefined;
     expect(request?.requestId).toBeTruthy();
 
     const messageHandler = messageHandlers[0];
@@ -326,19 +295,13 @@ describe("photo 3x4 workspace model helpers", () => {
 
     await expect(promise).resolves.toEqual(result);
     expect(clearTimeout).toHaveBeenCalledWith(41);
-    expect(removeEventListener).toHaveBeenCalledWith(
-      "message",
-      expect.any(Function),
-    );
+    expect(removeEventListener).toHaveBeenCalledWith("message", expect.any(Function));
     expect(remove).toHaveBeenCalledOnce();
   });
 
   it("creates a new object URL for every download and revokes it later", () => {
     vi.useFakeTimers();
-    const createObjectURL = vi
-      .fn()
-      .mockReturnValueOnce("blob:primeiro")
-      .mockReturnValueOnce("blob:segundo");
+    const createObjectURL = vi.fn().mockReturnValueOnce("blob:primeiro").mockReturnValueOnce("blob:segundo");
     const revokeObjectURL = vi.fn();
     const links: Array<{ href: string; download: string }> = [];
     vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
@@ -365,13 +328,27 @@ describe("photo 3x4 workspace model helpers", () => {
     downloadResult(result);
 
     expect(createObjectURL).toHaveBeenCalledTimes(2);
-    expect(links.map((link) => link.href)).toEqual([
-      "blob:primeiro",
-      "blob:segundo",
-    ]);
+    expect(links.map(link => link.href)).toEqual(["blob:primeiro", "blob:segundo"]);
     expect(revokeObjectURL).not.toHaveBeenCalled();
     vi.runAllTimers();
     expect(revokeObjectURL).toHaveBeenNthCalledWith(1, "blob:primeiro");
     expect(revokeObjectURL).toHaveBeenNthCalledWith(2, "blob:segundo");
+  });
+});
+
+describe("mergePhotoFiles", () => {
+  const photo = (name: string, content = "a") => new File([content], name, { type: "image/png" });
+
+  it("replaces a photo with the same name, appends the others and keeps the selected one", () => {
+    const current = [photo("ana.png"), photo("bia.png")];
+    const newer = photo("ANA.PNG", "nova");
+    const merged = mergePhotoFiles(current, [newer, photo("caio.png")], 1);
+    expect(merged.files.map(file => file.name)).toEqual(["ANA.PNG", "bia.png", "caio.png"]);
+    expect(merged.files[0]).toBe(newer);
+    expect(merged.selectedIndex).toBe(1);
+  });
+
+  it("selects the first photo of the first selection", () => {
+    expect(mergePhotoFiles([], [photo("ana.png"), photo("bia.png")], 0).selectedIndex).toBe(0);
   });
 });

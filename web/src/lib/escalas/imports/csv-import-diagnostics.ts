@@ -7,7 +7,10 @@ export class CsvImportDiagnosticsError extends EscalaError {
 
   constructor(code: string, message: string, issues: readonly CsvImportIssue[]) {
     super(422, code, message);
-    this.issues = [...new Map(issues.map(({ line, message: issue, branchCode }) =>
-      [JSON.stringify([line, issue, branchCode]), { line, message: issue, branchCode }])).values()];
+    this.issues = [
+      ...new Map(
+        issues.map(({ line, message: issue, branchCode }) => [JSON.stringify([line, issue, branchCode]), { line, message: issue, branchCode }]),
+      ).values(),
+    ];
   }
 }

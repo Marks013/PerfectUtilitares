@@ -3,10 +3,15 @@ import { previewEscalaRows } from "./import";
 
 const options = { branchCode: "02", startDate: "2026-11-02", defaultWeeklyHours: 42 as const };
 function report(weekday: string[], saturday = weekday) {
-  return [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"],
-    ["02.01 , ICARAIMA, CAIXA"], ["Horário:", "001", "-", "Referência sintética"],
+  return [
+    ["0001", "-", "Empresa sintética", "Pág.:", "1"],
+    ["Quadro de Horários"],
+    ["", "Nome", "Cargo", "Horário"],
+    ["02.01 , ICARAIMA, CAIXA"],
+    ["Horário:", "001", "-", "Referência sintética"],
     ["001", "-", "Pessoa sintética", "ENC. CAIXA", weekday[0], "-", weekday[1], weekday[2], "-", weekday[3]],
-    ["Sábado:", saturday[0], "-", saturday[1], saturday[2], "-", saturday[3]]];
+    ["Sábado:", saturday[0], "-", saturday[1], saturday[2], "-", saturday[3]],
+  ];
 }
 
 describe("FPRE136 classification contract", () => {
@@ -35,12 +40,19 @@ describe("FPRE136 classification contract", () => {
   it("distinguishes invalid weekday and Saturday times without echoing the file values", () => {
     const valid = ["07:00", "11:00", "00:00", "00:00"];
     const invalid = ["não é horário", "11:00", "00:00", "00:00"];
-    for (const [data, label] of [[report(invalid, valid), "dos dias úteis"], [report(valid, invalid), "de sábado"]] as const) {
+    for (const [data, label] of [
+      [report(invalid, valid), "dos dias úteis"],
+      [report(valid, invalid), "de sábado"],
+    ] as const) {
       const result = previewEscalaRows(data, options);
       expect(result.employees).toEqual([]);
-      expect(result.issues).toEqual([{
-        line: 6, message: `Horário ${label} inválido. Confira as entradas e saídas na origem (exemplo: 08:00).`, rejected: true,
-      }]);
+      expect(result.issues).toEqual([
+        {
+          line: 6,
+          message: `Horário ${label} inválido. Confira as entradas e saídas na origem (exemplo: 08:00).`,
+          rejected: true,
+        },
+      ]);
     }
   });
 });

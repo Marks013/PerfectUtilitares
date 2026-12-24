@@ -1,6 +1,7 @@
 import { jsonError, methodNotAllowed, requireAdmin } from "@/lib/api/security";
+import { db } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
 import { presenceAdminExportQuerySchema } from "@/lib/presence/schema";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,11 +54,7 @@ export async function GET(request: Request, context: RouteContext) {
   if (!guard.ok) return guard.response;
   const tenantId = guard.session.user.tenantId;
   if (!tenantId) {
-    return jsonError(
-      403,
-      "ADMIN_TENANT_REQUIRED",
-      "Vincule o administrador a uma empresa para exportar o evento.",
-    );
+    return jsonError(403, "ADMIN_TENANT_REQUIRED", "Vincule o administrador a uma empresa para exportar o evento.");
   }
 
   const query = presenceAdminExportQuerySchema.safeParse({
@@ -68,47 +65,25 @@ export async function GET(request: Request, context: RouteContext) {
   }
 
   const { eventId } = await context.params;
-  const event = await prisma.presenceEvent.findFirst({
-    where: { id: eventId, tenantId },
-    select: {
-      eventSlug: true,
-      guests: {
-        where:
-          query.data.status === "ALL"
-            ? undefined
-            : { rsvpStatus: query.data.status },
-        orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-        take: 10_001,
-        select: {
-          name: true,
-          email: true,
-          rsvpStatus: true,
-          adultCount: true,
-          childCount: true,
-          respondedAt: true,
-          // Um presente pode ter várias escolhas; `reservedGifts` guarda só a primeira pessoa.
-          giftReservations: {
-            orderBy: { gift: { position: "asc" } },
-            select: { gift: { select: { title: true } } },
-          },
-          deliveries: {
-            orderBy: { createdAt: "desc" },
-            take: 1,
-            select: {
-              kind: true,
-              status: true,
-              providerStatus: true,
-              providerEventAt: true,
-              sentAt: true,
-              deliveredAt: true,
-              openedAt: true,
-              clickedAt: true,
-            },
-          },
-        },
-      },
-    },
-  });
+  const event = await db.orm.public.PresenceEvent.where({ id: eventId, tenantId })
+    .select("eventSlug")
+    .include("guests", guests =>
+      (query.data.status === "ALL" ? guests : guests.where({ rsvpStatus: query.data.status }))
+        .orderBy([guest => guest.name.asc(), guest => guest.createdAt.asc()])
+        .limit(10_001)
+        .select("name", "email", "rsvpStatus", "adultCount", "childCount", "respondedAt")
+        // Um presente pode ter várias escolhas; `reservedGifts` guarda só a primeira pessoa.
+        .include("giftReservations", reservations =>
+          reservations.orderBy(reservation => reservation.gift.position.asc()).include("gift", gift => gift.select("title")),
+        )
+        .include("deliveries", deliveries =>
+          deliveries
+            .orderBy(delivery => delivery.createdAt.desc())
+            .limit(1)
+            .select("kind", "status", "providerStatus", "providerEventAt", "sentAt", "deliveredAt", "openedAt", "clickedAt"),
+        ),
+    )
+    .first();
   if (!event) {
     return jsonError(404, "EVENT_NOT_FOUND", "Evento não encontrado.");
   }
@@ -136,14 +111,12 @@ export async function GET(request: Request, context: RouteContext) {
       "Enviado em",
       "Entregue em",
     ],
-    ...event.guests.map((guest) => {
+    ...event.guests.map(guest => {
       const delivery = guest.deliveries[0];
       const providerAt = delivery?.providerEventAt?.getTime() ?? 0;
       const openedAt = delivery?.openedAt?.getTime() ?? 0;
       const clickedAt = delivery?.clickedAt?.getTime() ?? 0;
-      const providerStatus = clickedAt > providerAt && clickedAt >= openedAt
-        ? "clicked"
-        : openedAt > providerAt ? "opened" : delivery?.providerStatus;
+      const providerStatus = clickedAt > providerAt && clickedAt >= openedAt ? "clicked" : openedAt > providerAt ? "opened" : delivery?.providerStatus;
       return [
         guest.name,
         guest.email,
@@ -152,20 +125,16 @@ export async function GET(request: Request, context: RouteContext) {
         guest.childCount,
         guest.adultCount + guest.childCount,
         guest.respondedAt?.toISOString() ?? null,
-        guest.giftReservations.map(({ gift }) => gift.title).join(" | "),
+        guest.giftReservations.map(({ gift }) => requireRecord(gift).title).join(" | "),
         delivery ? deliveryKindLabel[delivery.kind] : null,
         delivery ? deliveryStatusLabel[delivery.status] : null,
-        providerStatus
-          ? providerStatusLabel[providerStatus] ?? "Atualizado"
-          : null,
+        providerStatus ? (providerStatusLabel[providerStatus] ?? "Atualizado") : null,
         delivery?.sentAt?.toISOString() ?? null,
         delivery?.deliveredAt?.toISOString() ?? null,
       ];
     }),
   ];
-  const csv = `\uFEFF${rows
-    .map((row) => row.map((value) => csvCell(value)).join(";"))
-    .join("\r\n")}`;
+  const csv = `\uFEFF${rows.map(row => row.map(value => csvCell(value)).join(";")).join("\r\n")}`;
 
   return new Response(csv, {
     headers: {

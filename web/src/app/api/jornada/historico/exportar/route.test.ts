@@ -1,29 +1,25 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn<() => Promise<unknown>>(async () => null),
-  findMany: vi.fn(),
-  audit: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({
   auth: mocks.auth,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $queryRaw: vi.fn(async () => [{ count: 1, resetAt: new Date(Date.now() + 60_000) }]),
-    jornadaValidation: { findMany: mocks.findMany },
-    auditLog: { create: mocks.audit },
-  },
-}));
+vi.mock("@/lib/db", async () => {
+  const fake = await import("@/test/db-fake");
+  // Contador compartilhado do limite de tentativas.
+  fake.dbFake.query.mockImplementation(async () => [{ count: 1, resetAt: new Date(Date.now() + 60_000) }]);
+  return fake;
+});
+const findMany = dbFake.models.JornadaValidation.all;
+const audit = dbFake.models.AuditLog.create;
 
 const routePath = "/api/jornada/historico/exportar";
 
@@ -86,26 +82,29 @@ describe("/api/jornada/historico/exportar route", () => {
       user: { name: "Operador", email: "operador@example.test" },
     };
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-    mocks.audit.mockClear();
-    mocks.findMany.mockClear();
+    audit.mockClear();
+    findMany.mockClear();
     mocks.auth.mockResolvedValueOnce({
       user: { id: userId, role, status: "ACTIVE" },
     });
-    mocks.findMany.mockImplementationOnce(
-      async ({ where }: {
+    findMany.mockImplementationOnce(
+      async ({
+        where,
+      }: {
         where: {
           id: { in: string[] };
           valido: boolean;
           userId?: string;
           createdAt?: { gte: Date };
         };
-      }) => [record].filter(
-        (row) =>
-          where.id.in.includes(row.id) &&
-          row.valido === where.valido &&
-          (where.userId === undefined || row.userId === where.userId) &&
-          (where.createdAt === undefined || row.createdAt >= where.createdAt.gte),
-      ),
+      }) =>
+        [record].filter(
+          row =>
+            where.id.in.includes(row.id) &&
+            row.valido === where.valido &&
+            (where.userId === undefined || row.userId === where.userId) &&
+            (where.createdAt === undefined || row.createdAt >= where.createdAt.gte),
+        ),
     );
 
     try {
@@ -120,46 +119,37 @@ describe("/api/jornada/historico/exportar route", () => {
       );
 
       expect(response.status).toBe(expectedStatus);
-      expect(mocks.findMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        where: {
-          id: { in: [id] },
-          valido: true,
-          createdAt: { gte: cutoff },
-          ...(role === "ADMIN" ? {} : { userId }),
-        },
-      }));
+      expect(findMany).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          where: {
+            id: { in: [id] },
+            valido: true,
+            createdAt: { gte: cutoff },
+            ...(role === "ADMIN" ? {} : { userId }),
+          },
+        }),
+      );
 
       if (expectedStatus === 200) {
         expect(response.headers.get("content-type")).toBe("application/pdf");
         const pdf = await PDFDocument.load(await response.arrayBuffer());
         expect(pdf.getPageCount()).toBeGreaterThan(0);
-        expect(mocks.audit).toHaveBeenCalledTimes(1);
+        expect(audit).toHaveBeenCalledExactlyOnceWith({
+          data: expect.objectContaining({ userId, action: "JORNADA_HISTORY_PDF_EXPORTED", metadata: { count: 1, ids: [id], pessoas: 1 } }),
+        });
       } else {
-        expect(mocks.audit).not.toHaveBeenCalled();
+        expect(audit).not.toHaveBeenCalled();
       }
     } finally {
       clock.mockRestore();
     }
   });
 
-  it.each([
-    { method: "POST", handler: POST },
-  ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+  it.each([{ method: "POST", handler: POST }])("rejects unauthenticated $method requests", async ({ method, handler }) => {
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
-  it.each([
-    { method: "GET", handler: GET, allow: "POST" },
-  ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+  it.each([{ method: "GET", handler: GET, allow: "POST" }])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

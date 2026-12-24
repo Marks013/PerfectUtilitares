@@ -1,33 +1,13 @@
 import { JORNADA_CONFIG } from "./default-rules";
-import {
-  calcularDuracaoMinutos,
-  formatarDuracao,
-  formatarDuracaoLegivel,
-  formatarIntervalo,
-  parseHorario,
-} from "./time";
-import type {
-  DiaValido,
-  JornadaExceptionInput,
-  JornadaRuleInput,
-  JornadaValidationResult,
-} from "./types";
+import { calcularDuracaoMinutos, formatarDuracao, formatarDuracaoLegivel, formatarIntervalo, parseHorario } from "./time";
+import type { DiaValido, JornadaExceptionInput, JornadaRuleInput, JornadaValidationResult } from "./types";
 
 function sameDuration(ruleDuration: number, duration: number): boolean {
   return ruleDuration === duration;
 }
 
-export function getRule(
-  rules: JornadaRuleInput[],
-  duracaoMinutos: number,
-  tipoDia: DiaValido,
-) {
-  return rules.find(
-    (rule) =>
-      rule.active !== false &&
-      sameDuration(rule.duracaoMinutos, duracaoMinutos) &&
-      rule.diasValidos.includes(tipoDia),
-  );
+export function getRule(rules: JornadaRuleInput[], duracaoMinutos: number, tipoDia: DiaValido) {
+  return rules.find(rule => rule.active !== false && sameDuration(rule.duracaoMinutos, duracaoMinutos) && rule.diasValidos.includes(tipoDia));
 }
 
 export function createUnmatchedDurationMessages(
@@ -36,18 +16,13 @@ export function createUnmatchedDurationMessages(
   tipoDia: DiaValido,
   periodos: readonly [number] | readonly [number, number],
 ): string[] {
-  const ativas = rules.filter(
-    (rule) => rule.active !== false && rule.diasValidos.includes(tipoDia),
-  );
-  const duracoes = [...new Set(ativas.map((rule) => rule.duracaoMinutos))]
-    .sort((a, b) => a - b);
-  const messages = [
-    `Total informado: ${formatarDuracao(duracaoMinutos)}. Não existe regra ativa para esta duração neste tipo de dia.`,
-  ];
+  const ativas = rules.filter(rule => rule.active !== false && rule.diasValidos.includes(tipoDia));
+  const duracoes = [...new Set(ativas.map(rule => rule.duracaoMinutos))].sort((a, b) => a - b);
+  const messages = [`Total informado: ${formatarDuracao(duracaoMinutos)}. Não existe regra ativa para esta duração neste tipo de dia.`];
   if (!duracoes.length) return messages;
 
-  const distance = Math.min(...duracoes.map((total) => Math.abs(total - duracaoMinutos)));
-  const nearestRules = ativas.filter((rule) => Math.abs(rule.duracaoMinutos - duracaoMinutos) === distance);
+  const distance = Math.min(...duracoes.map(total => Math.abs(total - duracaoMinutos)));
+  const nearestRules = ativas.filter(rule => Math.abs(rule.duracaoMinutos - duracaoMinutos) === distance);
   if (nearestRules.length === 1) {
     const [reference] = nearestRules;
     const limite = reference.limitePeriodoMinutos;
@@ -65,11 +40,7 @@ export function createUnmatchedDurationMessages(
   return messages;
 }
 
-export function createError(
-  mensagem: string,
-  tipoDia: DiaValido,
-  horariosNormalizado: string,
-): JornadaValidationResult {
+export function createError(mensagem: string, tipoDia: DiaValido, horariosNormalizado: string): JornadaValidationResult {
   return {
     valido: false,
     mensagem,
@@ -81,7 +52,7 @@ export function createError(
 export function extractFirstAndLast(horariosNormalizado: string) {
   const parsed = horariosNormalizado.split(" ").map(parseHorario);
 
-  if (parsed.length < 2 || parsed.some((value) => value == null)) {
+  if (parsed.length < 2 || parsed.some(value => value == null)) {
     return null;
   }
 
@@ -92,10 +63,7 @@ export function extractFirstAndLast(horariosNormalizado: string) {
 }
 
 /** As duas jornadas são de dias seguidos: a segunda sempre começa no dia depois da primeira. */
-export function calcularInterjornadaMinutos(
-  primeira: { first: number; last: number },
-  segunda: { first: number },
-) {
+export function calcularInterjornadaMinutos(primeira: { first: number; last: number }, segunda: { first: number }) {
   const viraMeiaNoite = primeira.last < primeira.first;
   const descanso = segunda.first - primeira.last + (viraMeiaNoite ? 0 : 24 * 60);
   return Math.max(0, descanso);
@@ -117,7 +85,7 @@ export function createPeriodosMessage(periodo1: number, periodo2: number): strin
 
 export function createFormatoDetalhadoMessage(horariosNormalizado: string, mensagem: string) {
   const pontos = horariosNormalizado.split(" ");
-  const invalido = pontos.find((ponto) => parseHorario(ponto) == null);
+  const invalido = pontos.find(ponto => parseHorario(ponto) == null);
   const detalhes: string[] = [];
 
   if (pontos.length >= 2) {
@@ -125,9 +93,7 @@ export function createFormatoDetalhadoMessage(horariosNormalizado: string, mensa
     const fim1 = parseHorario(pontos[1]);
     detalhes.push(
       inicio1 != null && fim1 != null && inicio1 < fim1
-        ? `Primeiro período trabalhado: ${formatarDuracaoLegivel(
-            calcularDuracaoMinutos(inicio1, fim1),
-          )}`
+        ? `Primeiro período trabalhado: ${formatarDuracaoLegivel(calcularDuracaoMinutos(inicio1, fim1))}`
         : "Primeiro período: não calculado",
     );
   }
@@ -137,9 +103,7 @@ export function createFormatoDetalhadoMessage(horariosNormalizado: string, mensa
     const fim2 = parseHorario(pontos[3]);
     detalhes.push(
       inicio2 != null && fim2 != null && inicio2 < fim2
-        ? `Segundo período trabalhado: ${formatarDuracaoLegivel(
-            calcularDuracaoMinutos(inicio2, fim2),
-          )}`
+        ? `Segundo período trabalhado: ${formatarDuracaoLegivel(calcularDuracaoMinutos(inicio2, fim2))}`
         : "Segundo período: não calculado",
     );
   }
@@ -159,17 +123,11 @@ export function addPeriodosDetalhe(erros: string[], periodosDetalhe: string): st
   return [...erros, periodosDetalhe].join("\n");
 }
 
-export function findAuthorizedException(
-  exceptions: JornadaExceptionInput[],
-  tipoDia: DiaValido,
-  horariosNormalizado: string,
-) {
-  return exceptions.find((exception) => {
+export function findAuthorizedException(exceptions: JornadaExceptionInput[], tipoDia: DiaValido, horariosNormalizado: string) {
+  return exceptions.find(exception => {
     if (exception.active === false) return false;
 
-    return tipoDia === "sabado"
-      ? exception.sabadoNormalizado === horariosNormalizado
-      : exception.horariosNormalizado === horariosNormalizado;
+    return tipoDia === "sabado" ? exception.sabadoNormalizado === horariosNormalizado : exception.horariosNormalizado === horariosNormalizado;
   });
 }
 
@@ -190,10 +148,7 @@ export function buildExceptionResult({
 }): JornadaValidationResult {
   const duracaoCalculada = formatarDuracao(duracaoMinutos);
   const nome = exception.nome?.trim() || "exceção autorizada";
-  const horasSemanais =
-    tipoDia === "util" && duracaoMinutos === 480 && exception.sabadoNormalizado
-      ? 44
-      : undefined;
+  const horasSemanais = tipoDia === "util" && duracaoMinutos === 480 && exception.sabadoNormalizado ? 44 : undefined;
 
   return {
     valido: true,
@@ -203,8 +158,7 @@ export function buildExceptionResult({
     codigo: buscarCodigo?.(horariosNormalizado) ?? undefined,
     horasSemanais,
     horasMensais: horasSemanais ? horasSemanais * 5 : undefined,
-    intervalo:
-      intervaloMinutos == null ? undefined : formatarIntervalo(intervaloMinutos),
+    intervalo: intervaloMinutos == null ? undefined : formatarIntervalo(intervaloMinutos),
     horariosNormalizado,
     excecaoId: exception.id,
   };

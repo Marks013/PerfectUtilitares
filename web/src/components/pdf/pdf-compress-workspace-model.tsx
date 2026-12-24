@@ -3,15 +3,12 @@
 // PERFECT_PDF_REVALIDATION_V1_2
 // PERFECT_PDF_ADAPTIVE_V4_2
 
-import type {
-  CompressionColorMode,
-  CompressionMethod,
-  PdfCompressionAnalysis,
-} from "@/lib/pdf/client-compression-analysis";
+import type { CompressionColorMode, CompressionMethod, PdfCompressionAnalysis } from "@/lib/pdf/client-compression-analysis";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
-import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
+import { MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
+import { readApiError, formatBytes } from "./pdf-client";
 
-export { readApiError, formatBytes, triggerDownload };
+export { readApiError, formatBytes };
 
 export type CompressionQuality = "AUTOMATIC" | "SCREEN" | "BALANCED" | "PRINT";
 export type CompressionColorPolicy = "KEEP_DETECTED" | CompressionColorMode;
@@ -42,14 +39,9 @@ export type CompressionSettings = {
   userOverrides: CompressionOverrides;
 };
 
-export type CompressionSettingsPatch = Partial<
-  Pick<CompressionSettings, keyof CompressionOverrides>
->;
+export type CompressionSettingsPatch = Partial<Pick<CompressionSettings, keyof CompressionOverrides>>;
 
-export function applyCompressionSettingsPatch(
-  current: CompressionSettings,
-  next: CompressionSettingsPatch,
-): CompressionSettings {
+export function applyCompressionSettingsPatch(current: CompressionSettings, next: CompressionSettingsPatch): CompressionSettings {
   return {
     ...current,
     ...next,
@@ -140,14 +132,7 @@ export type PdfJob = {
 };
 
 export type WorkState = {
-  phase:
-    | "IDLE"
-    | "UPLOADING"
-    | "QUEUED"
-    | "RUNNING"
-    | "SUCCEEDED"
-    | "UNCHANGED"
-    | "PARTIAL";
+  phase: "IDLE" | "UPLOADING" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "UNCHANGED" | "PARTIAL";
   progress: number;
   detail: string;
 };
@@ -158,22 +143,11 @@ type PdfCompressionCompletion = {
   autoDownload: boolean;
 };
 
-export function resolveCompressionCompletion(
-  outputs: readonly PdfOutput[],
-  errorCode?: string | null,
-): PdfCompressionCompletion {
-  const outcomes = outputs.map(
-    (output) => output.metadata?.compression?.outcome,
-  );
+export function resolveCompressionCompletion(outputs: readonly PdfOutput[], errorCode?: string | null): PdfCompressionCompletion {
+  const outcomes = outputs.map(output => output.metadata?.compression?.outcome);
   const partial = errorCode === "PDF_COMPRESSION_PARTIAL";
-  const allCompressed =
-    !partial &&
-    outcomes.length > 0 &&
-    outcomes.every((outcome) => outcome === "COMPRESSED");
-  const allUnchanged =
-    !partial &&
-    outcomes.length > 0 &&
-    outcomes.every((outcome) => outcome === "UNCHANGED");
+  const allCompressed = !partial && outcomes.length > 0 && outcomes.every(outcome => outcome === "COMPRESSED");
+  const allUnchanged = !partial && outcomes.length > 0 && outcomes.every(outcome => outcome === "UNCHANGED");
 
   if (partial) {
     return {
@@ -255,6 +229,17 @@ export function getFileKey(file: File) {
   return `${file.name}-${file.size}-${file.lastModified}`;
 }
 
+export const fileLimitMessage = `Comprima até ${MAX_PDF_JOB_FILES} PDFs por vez.`;
+
+/** What stops the whole selection from being compressed together. */
+export function getCompressionSelectionError(files: readonly File[]) {
+  if (files.length > MAX_PDF_JOB_FILES) return fileLimitMessage;
+  if (files.reduce((sum, file) => sum + file.size, 0) > 500 * 1024 * 1024) {
+    return "O conjunto de arquivos ultrapassa o limite total de 500 MB.";
+  }
+  return null;
+}
+
 export function getContentKindLabel(analysis: PdfCompressionAnalysis) {
   if (analysis.contentKind === "VECTOR") return "Texto e vetores";
   if (analysis.contentKind === "MIXED") return "Conteúdo misto";
@@ -263,7 +248,7 @@ export function getContentKindLabel(analysis: PdfCompressionAnalysis) {
 }
 
 export function getColorModeLabel(colorMode: CompressionColorPolicy) {
-  return COLOR_OPTIONS.find((option) => option.value === colorMode)?.label;
+  return COLOR_OPTIONS.find(option => option.value === colorMode)?.label;
 }
 
 export function getMedianRounded(values: number[]) {
@@ -278,13 +263,8 @@ export function getMedianRounded(values: number[]) {
 
 export function getDetectedDpiLabel(analysis: PdfCompressionAnalysis) {
   if (analysis.sourceDpi === null) return "Não se aplica";
-  if (
-    analysis.minimumDpi !== null &&
-    analysis.maximumDpi !== null &&
-    analysis.maximumDpi - analysis.minimumDpi >= 20
-  ) {
+  if (analysis.minimumDpi !== null && analysis.maximumDpi !== null && analysis.maximumDpi - analysis.minimumDpi >= 20) {
     return `${analysis.minimumDpi}–${analysis.maximumDpi} DPI`;
   }
   return `${analysis.sourceDpi} DPI`;
 }
-

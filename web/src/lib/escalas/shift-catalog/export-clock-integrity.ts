@@ -9,14 +9,17 @@ export function readImportedClockMarks(value: string): TurnoClockMarks | null {
   const periods = value.trim().split(/\s*\/\s*/);
   if (periods.length === 1) periods.push("00:00-00:00");
   if (periods.length !== 2) return null;
-  const marks = periods.join(" ").replace(/\s*-\s*/g, " ").split(/\s+/);
-  return readTurnoClockMarks((marks[0] === "00:00" && marks[1] === "00:00"
-    ? [...marks.slice(2), "00:00", "00:00"] : marks).join(" "));
+  const marks = periods
+    .join(" ")
+    .replace(/\s*-\s*/g, " ")
+    .split(/\s+/);
+  return readTurnoClockMarks((marks[0] === "00:00" && marks[1] === "00:00" ? [...marks.slice(2), "00:00", "00:00"] : marks).join(" "));
 }
 
 function workedDayTypes(dates: readonly string[]) {
   // With no saved WORK, the export reference is the regular clock.
-  let weekday = dates.length === 0, saturday = false;
+  let weekday = dates.length === 0,
+    saturday = false;
   for (const date of dates) {
     if (dayOfWeek(date) === 5) saturday = true;
     else weekday = true;

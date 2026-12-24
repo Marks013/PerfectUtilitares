@@ -1,11 +1,9 @@
 import "dotenv/config";
-import { PrismaClient } from "../src/generated/prisma/client";
-import { createPrismaAdapter } from "../src/lib/prisma-adapter";
+import { db } from "../src/lib/db";
 import { DEFAULT_JORNADA_RULES } from "../src/lib/jornada/default-rules";
 import { ensureBootstrapAdmin } from "../src/lib/system/seed-admin";
 import { DEFAULT_UNIMED_EXCLUSION_REASONS } from "../src/lib/unimed/defaults";
 
-const prisma = new PrismaClient({ adapter: createPrismaAdapter() });
 const LEGACY_JORNADA_RULE_NAMES = [
   "Jornada Parcial 04:00",
   "Jornada de 04:20",
@@ -138,8 +136,9 @@ async function main() {
     .toLowerCase();
   const adminPassword =
     process.env.ADMIN_PASSWORD ?? process.env.SEED_ADMIN_PASSWORD;
-  const tenant = await prisma.tenant.upsert({
-    where: { slug: process.env.DEFAULT_TENANT_SLUG ?? "principal" },
+  const orm = db.orm.public;
+  const tenant = await orm.Tenant.select("id").upsert({
+    conflictOn: ["slug"],
     create: {
       name: process.env.DEFAULT_TENANT_NAME ?? "Principal",
       slug: process.env.DEFAULT_TENANT_SLUG ?? "principal",
@@ -149,15 +148,15 @@ async function main() {
     },
   });
 
-  const { user: admin } = await ensureBootstrapAdmin(prisma, {
+  const { user: admin } = await ensureBootstrapAdmin(db, {
     email: adminEmail,
     password: adminPassword,
     tenantId: tenant.id,
   });
 
   if (admin.role === "ADMIN" && admin.status === "ACTIVE") {
-    await prisma.unimedUserAccess.upsert({
-      where: { userId: admin.id },
+    await orm.UnimedUserAccess.upsert({
+      conflictOn: ["userId"],
       create: {
         userId: admin.id,
         tenantId: tenant.id,
@@ -171,10 +170,8 @@ async function main() {
   }
 
   for (const branch of UNIMED_BRANCH_DOCUMENT_METADATA) {
-    await prisma.unimedBranch.upsert({
-      where: {
-        tenantId_code: { tenantId: tenant.id, code: branch.code },
-      },
+    await orm.UnimedBranch.upsert({
+      conflictOn: ["tenantId", "code"],
       create: {
         tenantId: tenant.id,
         ...branch,
@@ -190,13 +187,8 @@ async function main() {
   }
 
   for (const reason of DEFAULT_UNIMED_EXCLUSION_REASONS) {
-    await prisma.unimedExclusionReason.upsert({
-      where: {
-        tenantId_code: {
-          tenantId: tenant.id,
-          code: reason.code,
-        },
-      },
+    await orm.UnimedExclusionReason.upsert({
+      conflictOn: ["tenantId", "code"],
       create: {
         tenantId: tenant.id,
         code: reason.code,
@@ -209,24 +201,22 @@ async function main() {
 
   for (const { id: _id, ...rule } of DEFAULT_JORNADA_RULES) {
     const { limitePeriodoMinutos: _limitePeriodoMinutos, ...seededRule } = rule;
-    await prisma.jornadaRule.upsert({
-      where: { nome: rule.nome },
+    await orm.JornadaRule.upsert({
+      conflictOn: ["nome"],
       create: rule,
       update: { ...seededRule, active: true },
     });
   }
 
-  await prisma.jornadaRule.deleteMany({
-    where: { nome: { in: LEGACY_JORNADA_RULE_NAMES } },
-  });
+  await orm.JornadaRule.where((row) => row.nome.in(LEGACY_JORNADA_RULE_NAMES)).deleteAndCount();
 }
 
 main()
   .then(async () => {
-    await prisma.$disconnect();
+    await db.close();
   })
   .catch(async (error) => {
     console.error(error);
-    await prisma.$disconnect();
+    await db.close();
     process.exit(1);
   });

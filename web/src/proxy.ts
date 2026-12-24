@@ -9,10 +9,17 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const COMPRESSIBLE_JSON_PATHS = new Set([
   "/api/escalas",
   "/api/escalas/approved-policy",
+  "/api/escalas/criacao",
+  "/api/escalas/equipe",
   "/api/escalas/feriados",
   "/api/escalas/fixed-rest-changes",
+  "/api/escalas/folgas-feriado",
+  "/api/escalas/geracao",
   "/api/escalas/holiday-work-hours",
+  "/api/escalas/publicacao",
+  "/api/escalas/rascunho",
   "/api/escalas/revisoes",
+  "/api/escalas/sincronizacao",
   "/api/escalas/turnos",
   "/api/escalas/turnos/opcoes",
   "/api/escalas/workforce",
@@ -32,9 +39,7 @@ function keepsRequestType(request: NextRequest) {
 
 function requestIdFor(request: NextRequest) {
   const received = request.headers.get("x-request-id")?.trim();
-  return received && REQUEST_ID_PATTERN.test(received)
-    ? received
-    : crypto.randomUUID();
+  return received && REQUEST_ID_PATTERN.test(received) ? received : crypto.randomUUID();
 }
 
 function nonce() {
@@ -43,8 +48,7 @@ function nonce() {
 }
 
 function contentSecurityPolicy(value: string) {
-  const developmentEval =
-    process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
+  const developmentEval = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
 
   return [
     "default-src 'self'",
@@ -73,14 +77,15 @@ export function proxy(request: NextRequest) {
   requestHeaders.set("x-request-id", requestId);
 
   const pathname = request.nextUrl.pathname;
-  const disabled = !isEventsEnabled() && isEventsPath(pathname)
-    ? NextResponse.json(
-        { error: "O módulo Eventos está temporariamente desativado.", code: "EVENTS_DISABLED" },
-        { status: 503, headers: { "Cache-Control": "no-store" } },
-      )
-    : isReajusteSalarialPath(pathname)
-      ? reajusteDisabledResponse()
-      : null;
+  const disabled =
+    !isEventsEnabled() && isEventsPath(pathname)
+      ? NextResponse.json(
+          { error: "O módulo Eventos está temporariamente desativado.", code: "EVENTS_DISABLED" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        )
+      : isReajusteSalarialPath(pathname)
+        ? reajusteDisabledResponse()
+        : null;
   const response = disabled ?? NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("x-request-id", requestId);

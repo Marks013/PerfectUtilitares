@@ -5,13 +5,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import {
-  codigoJornadaSchema,
-  type CodigoJornadaFormInput,
-  type CodigoJornadaFormValues,
-} from "@/lib/codigos/schema";
+import { codigoJornadaSchema, type CodigoJornadaFormInput, type CodigoJornadaFormValues } from "@/lib/codigos/schema";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
+import { LabelField } from "@/components/ui/field";
 
 type CodigoJornada = {
   id: string;
@@ -44,19 +43,15 @@ const defaultValues: CodigoJornadaFormInput = {
 
 const importErrorsPerPage = 20;
 
-const getErrorMessage = (response: Response, fallback = "Falha ao salvar código") =>
-  readResponseErrorMessage(response, fallback);
+const getErrorMessage = (response: Response, fallback = "Falha ao salvar código") => readResponseErrorMessage(response, fallback);
 
-export function CodigoJornadaManager({
-  initialPage,
-}: {
-  initialPage: CodigoPage;
-}) {
+export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage }) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [searchText, setSearchText] = useState("");
   const [list, setList] = useState({ query: "", page: 1 });
   const [editingId, setEditingId] = useState<string | null>(null);
+  const editorVersion = useRef(0);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importErrorPage, setImportErrorPage] = useState(0);
   const codigosQuery = useQuery({
@@ -72,42 +67,27 @@ export function CodigoJornadaManager({
         signal,
       });
       if (!response.ok) {
-        throw new Error(
-          await getErrorMessage(
-            response,
-            "Não foi possível carregar os códigos.",
-          ),
-        );
+        throw new Error(await getErrorMessage(response, "Não foi possível carregar os códigos."));
       }
       return (await response.json()) as CodigoPage;
     },
   });
   const results = codigosQuery.data;
 
-  const form = useForm<
-    CodigoJornadaFormInput,
-    unknown,
-    CodigoJornadaFormValues
-  >({
+  const form = useForm<CodigoJornadaFormInput, unknown, CodigoJornadaFormValues>({
     resolver: zodResolver(codigoJornadaSchema),
     defaultValues,
   });
 
-  const refreshCodes = () =>
-    queryClient.invalidateQueries({ queryKey: ["jornada-codigos"] });
+  const refreshCodes = () => queryClient.invalidateQueries({ queryKey: ["jornada-codigos"] });
 
   const saveMutation = useMutation({
-    mutationFn: async (values: CodigoJornadaFormValues) => {
-      const response = await fetch(
-        editingId
-          ? `/api/jornada/codigos/${editingId}`
-          : "/api/jornada/codigos",
-        {
-          method: editingId ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(values),
-        },
-      );
+    mutationFn: async ({ id, values }: { id: string | null; values: CodigoJornadaFormValues; version: number }) => {
+      const response = await fetch(id ? `/api/jornada/codigos/${id}` : "/api/jornada/codigos", {
+        method: id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
 
       if (!response.ok) {
         throw new Error(await getErrorMessage(response));
@@ -115,9 +95,9 @@ export function CodigoJornadaManager({
 
       return (await response.json()) as CodigoJornada;
     },
-    onSuccess() {
-      setEditingId(null);
-      form.reset(defaultValues);
+    onSuccess(_codigo, { version }) {
+      // Outro código pode ter sido aberto enquanto este era salvo: o que está na tela fica.
+      if (editorVersion.current === version) newCodigo();
       void refreshCodes();
     },
   });
@@ -144,6 +124,8 @@ export function CodigoJornadaManager({
   });
 
   const importMutation = useMutation({
+    // O resumo do arquivo anterior não pode parecer o resultado deste.
+    onMutate: () => setImportResult(null),
     mutationFn: async () => {
       const file = fileRef.current?.files?.[0];
       if (!file) {
@@ -172,6 +154,7 @@ export function CodigoJornadaManager({
   });
 
   function editCodigo(codigo: CodigoJornada) {
+    editorVersion.current += 1;
     setEditingId(codigo.id);
     form.reset({
       codigo: codigo.codigo,
@@ -180,24 +163,21 @@ export function CodigoJornadaManager({
   }
 
   function newCodigo() {
+    editorVersion.current += 1;
     setEditingId(null);
     form.reset(defaultValues);
   }
 
-  const submit = form.handleSubmit((values) => saveMutation.mutate(values));
+  const submit = form.handleSubmit(values => saveMutation.mutate({ id: editingId, values, version: editorVersion.current }));
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
       <div className="space-y-4">
         <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold app-text">
-                {editingId ? "Editar código" : "Novo código"}
-              </h2>
-              <p className="mt-1 text-sm app-text-muted">
-                Cadastro manual para consulta na validação.
-              </p>
+              <h2 className="text-base font-semibold app-text">{editingId ? "Editar código" : "Novo código"}</h2>
+              <p className="mt-1 text-sm app-text-muted">Cadastro manual para consulta na validação.</p>
             </div>
             {editingId ? (
               <button
@@ -212,43 +192,22 @@ export function CodigoJornadaManager({
           </div>
 
           <form onSubmit={submit} className="mt-5 space-y-4">
-            <label className="block text-sm font-medium app-text">
-              Código
-              <input
-                {...form.register("codigo")}
-                className={`${textFieldClass} app-disabled-surface`}
-              />
-            </label>
+            <LabelField label="Código">
+              <input {...form.register("codigo")} className={`${textFieldClass} app-disabled-surface`} />
+            </LabelField>
 
-            <label className="block text-sm font-medium app-text">
-              Horários
-              <input
-                {...form.register("horariosOriginal")}
-                placeholder="08:00 12:00 13:00 17:00"
-                className={`${textFieldClass} app-disabled-surface`}
-              />
-            </label>
+            <LabelField label="Horários">
+              <input {...form.register("horariosOriginal")} placeholder="08:00 12:00 13:00 17:00" className={`${textFieldClass} app-disabled-surface`} />
+            </LabelField>
 
-            {Object.values(form.formState.errors).length ? (
-              <p className={dangerNotice}>
-                Informe código e 2 ou 4 horários no formato HH:MM.
-              </p>
-            ) : null}
+            {Object.values(form.formState.errors).length ? <p className={dangerNotice}>Informe código e 2 ou 4 horários no formato HH:MM.</p> : null}
 
-            {saveMutation.isError ? (
-              <p className={dangerNotice}>
-                {saveMutation.error.message}
-              </p>
-            ) : null}
+            {saveMutation.isError ? <p className={dangerNotice}>{clientErrorMessage(saveMutation.error)}</p> : null}
 
-            <button
-              type="submit"
-              disabled={saveMutation.isPending}
-              className="inline-flex w-full items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
-            >
+            <Button type="submit" disabled={saveMutation.isPending} variant="action" className="w-full">
               <Save className="size-4" aria-hidden="true" />
               {saveMutation.isPending ? "Salvando..." : "Salvar"}
-            </button>
+            </Button>
           </form>
         </section>
 
@@ -273,44 +232,29 @@ export function CodigoJornadaManager({
             </button>
           </div>
 
-          {importMutation.isError ? (
-            <p className={`mt-3 ${dangerNotice}`}>
-              {importMutation.error.message}
-            </p>
-          ) : null}
+          {importMutation.isError ? <p className={`mt-3 ${dangerNotice}`}>{clientErrorMessage(importMutation.error)}</p> : null}
 
           {importResult ? (
             <div className="mt-3 space-y-2 text-sm app-text-muted">
               <p role="status">
-                {importResult.totalLido} lidas · {importResult.importados} salvas
-                · {importResult.repetidos ?? 0} repetidas · {importResult.ignorados} ignoradas
-                · {importResult.conflitantes ?? 0} com códigos conflitantes
-                · {importResult.erros.length - (importResult.conflitantes ?? 0)} com outros erros
+                {importResult.totalLido} lidas · {importResult.importados} salvas · {importResult.repetidos ?? 0} repetidas · {importResult.ignorados} ignoradas
+                · {importResult.conflitantes ?? 0} com códigos conflitantes · {importResult.erros.length - (importResult.conflitantes ?? 0)} com outros erros
               </p>
               {importResult.erros.length > 0 && (
                 <details className="app-radius-md border app-border p-3">
-                  <summary className="cursor-pointer font-medium app-text">
-                    Conferir as linhas com erro
-                  </summary>
+                  <summary className="cursor-pointer font-medium app-text">Conferir as linhas com erro</summary>
                   <ul className="mt-2 list-disc space-y-1 pl-5">
-                    {importResult.erros
-                      .slice(
-                        importErrorPage * importErrorsPerPage,
-                        (importErrorPage + 1) * importErrorsPerPage,
-                      )
-                      .map(({ linha, mensagem }) => (
-                        <li key={linha}>
-                          <strong>Linha {linha}:</strong> {mensagem}
-                        </li>
-                      ))}
+                    {importResult.erros.slice(importErrorPage * importErrorsPerPage, (importErrorPage + 1) * importErrorsPerPage).map(({ linha, mensagem }) => (
+                      <li key={linha}>
+                        <strong>Linha {linha}:</strong> {mensagem}
+                      </li>
+                    ))}
                   </ul>
                   {importResult.erros.length > importErrorsPerPage && (
                     <Pagination
                       page={importErrorPage + 1}
-                      pageCount={Math.ceil(
-                        importResult.erros.length / importErrorsPerPage,
-                      )}
-                      onPage={(page) => setImportErrorPage(page - 1)}
+                      pageCount={Math.ceil(importResult.erros.length / importErrorsPerPage)}
+                      onPage={page => setImportErrorPage(page - 1)}
                       label="Páginas de erros da importação"
                     />
                   )}
@@ -324,23 +268,16 @@ export function CodigoJornadaManager({
       <section className="overflow-hidden app-radius-lg border app-border app-bg-card app-shadow">
         <form
           className="flex flex-wrap items-end gap-2 p-4"
-          onSubmit={(event) => {
+          onSubmit={event => {
             event.preventDefault();
             const query = searchText.trim();
-            if (list.query === query && list.page === 1)
-              void codigosQuery.refetch();
+            if (list.query === query && list.page === 1) void codigosQuery.refetch();
             else setList({ query, page: 1 });
           }}
         >
           <label className="min-w-0 flex-1 text-sm font-medium app-text">
             Buscar por código ou horário
-            <input
-              type="search"
-              value={searchText}
-              maxLength={80}
-              onChange={(event) => setSearchText(event.currentTarget.value)}
-              className={textFieldClass}
-            />
+            <input type="search" value={searchText} maxLength={80} onChange={event => setSearchText(event.currentTarget.value)} className={textFieldClass} />
           </label>
           <button type="submit" className={tableControlClass}>
             Buscar
@@ -360,7 +297,7 @@ export function CodigoJornadaManager({
         </form>
         {codigosQuery.isError && (
           <p role="alert" className="px-4 pb-3 text-sm app-text-danger">
-            {codigosQuery.error.message}
+            {clientErrorMessage(codigosQuery.error)}
           </p>
         )}
         {codigosQuery.isPending && (
@@ -371,9 +308,7 @@ export function CodigoJornadaManager({
         {results && (
           <>
             <p role="status" className="px-4 pb-3 text-sm app-text-muted">
-              {results.total > 0
-                ? `${results.total} ${results.total === 1 ? "código encontrado" : "códigos encontrados"}`
-                : "Nenhum código encontrado."}
+              {results.total > 0 ? `${results.total} ${results.total === 1 ? "código encontrado" : "códigos encontrados"}` : "Nenhum código encontrado."}
             </p>
             {results.codigos.length > 0 && (
               <div className="overflow-x-auto">
@@ -387,14 +322,10 @@ export function CodigoJornadaManager({
                     </tr>
                   </thead>
                   <tbody>
-                    {results.codigos.map((codigo) => (
+                    {results.codigos.map(codigo => (
                       <tr key={codigo.id} className="border-t app-border">
-                        <td className="px-4 py-3 font-medium app-text">
-                          {codigo.codigo}
-                        </td>
-                        <td className="px-4 py-3">
-                          {codigo.horariosNormalizado}
-                        </td>
+                        <td className="px-4 py-3 font-medium app-text">{codigo.codigo}</td>
+                        <td className="px-4 py-3">{codigo.horariosNormalizado}</td>
                         <td className="px-4 py-3">{codigo.origem}</td>
                         <td className="px-4 py-3">
                           <div className="flex justify-end gap-2">
@@ -428,9 +359,7 @@ export function CodigoJornadaManager({
                 <Pagination
                   page={results.page}
                   pageCount={results.pageCount}
-                  onPage={(page) =>
-                    setList((previous) => ({ ...previous, page }))
-                  }
+                  onPage={page => setList(previous => ({ ...previous, page }))}
                   label="Páginas de códigos"
                 />
               </div>
@@ -438,52 +367,24 @@ export function CodigoJornadaManager({
           </>
         )}
 
-        {deleteMutation.isError ? (
-          <p className={`m-4 ${dangerNotice}`}>
-            {deleteMutation.error.message}
-          </p>
-        ) : null}
+        {deleteMutation.isError ? <p className={`m-4 ${dangerNotice}`}>{clientErrorMessage(deleteMutation.error)}</p> : null}
       </section>
     </div>
   );
 }
 
-const tableControlClass =
-  "app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface disabled:opacity-50";
+const tableControlClass = "app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface disabled:opacity-50";
 
-function Pagination({
-  page,
-  pageCount,
-  onPage,
-  label,
-}: {
-  page: number;
-  pageCount: number;
-  onPage: (page: number) => void;
-  label: string;
-}) {
+function Pagination({ page, pageCount, onPage, label }: { page: number; pageCount: number; onPage: (page: number) => void; label: string }) {
   return (
-    <nav
-      aria-label={label}
-      className="mt-3 flex flex-wrap items-center gap-2 text-sm app-text-muted"
-    >
-      <button
-        type="button"
-        className={tableControlClass}
-        disabled={page <= 1}
-        onClick={() => onPage(page - 1)}
-      >
+    <nav aria-label={label} className="mt-3 flex flex-wrap items-center gap-2 text-sm app-text-muted">
+      <button type="button" className={tableControlClass} disabled={page <= 1} onClick={() => onPage(page - 1)}>
         Anterior
       </button>
       <span>
         Página {page} de {pageCount}
       </span>
-      <button
-        type="button"
-        className={tableControlClass}
-        disabled={page >= pageCount}
-        onClick={() => onPage(page + 1)}
-      >
+      <button type="button" className={tableControlClass} disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
         Próxima
       </button>
     </nav>

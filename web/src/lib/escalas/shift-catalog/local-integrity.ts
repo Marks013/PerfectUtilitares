@@ -12,20 +12,28 @@ function signature(shift: EscalaShift) {
 
 export function localShiftMealIssue(shift: Pick<EscalaShift, "segments">, context: TurnoMealContext = {}) {
   const paid = shift.segments.filter(segment => segment.kind !== "BREAK");
-  const longestGap = paid.reduce((max, segment, i) => i ? Math.max(max, segment.start - paid[i - 1].end) : max, 0);
-  return turnoMealIssue(paid.reduce((total, segment) => total + segment.end - segment.start, 0), longestGap,
-    Boolean(context.simulation), Boolean(context.allowShortMealSimulation));
+  const longestGap = paid.reduce((max, segment, i) => (i ? Math.max(max, segment.start - paid[i - 1].end) : max), 0);
+  return turnoMealIssue(
+    paid.reduce((total, segment) => total + segment.end - segment.start, 0),
+    longestGap,
+    Boolean(context.simulation),
+    Boolean(context.allowShortMealSimulation),
+  );
 }
 
 export function isLocalShiftReferenced(input: LocalShiftInventory, id: string) {
-  return input.assignments.some(day => day.shiftId === id) || input.employees.some(person =>
-    person.shiftIds.includes(id)
-    || person.originalShiftIds?.includes(id)
-    || person.fixedImportedShiftId === id
-    || person.manualShiftBaseIds?.includes(id)
-    || person.manualShiftOverrides?.some(choice => choice.shiftId === id)
-    || Object.values(person.manualShiftByDate ?? {}).includes(id)
-    || [person.history, person.planningHistory, person.planningFuture].some(days => days?.some(day => day.shiftId === id)),
+  return (
+    input.assignments.some(day => day.shiftId === id) ||
+    input.employees.some(
+      person =>
+        person.shiftIds.includes(id) ||
+        person.originalShiftIds?.includes(id) ||
+        person.fixedImportedShiftId === id ||
+        person.manualShiftBaseIds?.includes(id) ||
+        person.manualShiftOverrides?.some(choice => choice.shiftId === id) ||
+        Object.values(person.manualShiftByDate ?? {}).includes(id) ||
+        [person.history, person.planningHistory, person.planningFuture].some(days => days?.some(day => day.shiftId === id)),
+    )
   );
 }
 
@@ -39,7 +47,8 @@ export function assertLocalShiftCatalogIntegrity(previous: LocalShiftInventory |
   for (const shift of next.shifts) {
     const key = signature(shift);
     const group = groups.get(key);
-    if (group) group.push(shift); else groups.set(key, [shift]);
+    if (group) group.push(shift);
+    else groups.set(key, [shift]);
   }
   for (const [key, group] of groups) {
     if (group.length > 1 && group.some(shift => before.get(shift.id) !== key)) {

@@ -1,8 +1,5 @@
 export function ensureServerLocalStorage() {
-  const descriptor = Object.getOwnPropertyDescriptor(
-    globalThis,
-    "localStorage",
-  );
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   if (descriptor && !descriptor.get) return;
 
   const values = new Map<string, string>();

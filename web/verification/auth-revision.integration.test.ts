@@ -10,6 +10,7 @@ const harness = vi.hoisted(() => ({
 
 // Capture the production callbacks; only the HTTP/session wrapper is synthetic.
 vi.mock("next-auth", () => ({
+  CredentialsSignin: class extends Error {},
   default: (config: NextAuthConfig) => {
     harness.config = config;
     return { auth: async () => harness.session, handlers: {}, signIn: vi.fn(), signOut: vi.fn() };
@@ -22,12 +23,17 @@ vi.mock("@/lib/email/resend", () => ({
   },
 }));
 
-import { prisma } from "@/lib/prisma";
+import { all, db } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
+import { stopWorkQueue } from "@/lib/jobs/queue";
 import { getSecurityStamp } from "@/lib/auth/security-stamp";
 import { PATCH } from "@/app/api/account/route";
 import { POST as requestReset } from "@/app/api/password-reset/request/route";
 import { POST as acceptReset } from "@/app/api/invitations/accept/route";
 import { updateUserWithAdminInvariant } from "@/lib/users/account-mutations";
+import { createQueueSchema, deliverPasswordRecovery } from "./recovery-support";
+
+const orm = db.orm.public;
 
 function request(path: string, data: object, method = "POST") {
   return new Request(`https://audit.invalid${path}`, {
@@ -38,7 +44,7 @@ function request(path: string, data: object, method = "POST") {
 }
 
 async function current() {
-  return prisma.user.findUniqueOrThrow({ where: { id: "revision-user" } });
+  return orm.User.where({ id: "revision-user" }).firstOrThrow();
 }
 
 async function refresh(stamp: string) {
@@ -56,22 +62,21 @@ beforeEach(async () => {
       new URL(process.env.DATABASE_URL ?? "https://invalid").pathname !== "/perfect_auth_audit") {
     throw new Error("Use auth-revision-check.mjs with its disposable database");
   }
-  await prisma.auditLog.deleteMany();
-  await prisma.userInvitation.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.tenant.deleteMany();
-  await prisma.apiRateLimitBucket.deleteMany();
-  await prisma.tenant.create({ data: { id: "revision-tenant", name: "Synthetic", slug: "revision" } });
-  await prisma.user.create({
-    data: {
-      id: "revision-user", tenantId: "revision-tenant", email: "revision@example.invalid",
-      name: "Synthetic Original", passwordHash: await hash("Original-synthetic-password", 4),
-    },
+  await createQueueSchema();
+  await orm.AuditLog.where(all()).deleteAndCount();
+  await orm.UserInvitation.where(all()).deleteAndCount();
+  await orm.User.where(all()).deleteAndCount();
+  await orm.Tenant.where(all()).deleteAndCount();
+  await orm.ApiRateLimitBucket.where(all()).deleteAndCount();
+  await orm.Tenant.create({ id: "revision-tenant", name: "Synthetic", slug: "revision" });
+  await orm.User.create({
+    id: "revision-user", tenantId: "revision-tenant", email: "revision@example.invalid",
+    name: "Synthetic Original", passwordHash: await hash("Original-synthetic-password", 4),
   });
   harness.session = { user: { id: "revision-user", role: "OPERATOR", status: "ACTIVE" } };
   harness.resetUrl = "";
 });
-afterAll(async () => prisma.$disconnect());
+afterAll(async () => { await stopWorkQueue(); await db.close(); });
 
 describe("independent account security revision", () => {
   it("account PATCH name preserves a real database stamp and refreshes the JWT name", async () => {
@@ -104,7 +109,7 @@ describe("independent account security revision", () => {
     ]) {
       const before = await current();
       // The second administrator preserves the existing last-active-admin invariant.
-      await prisma.user.upsert({ where: { id: "revision-admin" }, update: {}, create: {
+      await orm.User.upsert({ conflictOn: ["id"], update: {}, create: {
         id: "revision-admin", name: "Synthetic Admin", email: "admin@example.invalid",
         role: "ADMIN", passwordHash: "synthetic-unused",
       } });
@@ -118,28 +123,29 @@ describe("independent account security revision", () => {
 
   it("SQL changes, reversals, foreign-key cleanup, and attempted counter reset follow the same rule", async () => {
     const before = await current();
-    await prisma.$executeRaw`UPDATE "User" SET "email" = 'other@example.invalid' WHERE "id" = 'revision-user'`;
-    await prisma.$executeRaw`UPDATE "User" SET "email" = 'revision@example.invalid', "securityVersion" = 0 WHERE "id" = 'revision-user'`;
+    await db.execute(db.raw.sql`UPDATE "User" SET "email" = 'other@example.invalid' WHERE "id" = 'revision-user'`.affectedCount().build());
+    await db.execute(db.raw.sql`UPDATE "User" SET "email" = 'revision@example.invalid', "securityVersion" = 0 WHERE "id" = 'revision-user'`.affectedCount().build());
     expect((await current()).securityVersion).toBe(2);
-    await prisma.$executeRaw`UPDATE "User" SET "securityVersion" = 0 WHERE "id" = 'revision-user'`;
+    await db.execute(db.raw.sql`UPDATE "User" SET "securityVersion" = 0 WHERE "id" = 'revision-user'`.affectedCount().build());
     expect((await current()).securityVersion).toBe(2);
-    await prisma.tenant.delete({ where: { id: "revision-tenant" } });
+    requireRecord(await orm.Tenant.where({ id: "revision-tenant" }).deleteFirst());
     expect((await current()).securityVersion).toBe(3);
     expect(await refresh(getSecurityStamp(before))).toBeNull();
   });
 
   it("unchanged security values preserve the revision and concurrent updates cannot lose increments", async () => {
-    await prisma.user.update({ where: { id: "revision-user" }, data: { status: "ACTIVE", role: "OPERATOR" } });
+    requireRecord(await orm.User.where({ id: "revision-user" }).updateFirst({ status: "ACTIVE", role: "OPERATOR" }));
     expect((await current()).securityVersion).toBe(0);
-    await Promise.all(["one", "two"].map((value) => prisma.user.update({
-      where: { id: "revision-user" }, data: { passwordHash: `synthetic-${value}` },
-    })));
+    await Promise.all(["one", "two"].map(async (value) => requireRecord(await orm.User.where({ id: "revision-user" }).updateFirst({
+      passwordHash: `synthetic-${value}`,
+    }))));
     expect((await current()).securityVersion).toBe(2);
   });
 
   it("new recovery link survives a name edit, resets the password, and rejects replay", async () => {
     const before = await current();
     expect((await requestReset(request("/api/password-reset/request", { email: before.email }))).status).toBe(200);
+    await deliverPasswordRecovery();
     const token = harness.resetUrl.split("/").at(-1);
     expect(token?.length).toBeGreaterThanOrEqual(32);
     expect((await PATCH(request("/api/account", { name: "Recovery Renamed" }, "PATCH"))).status).toBe(200);
@@ -153,9 +159,10 @@ describe("independent account security revision", () => {
   it("recovery link is invalidated after a security change and reversal", async () => {
     const before = await current();
     expect((await requestReset(request("/api/password-reset/request", { email: before.email }))).status).toBe(200);
+    await deliverPasswordRecovery();
     const token = harness.resetUrl.split("/").at(-1);
-    await prisma.user.update({ where: { id: before.id }, data: { status: "BLOCKED" } });
-    await prisma.user.update({ where: { id: before.id }, data: { status: "ACTIVE" } });
+    requireRecord(await orm.User.where({ id: before.id }).updateFirst({ status: "BLOCKED" }));
+    requireRecord(await orm.User.where({ id: before.id }).updateFirst({ status: "ACTIVE" }));
     expect((await acceptReset(request("/api/invitations/accept", { token, password: "Recovered-synthetic-password" }))).status).toBe(410);
     expect((await current()).passwordHash).toBe(before.passwordHash);
   });

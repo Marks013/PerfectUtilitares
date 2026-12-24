@@ -33,14 +33,11 @@ function nextDate(change: string | null | undefined, saved: Date | null) {
 
 export function resolveEventUpdate(current: CurrentEvent, changes: EventChanges) {
   const startsAt = changes.startsAt ? new Date(changes.startsAt) : current.startsAt;
-  const confirmationDeadline = changes.confirmationDeadline
-    ? new Date(changes.confirmationDeadline)
-    : current.confirmationDeadline;
+  const confirmationDeadline = changes.confirmationDeadline ? new Date(changes.confirmationDeadline) : current.confirmationDeadline;
   const reminderAt = nextDate(changes.reminderAt, current.reminderAt);
   const retentionUntil = nextDate(changes.retentionUntil, current.retentionUntil);
   const status = changes.status ?? current.status;
-  const reject = (httpStatus: number, code: string, message: string) =>
-    ({ ok: false, httpStatus, code, message }) as const;
+  const reject = (httpStatus: number, code: string, message: string) => ({ ok: false, httpStatus, code, message }) as const;
 
   if (confirmationDeadline.getTime() > startsAt.getTime()) {
     return reject(400, "INVALID_CONFIRMATION_DEADLINE", "O prazo de confirmação deve terminar antes do evento.");

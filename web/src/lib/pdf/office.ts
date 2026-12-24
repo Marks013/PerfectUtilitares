@@ -44,19 +44,16 @@ function runLibreOffice(args: string[], profileDirectory: string) {
     child.stderr.on("data", (chunk: Buffer) => {
       if (errorOutput.length < 8_000) errorOutput += chunk.toString("utf8");
     });
-    child.once("error", (error) => {
+    child.once("error", error => {
       finish(() =>
         reject(
           error && "code" in error && error.code === "ENOENT"
-            ? new PdfOfficeError(
-                "OFFICE_TOOL_UNAVAILABLE",
-                "O conversor de documentos não está instalado no servidor.",
-              )
+            ? new PdfOfficeError("OFFICE_TOOL_UNAVAILABLE", "O conversor de documentos não está instalado no servidor.")
             : error,
         ),
       );
     });
-    child.once("close", (code) => {
+    child.once("close", code => {
       finish(() => {
         if (timedOut) {
           reject(new PdfOfficeError("OFFICE_CONVERSION_TIMEOUT", "A conversão excedeu o tempo permitido."));
@@ -66,13 +63,7 @@ function runLibreOffice(args: string[], profileDirectory: string) {
           resolve();
           return;
         }
-        reject(
-          new PdfOfficeError(
-            "OFFICE_CONVERSION_FAILED",
-            "O documento não pôde ser convertido para PDF.",
-            errorOutput.trim(),
-          ),
-        );
+        reject(new PdfOfficeError("OFFICE_CONVERSION_FAILED", "O documento não pôde ser convertido para PDF.", errorOutput.trim()));
       });
     });
   });
@@ -103,27 +94,20 @@ async function convertLocally(inputPath: string, jobId: string) {
       ],
       profileDirectory,
     );
-    const outputName = (await readdir(outputDirectory)).find((fileName) =>
-      fileName.toLowerCase().endsWith(".pdf"),
-    );
+    const outputName = (await readdir(outputDirectory)).find(fileName => fileName.toLowerCase().endsWith(".pdf"));
     if (!outputName) {
-      throw new PdfOfficeError(
-        "OFFICE_OUTPUT_MISSING",
-        "A conversão não gerou um arquivo PDF.",
-      );
+      throw new PdfOfficeError("OFFICE_OUTPUT_MISSING", "A conversão não gerou um arquivo PDF.");
     }
-    return new Uint8Array(
-      await readFile(path.join(outputDirectory, outputName)),
-    );
+    return new Uint8Array(await readFile(path.join(outputDirectory, outputName)));
   } finally {
-    await rm(workDirectory, { force: true, recursive: true }).catch(
-      () => undefined,
-    );
+    await rm(workDirectory, { force: true, recursive: true }).catch(() => undefined);
   }
 }
 
 export async function convertOfficeToPdf({
-  jobId, onProgress, storageKey,
+  jobId,
+  onProgress,
+  storageKey,
 }: {
   jobId: string;
   onProgress?: (progress: number) => Promise<void> | void;
@@ -137,9 +121,7 @@ export async function convertOfficeToPdf({
   }
   await onProgress?.(10);
   await onProgress?.(20);
-  const output = socketPath === undefined
-    ? await convertLocally(inputPath, jobId)
-    : await convertOfficeThroughSandbox(socketPath, inputPath);
+  const output = socketPath === undefined ? await convertLocally(inputPath, jobId) : await convertOfficeThroughSandbox(socketPath, inputPath);
   throwIfPdfExecutionAborted();
   await onProgress?.(70);
   await onProgress?.(85);
@@ -147,11 +129,7 @@ export async function convertOfficeToPdf({
     const document = await PDFDocument.load(output, { updateMetadata: false });
     if (!document.getPageCount()) throw new Error("PDF sem páginas");
   } catch (error) {
-    throw new PdfOfficeError(
-      "OFFICE_OUTPUT_INVALID",
-      "A conversão gerou um PDF inválido ou vazio.",
-      error instanceof Error ? error.message : String(error),
-    );
+    throw new PdfOfficeError("OFFICE_OUTPUT_INVALID", "A conversão gerou um PDF inválido ou vazio.", error instanceof Error ? error.message : String(error));
   }
   await onProgress?.(95);
   return output;

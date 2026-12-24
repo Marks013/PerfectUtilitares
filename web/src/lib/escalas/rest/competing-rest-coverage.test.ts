@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import {
   compareCompetingRestConcentration,
   competingRestConcentration,
@@ -8,7 +8,8 @@ import {
 } from "./competing-rest-coverage";
 import type { EscalaInput } from "../types";
 
-const source = "2026-12-08", donor = "2026-12-09";
+const source = "2026-12-08",
+  donor = "2026-12-09";
 const options = { pinned: (day: EscalaInput["assignments"][number]) => Boolean(day.locked), accepts: () => true };
 
 function fixture(offs: number, donorOffs = 0): EscalaInput {
@@ -17,15 +18,29 @@ function fixture(offs: number, donorOffs = 0): EscalaInput {
   input.demands = [];
   input.shifts = [{ id: "day", name: "Diurno", segments: [{ start: 480, end: 960, kind: "WORK" }] }];
   input.employees = Array.from({ length: 8 }, (_, index) => ({
-    id: `p${index}`, registration: String(index + 1), name: `Pessoa ${index + 1}`, role: "Repositor", sector: "Mercearia",
-    weeklyHours: 42, shiftIds: ["day"], activeFrom: "2026-01-01", offMode: "VARIABLE", fixedOffDays: [],
-    offPattern: "ANY", maxConsecutiveSundays: 1, preferredOffDays: [], historyKnown: false, history: [],
+    id: `p${index}`,
+    registration: String(index + 1),
+    name: `Pessoa ${index + 1}`,
+    role: "Repositor",
+    sector: "Mercearia",
+    weeklyHours: 42,
+    shiftIds: ["day"],
+    activeFrom: "2026-01-01",
+    offMode: "VARIABLE",
+    fixedOffDays: [],
+    offPattern: "ANY",
+    maxConsecutiveSundays: 1,
+    preferredOffDays: [],
+    historyKnown: false,
+    history: [],
   }));
-  input.assignments = input.employees.flatMap(({ id }, index) => [source, donor].map((date, dayIndex) =>
-    index < (dayIndex === 0 ? offs : donorOffs)
-      ? { employeeId: id, date, kind: "OFF" as const }
-      : { employeeId: id, date, kind: "WORK" as const, shiftId: "day" },
-  ));
+  input.assignments = input.employees.flatMap(({ id }, index) =>
+    [source, donor].map((date, dayIndex) =>
+      index < (dayIndex === 0 ? offs : donorOffs)
+        ? { employeeId: id, date, kind: "OFF" as const }
+        : { employeeId: id, date, kind: "WORK" as const, shiftId: "day" },
+    ),
+  );
   return input;
 }
 
@@ -53,10 +68,13 @@ it("repairs in the same week one swap at a time without counting estimates as st
   input.demands = [{ id: "revisar", date: donor, sector: "Mercearia", role: "Repositor", start: 480, end: 960, minimum: 8, estimated: true }];
   const snapshot = structuredClone(input);
   const progress: number[] = [];
-  const balanced = repairConcentratedRestCoverage(input, { ...options, accepts: (before, after) => {
-    progress.push(compareCompetingRestConcentration(competingRestConcentration(before), competingRestConcentration(after)));
-    return true;
-  } });
+  const balanced = repairConcentratedRestCoverage(input, {
+    ...options,
+    accepts: (before, after) => {
+      progress.push(compareCompetingRestConcentration(competingRestConcentration(before), competingRestConcentration(after)));
+      return true;
+    },
+  });
   expect(progress).toEqual([1, 1]);
   expect(competingRestConcentration(balanced).size).toBe(0);
   expect(competingRestCoverageZeros(balanced).size).toBe(0);

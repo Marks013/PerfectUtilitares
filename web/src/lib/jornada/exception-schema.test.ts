@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  jornadaExceptionPatchSchema,
-  jornadaExceptionSchema,
-  zodIssueDetails,
-} from "@/lib/jornada/exception-schema";
+import { jornadaExceptionPatchSchema, jornadaExceptionSchema, zodIssueDetails } from "@/lib/jornada/exception-schema";
 
 const baseInput = {
   userId: "user-test-id",
@@ -53,9 +49,7 @@ describe("jornada exception schema", () => {
     expect(parsed.success).toBe(false);
 
     if (!parsed.success) {
-      expect(zodIssueDetails(parsed.error)).toEqual(
-        expect.arrayContaining([expect.objectContaining({ path })]),
-      );
+      expect(zodIssueDetails(parsed.error)).toEqual(expect.arrayContaining([expect.objectContaining({ path })]));
     }
   });
 
@@ -63,8 +57,6 @@ describe("jornada exception schema", () => {
     expect(jornadaExceptionPatchSchema.parse({ active: false })).toEqual({
       active: false,
     });
-    expect(jornadaExceptionPatchSchema.safeParse({ active: "false" }).success).toBe(
-      false,
-    );
+    expect(jornadaExceptionPatchSchema.safeParse({ active: "false" }).success).toBe(false);
   });
 });

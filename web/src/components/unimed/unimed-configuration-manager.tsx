@@ -1,75 +1,73 @@
 "use client";
 
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Loader2, RefreshCw, Save } from "lucide-react";
+import { useCallback, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { errorMessagesFromBody } from "@/components/unimed/form-utils";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { ConfigurationRejected, fetchConfiguration, putConfiguration } from "./unimed-configuration-request";
 import {
-  CalendarRange,
-  CircleDollarSign,
-  Clock3,
-  FileCog,
-  Loader2,
-  Mail,
-  Plus,
-  RefreshCw,
-  Save,
-  Settings2,
-  Trash2,
-  UsersRound,
-} from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-import {
-  errorMessagesFromBody,
-  parsePtBrDecimal,
-} from "@/components/unimed/form-utils";
-import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
-import { UnimedNoticeToast } from "./unimed-notice-toast";
-import {
-  type AgeBracketForm,
-  type PlanPriceForm,
-  type AddonPriceForm,
-  type ReasonForm,
-  type ConfigurationForm,
-  type ConfigurationResponse,
-  type PriceHistoryPeriod,
-  type SaveResponse,
-  type Feedback,
-  type FieldIssue,
-  type FieldErrors,
   ConfigFieldContext,
+  type ConfigurationForm,
   EMPTY_FORM,
-  newAgeBracket,
-  newPlanPrice,
-  newReason,
-  newAddonPrice,
-  configurationToForm,
-  parseRecipients,
-  parseInteger,
-  validateForm,
+  type Feedback,
+  type FieldErrors,
+  type FieldIssue,
   fieldIssuesFromApiBody,
   issuesToErrors,
-  FieldLabel,
-  TextInput,
-  DecimalInput,
-  SectionHeading,
-  ConfigSection
+  validateForm,
 } from "./unimed-configuration-manager-model";
-export * from "./unimed-configuration-manager-model";
-import { UnimedConfigurationManagerView } from "./unimed-configuration-manager-view";
+import { UnimedConfigurationPriceHistory } from "./unimed-configuration-manager-price-history";
+import {
+  UnimedConfigurationAddonsSection,
+  UnimedConfigurationCalculationSection,
+  UnimedConfigurationEmailSection,
+  UnimedConfigurationReasonsSection,
+} from "./unimed-configuration-manager-sections";
+import { UnimedConfigurationPlansSection } from "./unimed-configuration-manager-unimed-configuration-plans-section";
+import { UnimedExcelDevices } from "./unimed-excel-devices";
+import { UnimedNoticeToast } from "./unimed-notice-toast";
+import styles from "./unimed.module.css";
 
-export function useUnimedConfigurationManagerController() {
-  const [form, setForm] = useState<ConfigurationForm>(EMPTY_FORM);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [savedReloadPending, setSavedReloadPending] = useState(false);
+const HIGHLIGHTED = "Revise o campo destacado antes de salvar.";
+
+function focusFirstIssue(issue: FieldIssue | undefined) {
+  if (!issue) return;
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      const field = document.getElementById(issue.fieldId);
+      if (!field) return;
+      const collapsedSection = field.closest("details");
+      if (collapsedSection instanceof HTMLDetailsElement) {
+        collapsedSection.open = true;
+      }
+      field.scrollIntoView({ behavior: "smooth", block: "center" });
+      field.focus({ preventScroll: true });
+    });
+  });
+}
+
+function useUnimedConfigurationManagerController() {
+  // Never refreshes on its own: a background answer would replace what is being edited.
+  const query = useQuery({
+    queryKey: ["unimed", "configuration"],
+    queryFn: ({ signal }) => fetchConfiguration(signal),
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const form = useForm<ConfigurationForm>({ defaultValues: EMPTY_FORM, values: query.data?.form });
+  const values = useWatch({ control: form.control }) as ConfigurationForm;
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [dismissedErrorAt, setDismissedErrorAt] = useState(0);
+  const [savedReloadPending, setSavedReloadPending] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [priceHistory, setPriceHistory] = useState<PriceHistoryPeriod[]>([]);
 
   const clearFieldError = useCallback((fieldId: string) => {
-    setFieldErrors((current) => {
+    setFieldErrors(current => {
       if (!current[fieldId]) return current;
       const next = { ...current };
       delete next[fieldId];
@@ -77,245 +75,215 @@ export function useUnimedConfigurationManagerController() {
     });
   }, []);
 
-  function focusFirstIssue(issue: FieldIssue | undefined) {
-    if (!issue) return;
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        const field = document.getElementById(issue.fieldId);
-        if (!field) return;
-        const collapsedSection = field.closest("details");
-        if (collapsedSection instanceof HTMLDetailsElement) {
-          collapsedSection.open = true;
-        }
-        field.scrollIntoView({ behavior: "smooth", block: "center" });
-        field.focus({ preventScroll: true });
-      });
-    });
+  function showIssues(issues: FieldIssue[]) {
+    setFieldErrors(issuesToErrors(issues));
+    setFeedback({ type: "error", messages: [HIGHLIGHTED] });
+    focusFirstIssue(issues[0]);
   }
 
-  const loadConfiguration = useCallback(async (afterSave = false) => {
-    setLoading(true);
+  async function reload() {
     setFeedback(null);
-    try {
-      const response = await fetch("/api/unimed/configuration", {
-        cache: "no-store",
-      });
-      const body = (await response.json().catch(() => null)) as
-        | ConfigurationResponse
-        | { error?: { message?: string; details?: unknown } }
-        | null;
-      if (!response.ok || !body || !("ageBrackets" in body)) {
-        throw new Error(
-          errorMessagesFromBody(
-            body && "error" in body ? body : null,
-            "Não foi possível carregar as configurações.",
-          ).join(" "),
-        );
-      }
-      setForm(configurationToForm(body));
-      setPriceHistory(body.priceHistory ?? []);
-      setFieldErrors({});
-      setSavedReloadPending(false);
-      return true;
-    } catch (error) {
-      if (afterSave) {
-        setSavedReloadPending(true);
-      } else {
-        setFeedback({
-          type: "error",
-          messages: [
-            error instanceof Error
-              ? error.message
-              : "Não foi possível carregar as configurações.",
-          ],
-        });
-      }
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadConfiguration();
-  }, [loadConfiguration]);
-
-  const bracketOptions = useMemo(
-    () => form.ageBrackets.filter((bracket) => bracket.code.trim().length > 0),
-    [form.ageBrackets],
-  );
-
-  function updateAge(
-    localId: string,
-    field: keyof Omit<AgeBracketForm, "localId">,
-    value: string,
-  ) {
-    setForm((current) => {
-      const previousCode = current.ageBrackets.find(
-        (bracket) => bracket.localId === localId,
-      )?.code;
-      return {
-        ...current,
-        ageBrackets: current.ageBrackets.map((bracket) =>
-          bracket.localId === localId
-            ? { ...bracket, [field]: value }
-            : bracket,
-        ),
-        planPrices:
-          field === "code"
-            ? current.planPrices.map((price) =>
-                price.ageBracketCode === previousCode
-                  ? { ...price, ageBracketCode: value }
-                  : price,
-              )
-            : current.planPrices,
-      };
-    });
-    setFeedback(null);
-  }
-
-  function updatePlan(
-    localId: string,
-    field: keyof Omit<PlanPriceForm, "localId">,
-    value: string,
-  ) {
-    setForm((current) => ({
-      ...current,
-      planPrices: current.planPrices.map((price) =>
-        price.localId === localId ? { ...price, [field]: value } : price,
-      ),
-    }));
-    setFeedback(null);
-  }
-
-  function updateAddon(
-    localId: string,
-    field: keyof Omit<AddonPriceForm, "localId">,
-    value: string,
-  ) {
-    setForm((current) => ({
-      ...current,
-      addonPrices: current.addonPrices.map((price) =>
-        price.localId === localId ? { ...price, [field]: value } : price,
-      ),
-    }));
-    setFeedback(null);
-  }
-
-  function updateReason<K extends "label" | "documentKind">(
-    localId: string,
-    field: K,
-    value: ReasonForm[K],
-  ) {
-    setForm((current) => ({
-      ...current,
-      reasons: current.reasons.map((reason) =>
-        reason.localId === localId ? { ...reason, [field]: value } : reason,
-      ),
-    }));
-    setFeedback(null);
-  }
-
-  async function saveConfiguration() {
-    if (saving || loading || savedReloadPending) return;
-    const issues = validateForm(form);
-    if (issues.length > 0) {
-      setFieldErrors(issuesToErrors(issues));
-      setFeedback({
-        type: "error",
-        messages: ["Revise o campo destacado antes de salvar."],
-      });
-      focusFirstIssue(issues[0]);
-      return;
-    }
-
-    setSaving(true);
-    setFeedback(null);
+    const result = await query.refetch();
+    if (result.isError) return false;
+    setSavedReloadPending(false);
     setFieldErrors({});
-    const payload = {
-      validFrom: form.validFrom,
-      billingClosure: form.billingClosure,
-      annualAdjustmentPercent: parsePtBrDecimal(form.annualAdjustmentPercent),
-      differencePercent: parsePtBrDecimal(form.differencePercent),
-      ageBrackets: form.ageBrackets.map((bracket) => ({
-        code: bracket.code.trim(),
-        label: bracket.label.trim(),
-        minAge: parseInteger(bracket.minAge),
-        maxAge: bracket.maxAge.trim() ? parseInteger(bracket.maxAge) : null,
-        sortOrder: parseInteger(bracket.sortOrder),
-      })),
-      planPrices: form.planPrices.map((price) => ({
-        planCode: price.planCode.trim(),
-        ageBracketCode: price.ageBracketCode,
-        companyAmount: parsePtBrDecimal(price.companyAmount),
-        employeeAmount: parsePtBrDecimal(price.employeeAmount),
-      })),
-      addonPrices: form.addonPrices.map((price) => ({
-        code: price.code.trim(),
-        label: price.label.trim(),
-        amount: parsePtBrDecimal(price.amount),
-      })),
-      reasons: form.reasons.map((reason) => ({
-        code: parseInteger(reason.code),
-        label: reason.label.trim(),
-        documentKind: reason.documentKind,
-      })),
-      email: {
-        enabled: form.emailEnabled,
-        recipients: parseRecipients(form.emailRecipients),
-        subjectTemplate: DEFAULT_UNIMED_EMAIL_SUBJECT,
-      },
-    };
+    return true;
+  }
 
-    try {
-      const response = await fetch("/api/unimed/configuration", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const body = (await response.json().catch(() => null)) as
-        | SaveResponse
-        | { error?: { message?: string; details?: unknown } }
-        | null;
-      if (!response.ok || !body || !("validFrom" in body)) {
-        const issues = fieldIssuesFromApiBody(body, form);
-        if (issues.length > 0) {
-          setFieldErrors(issuesToErrors(issues));
-          focusFirstIssue(issues[0]);
-        }
-        setFeedback({
-          type: "error",
-          messages:
-            issues.length > 0
-              ? ["Revise o campo destacado antes de salvar."]
-              : errorMessagesFromBody(
-                  body && "error" in body ? body : null,
-                  "Não foi possível salvar as configurações.",
-                ),
-        });
+  const save = useMutation({
+    mutationFn: putConfiguration,
+    onSuccess: async () => {
+      // Saved. Until the stored values come back, saving again stays blocked.
+      setSavedReloadPending(true);
+      if (await reload()) setFeedback({ type: "success", message: "Configurações salvas e recarregadas." });
+    },
+    onError: (error, sent) => {
+      if (!(error instanceof ConfigurationRejected)) {
+        setFeedback({ type: "error", messages: ["Falha de conexão ao salvar as configurações."] });
         return;
       }
-      if (await loadConfiguration(true)) {
-        setFeedback({
-          type: "success",
-          message: "Configurações salvas e recarregadas.",
-        });
+      const issues = fieldIssuesFromApiBody(error.body, sent);
+      if (issues.length > 0) showIssues(issues);
+      else setFeedback({ type: "error", messages: errorMessagesFromBody(error.body, error.message) });
+    },
+  });
+
+  const loadError =
+    query.isError && !savedReloadPending && query.errorUpdatedAt !== dismissedErrorAt
+      ? clientErrorMessage(query.error, "Não foi possível carregar as configurações.")
+      : null;
+
+  return {
+    values,
+    priceHistory: query.data?.priceHistory ?? [],
+    loading: query.isFetching,
+    saving: save.isPending,
+    savedReloadPending,
+    feedback,
+    loadError,
+    dismissNotice() {
+      setFeedback(null);
+      setDismissedErrorAt(query.errorUpdatedAt);
+    },
+    fieldErrors,
+    clearFieldError,
+    reload,
+    update(change: (current: ConfigurationForm) => ConfigurationForm) {
+      form.setValues(change(form.getValues()));
+      setFeedback(null);
+    },
+    save() {
+      if (save.isPending || query.isFetching || savedReloadPending) return;
+      const current = form.getValues();
+      const issues = validateForm(current);
+      if (issues.length > 0) {
+        showIssues(issues);
+        return;
       }
-    } catch {
-      setFeedback({
-        type: "error",
-        messages: ["Falha de conexão ao salvar as configurações."],
-      });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-
-
-    return { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, Settings2, TextInput, Trash2, UnimedNoticeToast, UsersRound, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newAgeBracket, newPlanPrice, newReason, priceHistory, saveConfiguration, savedReloadPending, saving, setFeedback, setForm, updateAddon, updateAge, updatePlan, updateReason };
+      setFeedback(null);
+      setFieldErrors({});
+      save.mutate(current);
+    },
+  };
 }
 
 export function UnimedConfigurationManager() {
-  return <UnimedConfigurationManagerView model={useUnimedConfigurationManagerController()} />;
+  const {
+    clearFieldError,
+    dismissNotice,
+    feedback,
+    fieldErrors,
+    loadError,
+    loading,
+    priceHistory,
+    reload,
+    save,
+    savedReloadPending,
+    saving,
+    update,
+    values: form,
+  } = useUnimedConfigurationManagerController();
+  const [excelToken, setExcelToken] = useState<string | null>(null);
+
+  const notice = feedback
+    ? {
+        id: feedback.type === "success" ? "config-success" : "config-error",
+        type: feedback.type,
+        title: feedback.type === "success" ? "Configuração atualizada" : "Não foi possível salvar",
+        message: feedback.type === "success" ? feedback.message : feedback.messages.join(" "),
+      }
+    : loadError
+      ? { id: "config-load-error", type: "error" as const, title: "Não foi possível carregar", message: loadError }
+      : null;
+
+  if (loading) {
+    return (
+      <div className="grid min-h-[30rem] place-items-center" role="status">
+        <div className="text-center">
+          <Loader2 className="mx-auto size-8 animate-spin text-app-teal" aria-hidden="true" />
+          <p className="mt-3 text-sm font-black text-app-fg">Carregando configurações…</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ConfigFieldContext.Provider value={{ errors: fieldErrors, clear: clearFieldError }}>
+      <div className="space-y-6">
+        <header className={styles.managementHeader}>
+          <div className={styles.managementActions}>
+            <div>
+              <h1 className={styles.title}>Configurações e valores</h1>
+              <p className={styles.subtitle}>O sistema mantém a tabela ativa e a competência anterior. Valores financeiros usam duas casas decimais.</p>
+            </div>
+            <button type="button" onClick={() => void reload()} disabled={saving} className={styles.secondaryAction}>
+              <RefreshCw className="size-4" aria-hidden="true" />
+              Recarregar
+            </button>
+          </div>
+        </header>
+
+        {savedReloadPending ? (
+          <p role="alert" className="app-radius-md border app-border app-bg-warning-soft p-3 text-sm app-text">
+            Configurações salvas, mas não foi possível atualizar a tela. Use Recarregar para consultar os valores sem salvar novamente.
+          </p>
+        ) : null}
+
+        <UnimedNoticeToast notice={notice} onClose={dismissNotice} />
+
+        <nav
+          aria-label="Seções das configurações"
+          className="sticky top-2 z-10 grid grid-cols-2 gap-2 rounded-2xl border border-app-border bg-app-card p-2 shadow-[var(--app-shadow)] sm:grid-cols-3 lg:grid-cols-7"
+        >
+          {[
+            ["config-calculation-section", "Vigência"],
+            ["config-price-history-section", "Competências"],
+            ["config-age-brackets-section", "Faixas e valores"],
+            ["config-addons-section", "Adicionais"],
+            ["config-reasons-section", "Motivos"],
+            ["config-email-section", "E-mail"],
+            ["config-excel-section", "Planilha"],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={`#${href}`}
+              onClick={() => {
+                const section = document.getElementById(href);
+                if (section instanceof HTMLDetailsElement) section.open = true;
+              }}
+              className="flex min-h-10 min-w-0 items-center justify-center rounded-xl px-2 py-2 text-center text-xs font-black text-app-fg transition hover:bg-app-surface-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-teal"
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+
+        <UnimedConfigurationCalculationSection
+          annualAdjustmentPercent={form.annualAdjustmentPercent}
+          billingClosure={form.billingClosure}
+          clearFieldError={clearFieldError}
+          closureError={fieldErrors["config-closure"]}
+          differencePercent={form.differencePercent}
+          update={update}
+          validFrom={form.validFrom}
+        />
+
+        <UnimedConfigurationPriceHistory priceHistory={priceHistory} />
+
+        <UnimedConfigurationPlansSection
+          ageBrackets={form.ageBrackets}
+          error={fieldErrors["config-age-brackets-section"]}
+          planPrices={form.planPrices}
+          update={update}
+        />
+
+        <UnimedConfigurationAddonsSection addonPrices={form.addonPrices} update={update} />
+
+        <UnimedConfigurationReasonsSection clearFieldError={clearFieldError} fieldErrors={fieldErrors} reasons={form.reasons} update={update} />
+
+        <UnimedConfigurationEmailSection
+          clearFieldError={clearFieldError}
+          enabled={form.emailEnabled}
+          recipients={form.emailRecipients}
+          recipientsError={fieldErrors["config-email-recipients"]}
+          update={update}
+        />
+
+        <UnimedExcelDevices token={excelToken} onToken={setExcelToken} />
+
+        <div className="sticky bottom-4 z-20 flex flex-col gap-3 rounded-2xl border border-app-border bg-app-shell p-4 shadow-[var(--app-shell-shadow)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs leading-5 text-app-muted">Salvar cria ou atualiza versão da vigência informada.</p>
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving || savedReloadPending}
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-6 py-3 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
+          >
+            {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+            {saving ? "Salvando…" : "Salvar configurações"}
+          </button>
+        </div>
+      </div>
+    </ConfigFieldContext.Provider>
+  );
 }

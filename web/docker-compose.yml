@@ -244,6 +244,55 @@ services:
     pids_limit: 128
     stop_grace_period: 20s
 
+  pdf-processor:
+    <<: *runtime-hardening
+    # Abre os arquivos enviados. Sem banco, sem e-mail, sem segredos e sem rede:
+    # um arquivo malicioso que domine este contêiner não encontra credenciais.
+    image: ${RELEASE_PDF_WORKER_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-pdf-worker}
+    command: ["node", "dist/pdf-processor.mjs"]
+    restart: unless-stopped
+    user: "${APP_UID:-1001}:${APP_GID:-1001}"
+    init: true
+    network_mode: none
+    logging: *default-logging
+    environment:
+      HOME: /tmp
+      PDF_STORAGE_DIR: /app/data/pdf-jobs
+      PDF_PROCESSOR_SOCKET: /run/pdf-processor/process.sock
+      PDF_OFFICE_SOCKET: /run/pdf-office/convert.sock
+      PDF_COMPRESSION_FILE_CONCURRENCY: ${PDF_COMPRESSION_FILE_CONCURRENCY:-2}
+      PDF_COMPRESSION_RASTER_CONCURRENCY: ${PDF_COMPRESSION_RASTER_CONCURRENCY:-1}
+      PDF_RASTER_CHUNK_TARGET_PIXELS: ${PDF_RASTER_CHUNK_TARGET_PIXELS:-18000000}
+      PDF_COMPRESSION_MIN_SAVINGS_RATIO: ${PDF_COMPRESSION_MIN_SAVINGS_RATIO:-0.005}
+      PDF_COMPRESSION_TOOL_TIMEOUT_MS: ${PDF_COMPRESSION_TOOL_TIMEOUT_MS:-600000}
+      PDF_BALANCED_JPEG_PRIORITY: ${PDF_BALANCED_JPEG_PRIORITY:-0}
+    volumes:
+      - ${PDF_DATA_DIR:-../storage/pdf-jobs}:/app/data/pdf-jobs
+      - type: volume
+        source: pdf-processor-socket
+        target: /run/pdf-processor
+        volume:
+          nocopy: true
+      - type: volume
+        source: pdf-office-socket
+        target: /run/pdf-office
+        read_only: true
+        volume:
+          nocopy: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m,uid=${APP_UID:-1001},gid=${APP_GID:-1001},mode=1770
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/pdf-processor-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 45s
+    cpus: "${PDF_WORKER_CPU_LIMIT:-2.0}"
+    mem_limit: ${PDF_WORKER_MEMORY_LIMIT:-4g}
+    mem_reservation: ${PDF_WORKER_MEMORY_RESERVATION:-1g}
+    pids_limit: 512
+
   pdf-worker:
     <<: *runtime-hardening
     image: ${RELEASE_PDF_WORKER_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-pdf-worker}
@@ -265,6 +314,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      pdf-processor:
+        condition: service_healthy
     environment:
       HOME: /tmp
       DATABASE_POOL_MAX: ${PDF_WORKER_DATABASE_POOL_MAX:-5}
@@ -277,15 +328,10 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
       PDF_STORAGE_DIR: /app/data/pdf-jobs
-      PDF_OFFICE_SOCKET: /run/pdf-office/convert.sock
+      # O worker não abre arquivos: entrega cada trabalho ao pdf-processor.
+      PDF_PROCESSOR_SOCKET: /run/pdf-processor/process.sock
       PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY: ${PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY:-2}
       PDF_WORKER_CONCURRENCY: ${PDF_WORKER_CONCURRENCY:-2}
-      PDF_COMPRESSION_FILE_CONCURRENCY: ${PDF_COMPRESSION_FILE_CONCURRENCY:-2}
-      PDF_COMPRESSION_RASTER_CONCURRENCY: ${PDF_COMPRESSION_RASTER_CONCURRENCY:-1}
-      PDF_RASTER_CHUNK_TARGET_PIXELS: ${PDF_RASTER_CHUNK_TARGET_PIXELS:-18000000}
-      PDF_COMPRESSION_MIN_SAVINGS_RATIO: ${PDF_COMPRESSION_MIN_SAVINGS_RATIO:-0.005}
-      PDF_COMPRESSION_TOOL_TIMEOUT_MS: ${PDF_COMPRESSION_TOOL_TIMEOUT_MS:-600000}
-      PDF_BALANCED_JPEG_PRIORITY: ${PDF_BALANCED_JPEG_PRIORITY:-0}
       PDF_WORKER_HEARTBEAT_PATH: /app/data/pdf-jobs/.perfect-pdf-worker-heartbeat
       PDF_WORKER_HEARTBEAT_MAX_AGE_SECONDS: ${PDF_WORKER_HEARTBEAT_MAX_AGE_SECONDS:-90}
       STORAGE_BLOCK_USED_PERCENT: ${STORAGE_BLOCK_USED_PERCENT:-80}
@@ -298,13 +344,13 @@ services:
       - ${PDF_DATA_DIR:-../storage/pdf-jobs}:/app/data/pdf-jobs
       - /var/lib/server-resource-guard:/run/server-resource-guard:ro
       - type: volume
-        source: pdf-office-socket
-        target: /run/pdf-office
+        source: pdf-processor-socket
+        target: /run/pdf-processor
         read_only: true
         volume:
           nocopy: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=512m,uid=${APP_UID:-1001},gid=${APP_GID:-1001},mode=1770
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,uid=${APP_UID:-1001},gid=${APP_GID:-1001},mode=1770
     healthcheck:
       test: ["CMD", "/usr/local/bin/pdf-worker-healthcheck"]
       interval: 60s
@@ -312,10 +358,10 @@ services:
       retries: 3
       start_period: 45s
     stop_grace_period: 45s
-    cpus: "${PDF_WORKER_CPU_LIMIT:-2.0}"
-    mem_limit: ${PDF_WORKER_MEMORY_LIMIT:-4g}
-    mem_reservation: ${PDF_WORKER_MEMORY_RESERVATION:-1g}
-    pids_limit: 512
+    cpus: "${PDF_ORCHESTRATOR_CPU_LIMIT:-0.5}"
+    mem_limit: ${PDF_ORCHESTRATOR_MEMORY_LIMIT:-512m}
+    mem_reservation: ${PDF_ORCHESTRATOR_MEMORY_RESERVATION:-256m}
+    pids_limit: 256
 
 networks:
   escalas-internal:
@@ -328,6 +374,12 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: size=1m,uid=1001,gid=1001,mode=0755,noexec,nosuid,nodev
+  pdf-processor-socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=${APP_UID:-1001},gid=${APP_GID:-1001},mode=0750,noexec,nosuid,nodev
 
 secrets:
   password_recovery_secret:

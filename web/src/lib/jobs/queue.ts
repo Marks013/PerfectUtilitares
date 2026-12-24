@@ -23,7 +23,7 @@ async function startWorkQueue() {
 }
 
 export function getWorkQueue() {
-  state.workQueuePromise ??= startWorkQueue().catch((error) => {
+  state.workQueuePromise ??= startWorkQueue().catch(error => {
     state.workQueuePromise = undefined;
     throw error;
   });

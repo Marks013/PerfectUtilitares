@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prepareWithMonthlyCarry, retainMonthlyCarry } from "./monthly-carry-guard";
-import { scopedMonthDraft } from "../scoped-month-draft";
+import { scopedMonthDraft } from "../workspace/scoped-month-draft";
 import type { EscalaAssignment } from "../types";
 
 describe("monthly carry provenance", () => {
@@ -24,12 +24,24 @@ describe("monthly carry provenance", () => {
   });
 
   it("protects an existing inherited rest on a permitted open holiday without pinning ordinary inherited rests", () => {
-    const openHoliday: EscalaAssignment = { employeeId: "person", date: "2026-12-09", kind: "OFF",
-      locked: false, monthlyCarry: true, carriedHolidayRest: true };
+    const openHoliday: EscalaAssignment = {
+      employeeId: "person",
+      date: "2026-12-09",
+      kind: "OFF",
+      locked: false,
+      monthlyCarry: true,
+      carriedHolidayRest: true,
+    };
     const ordinary = { ...inherited, date: "2026-12-10" };
     const draft = scopedMonthDraft("07", "2026-12");
-    const input = { ...draft, startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "MONDAY" as const,
-      policy: { ...draft.policy, holidayDates: [openHoliday.date], closedDates: [], holidayRestAllowed: true }, assignments: [openHoliday, ordinary] };
+    const input = {
+      ...draft,
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+      planningWeekStartsOn: "MONDAY" as const,
+      policy: { ...draft.policy, holidayDates: [openHoliday.date], closedDates: [], holidayRestAllowed: true },
+      assignments: [openHoliday, ordinary],
+    };
     const result = prepareWithMonthlyCarry(input, prepared => {
       expect(prepared.assignments[0].locked).toBe(true);
       expect(prepared.assignments[1].locked).toBe(false);
@@ -49,14 +61,20 @@ describe("monthly carry provenance", () => {
     });
     expect(result.input.assignments).toEqual(saved.assignments);
     expect(result.phase).toBe("prepared");
-    expect(() => prepareWithMonthlyCarry(saved, input => ({ input: { ...input, assignments: [holiday] } })))
-      .toThrow("As folgas ou horários herdados conflitam");
+    expect(() => prepareWithMonthlyCarry(saved, input => ({ input: { ...input, assignments: [holiday] } }))).toThrow(
+      "As folgas ou horários herdados conflitam",
+    );
   });
 
   it("names the first person and day that cannot be kept when generation is refused", () => {
-    const saved = { ...setup(), startDate: "2026-12-27", endDate: "2027-02-06",
-      employees: [{ id: "person", name: "Maria Teste", registration: "1234" } as never] };
-    expect(() => prepareWithMonthlyCarry(saved, input => ({ input: { ...input, assignments: [holiday] } })))
-      .toThrow("Maria Teste (matrícula 1234) em 03/01/2027");
+    const saved = {
+      ...setup(),
+      startDate: "2026-12-27",
+      endDate: "2027-02-06",
+      employees: [{ id: "person", name: "Maria Teste", registration: "1234" } as never],
+    };
+    expect(() => prepareWithMonthlyCarry(saved, input => ({ input: { ...input, assignments: [holiday] } }))).toThrow(
+      "Maria Teste (matrícula 1234) em 03/01/2027",
+    );
   });
 });

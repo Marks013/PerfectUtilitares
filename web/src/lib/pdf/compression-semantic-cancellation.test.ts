@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   readFile: vi.fn(),
 }));
 
-vi.mock("node:fs/promises", async (importOriginal) => ({
+vi.mock("node:fs/promises", async importOriginal => ({
   ...(await importOriginal<typeof import("node:fs/promises")>()),
   readFile: mocks.readFile,
 }));
@@ -46,11 +46,9 @@ describe("semantic PDF validation cancellation", () => {
       destroy,
     });
 
-    await expect(
-      runWithPdfAbortSignal(controller.signal, () =>
-        validateSemanticCandidate("source.pdf", "candidate.pdf", { visual: false }),
-      ),
-    ).rejects.toBe(reason);
+    await expect(runWithPdfAbortSignal(controller.signal, () => validateSemanticCandidate("source.pdf", "candidate.pdf", { visual: false }))).rejects.toBe(
+      reason,
+    );
 
     expect(page.cleanup).toHaveBeenCalledOnce();
     expect(destroy).toHaveBeenCalledOnce();
@@ -67,9 +65,7 @@ describe("semantic PDF validation cancellation", () => {
       destroy,
     }));
 
-    await expect(
-      validateSemanticCandidate("source.pdf", "candidate.pdf", { visual: false }),
-    ).rejects.toBe(reason);
+    await expect(validateSemanticCandidate("source.pdf", "candidate.pdf", { visual: false })).rejects.toBe(reason);
 
     expect(destroy).toHaveBeenCalledOnce();
     expect(mocks.getDocument).toHaveBeenCalledOnce();

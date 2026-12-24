@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { SidePanel } from "@/components/admin/side-panel";
-import { buttonClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import permissionsStyles from "./permission-table.module.css";
 import { CatalogScope } from "../shift-catalog/use-catalog-task";
-import { EscalaCompanyImports } from "../workforce-panel";
+import { EscalaCompanyImports } from "../workforce/workforce-panel";
 import { PayrollCodesImport } from "./payroll-codes-import";
+import { Button } from "@/components/ui/button";
 
 const reports = [
   { id: "EMPLOYEES", name: "Colaboradores", code: "FPRE136", use: "Cria e atualiza a equipe e os horários" },
@@ -18,24 +18,60 @@ const reports = [
 
 export function CompanyImports() {
   const access = useEscalaClientAccess();
-  const [open, setOpen] = useState<typeof reports[number]["id"] | null>(null);
+  const [open, setOpen] = useState<(typeof reports)[number]["id"] | null>(null);
   const [busy, setBusy] = useState(false);
   const report = reports.find(item => item.id === open);
-  return <>
-    <div className={styles.permissionScroller}><table className={styles.permissionTable}>
-      <thead><tr><th scope="col">Arquivo</th><th scope="col">Para que serve</th><th scope="col">Ação</th></tr></thead>
-      <tbody>{reports.map((item, index) => <tr key={item.id}>
-        <th scope="row">{item.name} ({item.code})</th>
-        <td>{item.use}</td>
-        <td><button type="button" className={index ? buttonClass : primaryClass} aria-haspopup="dialog" aria-label={`Importar ${item.name} (${item.code})`}
-          onClick={() => setOpen(item.id)}>Importar</button></td>
-      </tr>)}</tbody>
-    </table></div>
-    {report && <SidePanel key={report.id} title={`Importar ${report.name.toLowerCase()}`} subtitle={`Arquivo ${report.code}`}
-      onClose={() => setOpen(null)} locked={busy}>
-      {report.id === "CODES"
-        ? <CatalogScope allowed={isEscalaAdministrator(access)}><PayrollCodesImport onBusyChange={setBusy} /></CatalogScope>
-        : <EscalaCompanyImports purpose={report.id} onBusyChange={setBusy} />}
-    </SidePanel>}
-  </>;
+  return (
+    <>
+      <div className={permissionsStyles.permissionScroller}>
+        <table className={`${permissionsStyles.permissionTable} ${permissionsStyles.fitTable}`}>
+          <thead>
+            <tr>
+              <th scope="col">Arquivo</th>
+              <th scope="col">Para que serve</th>
+              <th scope="col">Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {reports.map((item, index) => (
+              <tr key={item.id}>
+                <th scope="row">
+                  {item.name} ({item.code})
+                </th>
+                <td>{item.use}</td>
+                <td>
+                  <Button
+                    type="button"
+                    variant={index ? "default" : "primary"}
+                    aria-haspopup="dialog"
+                    aria-label={`Importar ${item.name} (${item.code})`}
+                    onClick={() => setOpen(item.id)}
+                  >
+                    Importar
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {report && (
+        <SidePanel
+          key={report.id}
+          title={`Importar ${report.name.toLowerCase()}`}
+          subtitle={`Arquivo ${report.code}`}
+          onClose={() => setOpen(null)}
+          locked={busy}
+        >
+          {report.id === "CODES" ? (
+            <CatalogScope allowed={isEscalaAdministrator(access)}>
+              <PayrollCodesImport onBusyChange={setBusy} />
+            </CatalogScope>
+          ) : (
+            <EscalaCompanyImports purpose={report.id} onBusyChange={setBusy} />
+          )}
+        </SidePanel>
+      )}
+    </>
+  );
 }

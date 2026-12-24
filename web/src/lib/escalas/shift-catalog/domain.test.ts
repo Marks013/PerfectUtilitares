@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  allocateInitialCatalog,
-  appendCatalogEntries,
-  fitsTurnoWorkBlockLimit,
-  markingsFromShift,
-  turnoClockMealIssue,
-  turnoClockWorkMinutes,
-} from "./domain";
+import { allocateInitialCatalog, appendCatalogEntries, fitsTurnoWorkBlockLimit, markingsFromShift, turnoClockMealIssue, turnoClockWorkMinutes } from "./domain";
 
 const hasMinimumMeal = (marks: Parameters<typeof turnoClockMealIssue>[0]) => !turnoClockMealIssue(marks);
 
@@ -51,40 +44,50 @@ describe("turn catalog domain", () => {
   });
 
   it("extracts one or two ordinary work periods without changing the four-mark key", () => {
-    expect(markingsFromShift({ segments: [
-      { start: 480, end: 720, kind: "WORK" },
-    ] })).toEqual({ ok: true, markings: ["08:00", "12:00", "00:00", "00:00"] });
+    expect(markingsFromShift({ segments: [{ start: 480, end: 720, kind: "WORK" }] })).toEqual({ ok: true, markings: ["08:00", "12:00", "00:00", "00:00"] });
 
-    expect(markingsFromShift({ segments: [
-      { start: 480, end: 720, kind: "WORK" },
-      { start: 720, end: 780, kind: "BREAK" },
-      { start: 780, end: 1104, kind: "WORK" },
-    ] })).toEqual({ ok: true, markings: ["08:00", "12:00", "13:00", "18:24"] });
+    expect(
+      markingsFromShift({
+        segments: [
+          { start: 480, end: 720, kind: "WORK" },
+          { start: 720, end: 780, kind: "BREAK" },
+          { start: 780, end: 1104, kind: "WORK" },
+        ],
+      }),
+    ).toEqual({ ok: true, markings: ["08:00", "12:00", "13:00", "18:24"] });
   });
 
   it("rejects all-zero, paid-break, overnight, partial and more than two work periods", () => {
-    expect(markingsFromShift({ segments: [
-      { start: 0, end: 0, kind: "WORK" },
-    ] })).toMatchObject({ ok: false, reason: "ZERO_MARKINGS" });
-    expect(markingsFromShift({ segments: [
-      { start: 480, end: 720, kind: "WORK" },
-      { start: 720, end: 780, kind: "PAID_BREAK" },
-      { start: 780, end: 1080, kind: "WORK" },
-    ] })).toMatchObject({ ok: false, reason: "PAID_BREAK" });
-    expect(markingsFromShift({ segments: [
-      { start: 1320, end: 1500, kind: "WORK" },
-    ] })).toMatchObject({ ok: false, reason: "OVERNIGHT" });
-    expect(markingsFromShift({ segments: [
-      { start: 480, end: 720, kind: "WORK" },
-      { start: 720, end: 780, kind: "BREAK" },
-    ] })).toMatchObject({ ok: false, reason: "PARTIAL" });
-    expect(markingsFromShift({ segments: [
-      { start: 480, end: 600, kind: "WORK" },
-      { start: 600, end: 630, kind: "BREAK" },
-      { start: 630, end: 750, kind: "WORK" },
-      { start: 750, end: 780, kind: "BREAK" },
-      { start: 780, end: 900, kind: "WORK" },
-    ] })).toMatchObject({ ok: false, reason: "TOO_MANY_PERIODS" });
+    expect(markingsFromShift({ segments: [{ start: 0, end: 0, kind: "WORK" }] })).toMatchObject({ ok: false, reason: "ZERO_MARKINGS" });
+    expect(
+      markingsFromShift({
+        segments: [
+          { start: 480, end: 720, kind: "WORK" },
+          { start: 720, end: 780, kind: "PAID_BREAK" },
+          { start: 780, end: 1080, kind: "WORK" },
+        ],
+      }),
+    ).toMatchObject({ ok: false, reason: "PAID_BREAK" });
+    expect(markingsFromShift({ segments: [{ start: 1320, end: 1500, kind: "WORK" }] })).toMatchObject({ ok: false, reason: "OVERNIGHT" });
+    expect(
+      markingsFromShift({
+        segments: [
+          { start: 480, end: 720, kind: "WORK" },
+          { start: 720, end: 780, kind: "BREAK" },
+        ],
+      }),
+    ).toMatchObject({ ok: false, reason: "PARTIAL" });
+    expect(
+      markingsFromShift({
+        segments: [
+          { start: 480, end: 600, kind: "WORK" },
+          { start: 600, end: 630, kind: "BREAK" },
+          { start: 630, end: 750, kind: "WORK" },
+          { start: 750, end: 780, kind: "BREAK" },
+          { start: 780, end: 900, kind: "WORK" },
+        ],
+      }),
+    ).toMatchObject({ ok: false, reason: "TOO_MANY_PERIODS" });
   });
 
   it("assigns initial codes by numeric clock tuple and never renumbers later entries", () => {
@@ -113,5 +116,4 @@ describe("turn catalog domain", () => {
     expect(valid.markings).toEqual(["00:00", "08:00", "00:00", "00:00"]);
     expect(allocateInitialCatalog([["00:00", "00:00", "00:00", "00:00"]])).toEqual([]);
   });
-
 });

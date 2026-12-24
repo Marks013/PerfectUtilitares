@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { HolidayWorkEntry } from "../src/lib/escalas/holidays/holiday-work-hours";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
@@ -34,7 +34,7 @@ test("downloads one sector-paginated ENC PDF for two saved drafts", async ({ pag
         scheduleMode: mode as "TIMED" | "UNTIMED", activeFrom: "2020-01-01",
         shiftIds: mode === "UNTIMED" ? [] : [shiftId],
       }));
-      const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+      const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
       expect(created.status()).toBe(201);
       sources.push(await created.json() as EscalaWorkspace);
     }
@@ -130,7 +130,7 @@ test("records distinct ENC and ordinary holiday hours without changing the saved
     role: "CAIXA", scheduleMode: "TIMED" as const, shiftIds: [input.shifts[0].id] };
   input.employees = [employee, colleague];
   input.assignments = input.employees.map(person => ({ employeeId: person.id, date, kind: "HOLIDAY" }));
-  const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+  const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201);
   const source = await created.json() as EscalaWorkspace;
   try {

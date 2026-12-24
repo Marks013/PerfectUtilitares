@@ -1,37 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmPresenceProviderSend, recordPresenceResendEvent } from "@/lib/presence/webhook";
+import { dbFake } from "@/test/db-fake";
 
-const mocks = vi.hoisted(() => ({
-  findFirst: vi.fn(),
-  eventCreate: vi.fn(),
-  pendingFind: vi.fn(),
-  linkEvents: vi.fn(),
-  lock: vi.fn(),
-  deliveryUpdateMany: vi.fn(),
-  transaction: vi.fn(),
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-  },
-}));
+const mocks = {
+  findFirst: dbFake.models.PresenceDelivery.first,
+  eventCreate: dbFake.models.PresenceWebhookEvent.createAndCount,
+  pendingFind: dbFake.models.PresenceWebhookEvent.all,
+  linkEvents: dbFake.models.PresenceWebhookEvent.updateAndCount,
+  lock: dbFake.query,
+  deliveryUpdateMany: dbFake.models.PresenceDelivery.updateAndCount,
+};
 
 describe("presence Resend webhook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
     mocks.findFirst.mockResolvedValue({ id: "delivery-1" });
-    mocks.eventCreate.mockResolvedValue({ count: 1 });
+    mocks.eventCreate.mockResolvedValue(1);
     mocks.pendingFind.mockResolvedValue([]);
-    mocks.lock.mockResolvedValue(1);
-    mocks.deliveryUpdateMany.mockResolvedValue({ count: 1 });
-    mocks.transaction.mockImplementation(async (callback) =>
-      callback({
-        $executeRaw: mocks.lock,
-        presenceWebhookEvent: { createMany: mocks.eventCreate, findMany: mocks.pendingFind, updateMany: mocks.linkEvents },
-        presenceDelivery: { findFirst: mocks.findFirst, updateMany: mocks.deliveryUpdateMany },
-      }),
-    );
+    mocks.lock.mockResolvedValue([{ locked: "" }]);
+    mocks.deliveryUpdateMany.mockResolvedValue(1);
   });
 
   it("records a delivered event without storing recipient payload", async () => {
@@ -45,14 +35,17 @@ describe("presence Resend webhook", () => {
     });
 
     expect(result).toEqual({ kind: "RECORDED" });
+    expect(dbFake.transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { isolationLevel: "ReadCommitted" });
     expect(mocks.eventCreate).toHaveBeenCalledWith({
-      data: [{
-        id: "evt-webhook-1",
-        deliveryId: "delivery-1",
-        providerMessageId: "provider-1",
-        type: "email.delivered",
-        occurredAt: new Date("2026-08-13T12:00:00.000Z"),
-      }],
+      data: [
+        {
+          id: "evt-webhook-1",
+          deliveryId: "delivery-1",
+          providerMessageId: "provider-1",
+          type: "email.delivered",
+          occurredAt: new Date("2026-08-13T12:00:00.000Z"),
+        },
+      ],
       skipDuplicates: true,
     });
     expect(mocks.deliveryUpdateMany).toHaveBeenCalledWith(
@@ -76,35 +69,56 @@ describe("presence Resend webhook", () => {
     expect(mocks.eventCreate.mock.calls[0][0].data[0]).toMatchObject({ id: "early-1", deliveryId: null });
     expect(mocks.deliveryUpdateMany).not.toHaveBeenCalled();
     mocks.pendingFind.mockResolvedValueOnce([{ id: "early-1", occurredAt, type: "email.delivered" }]);
-    await expect(confirmPresenceProviderSend({
-      deliveryId: "delivery-1", providerMessageId: "provider-1", attemptCount: 1, sentAt: new Date("2026-08-13T12:00:01Z"),
-    })).resolves.toBe(true);
+    await expect(
+      confirmPresenceProviderSend({
+        deliveryId: "delivery-1",
+        providerMessageId: "provider-1",
+        attemptCount: 1,
+        sentAt: new Date("2026-08-13T12:00:01Z"),
+      }),
+    ).resolves.toBe(true);
     expect(mocks.lock.mock.calls[0]).toEqual(mocks.lock.mock.calls[1]);
-    expect(mocks.deliveryUpdateMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      data: expect.objectContaining({ status: "SENT", providerEventAt: null }),
-    }));
+    expect(mocks.lock.mock.calls[0]?.[0]).toEqual({ sql: expect.stringContaining("pg_advisory_xact_lock"), values: [1_379_930_436, "provider-1"] });
+    expect(mocks.deliveryUpdateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "SENT", providerEventAt: null }),
+      }),
+    );
     expect(mocks.linkEvents).toHaveBeenCalledWith({
-      where: { id: { in: ["early-1"] }, deliveryId: null }, data: { deliveryId: "delivery-1" },
+      where: { id: { in: ["early-1"] }, deliveryId: null },
+      data: { deliveryId: "delivery-1" },
     });
-    expect(mocks.deliveryUpdateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      data: expect.objectContaining({ status: "DELIVERED", providerEventAt: occurredAt }),
-    }));
+    expect(mocks.deliveryUpdateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "DELIVERED", providerEventAt: occurredAt }),
+      }),
+    );
   });
 
   it("does not reapply duplicate events", async () => {
-    mocks.eventCreate.mockResolvedValueOnce({ count: 0 });
-    await expect(recordPresenceResendEvent({
-      webhookId: "duplicate", event: { type: "email.delivered", created_at: "2026-08-13T12:00:00Z", data: { email_id: "provider-1" } },
-    })).resolves.toEqual({ kind: "DUPLICATE" });
+    mocks.eventCreate.mockResolvedValueOnce(0);
+    await expect(
+      recordPresenceResendEvent({
+        webhookId: "duplicate",
+        event: { type: "email.delivered", created_at: "2026-08-13T12:00:00Z", data: { email_id: "provider-1" } },
+      }),
+    ).resolves.toEqual({ kind: "DUPLICATE" });
     expect(mocks.deliveryUpdateMany).not.toHaveBeenCalled();
   });
 
   it("records clicks and late arrival of older delivery notices without allowing status regression", async () => {
     const earlier = "2026-08-13T11:00:00Z";
     const later = "2026-08-13T12:00:00Z";
-    for (const [type, created_at] of [["email.delivered", later], ["email.sent", earlier], ["email.clicked", later]]) {
+    for (const [type, created_at] of [
+      ["email.delivered", later],
+      ["email.sent", earlier],
+      ["email.clicked", later],
+    ]) {
       await recordPresenceResendEvent({
-        webhookId: type, event: { type, created_at, data: { email_id: "provider-1" } },
+        webhookId: type,
+        event: { type, created_at, data: { email_id: "provider-1" } },
       });
     }
     expect(mocks.deliveryUpdateMany).toHaveBeenNthCalledWith(2, {

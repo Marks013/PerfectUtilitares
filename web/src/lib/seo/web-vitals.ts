@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { and, db } from "@/lib/db";
 
 export type VitalSummary = {
   metric: string;
@@ -33,19 +33,16 @@ export function rateVital(metric: string, value: number | null): VitalSummary["r
 export async function getWebVitalsSnapshot(days = 28) {
   const limit = 50_000;
   const since = new Date(Date.now() - Math.min(days, 90) * 86_400_000);
-  const samples = await prisma.seoWebVital.findMany({
-    where: { createdAt: { gte: since }, metricId: { not: null } },
-    select: { metric: true, value: true, path: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: limit + 1,
-  });
+  const samples = await db.orm.public.SeoWebVital.where(sample => and(sample.createdAt.gte(since), sample.metricId.isNotNull()))
+    .select("metric", "value", "path")
+    .orderBy([sample => sample.createdAt.desc(), sample => sample.id.desc()])
+    .limit(limit + 1)
+    .all();
   const truncated = samples.length > limit;
   if (truncated) samples.pop();
 
-  const metrics = ["LCP", "INP", "CLS", "FCP", "TTFB"].map((metric) => {
-    const values = samples
-      .filter((sample) => sample.metric === metric)
-      .map((sample) => sample.value);
+  const metrics = ["LCP", "INP", "CLS", "FCP", "TTFB"].map(metric => {
+    const values = samples.filter(sample => sample.metric === metric).map(sample => sample.value);
     const p75 = percentile75(values);
     return { metric, p75, samples: values.length, rating: rateVital(metric, p75) };
   });

@@ -6,7 +6,9 @@ import type { EscalaIssue } from "../types";
  * step and nothing in publication. Code and stored data are kept; set (at build time, it is inlined for the browser) NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES=1 to show
  * them again. Confirmed minimum deficits (errors) are not advisory and are never filtered here.
  */
-export function coverageAdvisoriesEnabled(env: Record<string, string | undefined> = { NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES: process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES }): boolean {
+export function coverageAdvisoriesEnabled(
+  env: Record<string, string | undefined> = { NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES: process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES },
+): boolean {
   return env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES === "1";
 }
 

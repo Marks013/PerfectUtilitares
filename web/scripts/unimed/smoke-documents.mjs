@@ -1,8 +1,6 @@
 import { writeFile } from "node:fs/promises";
-import { PrismaClient } from "../../src/generated/prisma/client.ts";
-import { createPrismaAdapter } from "../../src/lib/prisma-adapter.ts";
+import { db } from "../../src/lib/db.ts";
 
-const prisma = new PrismaClient({ adapter: createPrismaAdapter() });
 const baseUrl = process.env.UNIMED_SMOKE_BASE_URL ?? "http://127.0.0.1:3000";
 const outputPath = process.env.UNIMED_SMOKE_DOCUMENT_OUTPUT;
 const namesPath = process.env.UNIMED_SMOKE_NAMES_OUTPUT;
@@ -78,18 +76,20 @@ async function queueAndDownload(cookie, holderId, dependentIds, reasonCode) {
 
 try {
   const credentials = await readCredentials();
-  const candidates = await prisma.unimedBeneficiary.findMany({
-    where: { category: "HOLDER", competency: { status: "ACTIVE" } },
-    select: {
-      id: true,
-      cpf: true,
-      dependents: {
-        select: { id: true, fullName: true, cpf: true },
-        orderBy: { fullName: "asc" },
-      },
-    },
-    take: 2_000,
-  });
+  const candidates = await db.orm.public.UnimedBeneficiary.where({
+    category: "HOLDER",
+  })
+    .where((row) =>
+      row.competency.some((competency) => competency.status.eq("ACTIVE")),
+    )
+    .select("id", "cpf")
+    .include("dependents", (dependents) =>
+      dependents
+        .select("id", "fullName", "cpf")
+        .orderBy((dependent) => dependent.fullName.asc()),
+    )
+    .limit(2_000)
+    .all();
   const holder = candidates.find(
     (candidate) =>
       candidate.cpf &&
@@ -157,5 +157,5 @@ try {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 } finally {
-  await prisma.$disconnect();
+  await db.close();
 }

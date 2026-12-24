@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { EscalaError } from "@/lib/escalas/errors";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
@@ -9,29 +9,92 @@ import { GET, HEAD, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), authorize: vi.fn(), limit: vi.fn(), capacity: vi.fn(), holidayHours: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
-vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(), requireEscalaCapability: mocks.authorize }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
+vi.mock("@/lib/escalas/access/access", async original => ({
+  ...(await original<typeof import("@/lib/escalas/access/access")>()),
+  requireEscalaCapability: mocks.authorize,
+}));
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: mocks.get }));
 vi.mock("@/lib/escalas/holidays/holiday-work-hours.server", () => ({ readHolidayWorkReportHours: mocks.holidayHours }));
-vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
-vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));
+vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.limit }));
+vi.mock("@/lib/system/resource-capacity", async original => ({
+  ...(await original<typeof import("@/lib/system/resource-capacity")>()),
+  assertResourceCapacity: mocks.capacity,
+}));
 
 const actor = { tenantId: "tenant-a", userId: "reader-a", admin: false };
 function workspace(month: string, revision: number, status: EscalaWorkspace["status"]): EscalaWorkspace {
   const input = newInput("07", "Loja sintética", month, 42);
-  input.shifts = [{ id: "day", name: "Dia", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] }];
+  input.shifts = [
+    {
+      id: "day",
+      name: "Dia",
+      segments: [
+        { start: 480, end: 720, kind: "WORK" },
+        { start: 720, end: 780, kind: "BREAK" },
+        { start: 780, end: 1044, kind: "WORK" },
+      ],
+    },
+  ];
   input.employees = [
-    { ...newEmployee(42), id: `${month}-z`, registration: "0003", name: "Zelia ENC", sector: "Vendas", role: "Atendente", scheduleMode: "UNTIMED", activeFrom: "2026-01-01" },
-    { ...newEmployee(42), id: `${month}-a`, registration: "0001", name: "Ana ENC", sector: "Padaria", role: "Atendente", scheduleMode: "UNTIMED", activeFrom: "2026-01-01" },
-    { ...newEmployee(42, "day"), id: `${month}-b`, registration: "0002", name: "Beatriz Turno", sector: "Padaria", role: "Atendente", scheduleMode: "TIMED", activeFrom: "2026-01-01" },
-    { ...newEmployee(42), id: `${month}-m`, registration: "0004", name: "Maria Pendente", sector: "Padaria", role: "Atendente", scheduleMode: "MISSING", activeFrom: "2026-01-01" },
+    {
+      ...newEmployee(42),
+      id: `${month}-z`,
+      registration: "0003",
+      name: "Zelia ENC",
+      sector: "Vendas",
+      role: "Atendente",
+      scheduleMode: "UNTIMED",
+      activeFrom: "2026-01-01",
+    },
+    {
+      ...newEmployee(42),
+      id: `${month}-a`,
+      registration: "0001",
+      name: "Ana ENC",
+      sector: "Padaria",
+      role: "Atendente",
+      scheduleMode: "UNTIMED",
+      activeFrom: "2026-01-01",
+    },
+    {
+      ...newEmployee(42, "day"),
+      id: `${month}-b`,
+      registration: "0002",
+      name: "Beatriz Turno",
+      sector: "Padaria",
+      role: "Atendente",
+      scheduleMode: "TIMED",
+      activeFrom: "2026-01-01",
+    },
+    {
+      ...newEmployee(42),
+      id: `${month}-m`,
+      registration: "0004",
+      name: "Maria Pendente",
+      sector: "Padaria",
+      role: "Atendente",
+      scheduleMode: "MISSING",
+      activeFrom: "2026-01-01",
+    },
   ];
   const date = month + (month === "2026-12" ? "-21" : "-01");
-  input.assignments = input.employees.map(person => ({ employeeId: person.id, date, kind: person.id.endsWith("-b") ? "WORK" : "OFF",
-    ...(person.id.endsWith("-b") ? { shiftId: "day" } : {}) }));
-  return { id: month, revision, status, input, canEdit: false, canPublish: false, updatedAt: `${month}-01T00:00:00Z`,
-    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
+  input.assignments = input.employees.map(person => ({
+    employeeId: person.id,
+    date,
+    kind: person.id.endsWith("-b") ? "WORK" : "OFF",
+    ...(person.id.endsWith("-b") ? { shiftId: "day" } : {}),
+  }));
+  return {
+    id: month,
+    revision,
+    status,
+    input,
+    canEdit: false,
+    canPublish: false,
+    updatedAt: `${month}-01T00:00:00Z`,
+    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
+  };
 }
 
 let december: EscalaWorkspace;
@@ -41,7 +104,7 @@ beforeEach(() => {
   december = workspace("2026-12", 5, "PUBLISHED");
   january = workspace("2027-01", 8, "DRAFT");
   mocks.access.mockResolvedValue({ ok: true, actor });
-  mocks.get.mockImplementation(async (_actor: unknown, id: string) => id === december.id ? december : january);
+  mocks.get.mockImplementation(async (_actor: unknown, id: string) => (id === december.id ? december : january));
   mocks.authorize.mockResolvedValue(undefined);
   mocks.limit.mockResolvedValue(null);
   mocks.capacity.mockResolvedValue(undefined);
@@ -57,12 +120,16 @@ async function pageText(bytes: Uint8Array) {
   const task = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
   try {
     const document = await task.promise;
-    return await Promise.all(Array.from({ length: document.numPages }, async (_, index) => {
-      const page = await document.getPage(index + 1);
-      const content = await page.getTextContent();
-      return content.items.flatMap(item => "str" in item ? [item.str] : []).join(" ");
-    }));
-  } finally { await task.destroy(); }
+    return await Promise.all(
+      Array.from({ length: document.numPages }, async (_, index) => {
+        const page = await document.getPage(index + 1);
+        const content = await page.getTextContent();
+        return content.items.flatMap(item => ("str" in item ? [item.str] : [])).join(" ");
+      }),
+    );
+  } finally {
+    await task.destroy();
+  }
 }
 
 // Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
@@ -98,7 +165,10 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
     expect(response.status).toBe(200);
     const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
     expect(strFromU8(files["xl/workbook.xml"])).toContain("Trabalho em feriados");
-    const sheet = Object.values(files).map(data => strFromU8(data)).find(xml => xml.includes("Horas trabalhadas")) ?? "";
+    const sheet =
+      Object.values(files)
+        .map(data => strFromU8(data))
+        .find(xml => xml.includes("Horas trabalhadas")) ?? "";
     expect(sheet).toContain(`<v>${245 / 1440}</v>`);
     expect(sheet).toContain(`<v>${330 / 1440}</v>`);
     expect(sheet).toMatch(/Beatriz Turno.*Colaborador.*Trabalho registrado/);
@@ -119,12 +189,21 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
     expect(pages.findIndex(page => page.includes("Ana ENC"))).toBeLessThan(pages.findIndex(page => page.includes("Zelia ENC")));
     expect(pages.every(page => !page.includes("Ana ENC") || !page.includes("Zelia ENC"))).toBe(true);
     expect(pages.join(" ")).not.toMatch(/Beatriz Turno|Maria Pendente/);
-    expect(mocks.get.mock.calls).toEqual([[actor, january.id], [actor, december.id], [actor, january.id], [actor, december.id]]);
+    expect(mocks.get.mock.calls).toEqual([
+      [actor, january.id],
+      [actor, december.id],
+      [actor, january.id],
+      [actor, december.id],
+    ]);
     expect(mocks.authorize.mock.calls).toEqual(Array(4).fill([actor, "export.schedule.pdf", "07"]));
     expect([december.revision, january.revision]).toEqual([5, 8]);
   });
 
-  it.each([["DRAFT", "DRAFT"], ["DRAFT", "PUBLISHED"], ["PUBLISHED", "PUBLISHED"]] as const)("emits a real sector XLSX for %s and %s", async (first, second) => {
+  it.each([
+    ["DRAFT", "DRAFT"],
+    ["DRAFT", "PUBLISHED"],
+    ["PUBLISHED", "PUBLISHED"],
+  ] as const)("emits a real sector XLSX for %s and %s", async (first, second) => {
     december.status = first;
     january.status = second;
     const response = await GET(request("&mode=both&sector=Padaria", { format: "xlsx" }));
@@ -164,10 +243,10 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
 
   it("uses the same cycle filters as the preview, accepting the last valid day and rejecting a sector outside the cut", async () => {
     const origin = january.input.employees[1];
-    january.input.employees.push({ ...origin, id: "boundary", registration: "0010", sector: "Limite",
-      name: "Pessoa da borda", activeFrom: "2027-01-20" },
-    { ...origin, id: "outside", registration: "0011", sector: "Fora",
-      name: "Pessoa fora", activeFrom: "2027-01-21" });
+    january.input.employees.push(
+      { ...origin, id: "boundary", registration: "0010", sector: "Limite", name: "Pessoa da borda", activeFrom: "2027-01-20" },
+      { ...origin, id: "outside", registration: "0011", sector: "Fora", name: "Pessoa fora", activeFrom: "2027-01-21" },
+    );
     january.input.assignments.push({ employeeId: "boundary", date: "2027-01-20", kind: "OFF" });
     const response = await GET(request("&section=calendar&sector=Limite", { kind: "operational" }));
     expect(response.status, response.ok ? "" : await response.clone().text()).toBe(200);
@@ -180,11 +259,14 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
     expect(rejected.headers.get("content-disposition")).toBeNull();
   });
 
-  it.each(["&extra=1", "&revision=8", "&section=calendar", "&date=2027-01-01", "&encOnly=1"])("rejects unknown or incompatible selectors before loading either revision (%s)", async query => {
-    const response = await GET(request(query));
-    expect(response.status).toBe(400);
-    expect(mocks.get).not.toHaveBeenCalled();
-  });
+  it.each(["&extra=1", "&revision=8", "&section=calendar", "&date=2027-01-01", "&encOnly=1"])(
+    "rejects unknown or incompatible selectors before loading either revision (%s)",
+    async query => {
+      const response = await GET(request(query));
+      expect(response.status).toBe(400);
+      expect(mocks.get).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a daily section without its date or an incompatible ENC request", async () => {
     for (const query of ["&section=presence", "&section=presence&date=2027-01-01&encOnly=true"]) {
@@ -222,8 +304,11 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
   });
 
   it("discards rendered bytes if either source revision changes in the meantime", async () => {
-    mocks.get.mockResolvedValueOnce(january).mockResolvedValueOnce(december)
-      .mockResolvedValueOnce({ ...january, revision: 9 }).mockResolvedValueOnce(december);
+    mocks.get
+      .mockResolvedValueOnce(january)
+      .mockResolvedValueOnce(december)
+      .mockResolvedValueOnce({ ...january, revision: 9 })
+      .mockResolvedValueOnce(december);
     const response = await GET(request("&mode=rest"));
     expect(response.status, await response.clone().text()).toBe(409);
     expect((await response.json()).error.code).toBe("ESCALA_PERIOD_STALE_REVISION");
@@ -237,7 +322,8 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
     { kind: "operational", format: "pdf", change: "add" },
   ])("discards $kind $format if a holiday entry changes ($change) without a new planning revision", async ({ kind, format, change }) => {
     const previous = { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-a", workedMinutes: 240, category: "ENC" };
-    mocks.holidayHours.mockResolvedValueOnce(change === "add" ? [] : [previous])
+    mocks.holidayHours
+      .mockResolvedValueOnce(change === "add" ? [] : [previous])
       .mockResolvedValueOnce(change === "remove" ? [] : [{ ...previous, workedMinutes: 360 }]);
     const response = await GET(request(kind === "operational" ? "&section=calendar" : "&mode=rest", { kind, format }));
     expect(response.status).toBe(409);
@@ -273,9 +359,8 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
     { kind: "operational", query: "&section=calendar&sector=Padaria" },
   ])("does not reject a real $kind PDF if the edit affects only excluded holiday entries", async ({ kind, query }) => {
     const shown = { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-a", workedMinutes: 240, category: "ENC" };
-    const hidden = kind === "operational"
-      ? { ...shown, employeeId: "2026-12-z" }
-      : { ...shown, employeeId: "2026-12-b", workedMinutes: null, category: "EMPLOYEE" };
+    const hidden =
+      kind === "operational" ? { ...shown, employeeId: "2026-12-z" } : { ...shown, employeeId: "2026-12-b", workedMinutes: null, category: "EMPLOYEE" };
     mocks.holidayHours.mockResolvedValueOnce([shown, hidden]).mockResolvedValueOnce([shown]);
     const response = await GET(request(query, { kind }));
     expect(response.status, response.ok ? "" : await response.clone().text()).toBe(200);
@@ -286,7 +371,9 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
   });
 
   it("discards rendered bytes if export authorization is revoked before delivery", async () => {
-    mocks.authorize.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+    mocks.authorize
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
       .mockRejectedValue(new EscalaError(403, "ESCALA_ACCESS_DENIED", "Acesso negado."));
     const response = await GET(request("&mode=rest"));
     expect(response.status, await response.clone().text()).toBe(403);
@@ -303,11 +390,13 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
 describe("period report unexpected failures", () => {
   it("records only the error class and code, never the message", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "P2024" }));
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { kind: "sql_query", sqlState: "57014" }));
     try {
       const response = await GET(request("&mode=rest"));
       expect(response.status).toBe(500);
-      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_period_report_failure", name: "TypeError", code: "P2024" }));
-    } finally { log.mockRestore(); }
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_period_report_failure", name: "TypeError", code: "57014" }));
+    } finally {
+      log.mockRestore();
+    }
   });
 });

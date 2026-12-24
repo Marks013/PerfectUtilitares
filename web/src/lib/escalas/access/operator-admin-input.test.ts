@@ -4,7 +4,14 @@ import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
 
 const grant = () => ({ branchCode: " 001 ", active: true, capabilities: ["workspace.read", "export.schedule.pdf"] });
 const create = () => ({ action: "CREATE_OPERATOR", username: "  ＪＯA\u0303O  Silva ", displayName: " João   Silva ", active: false, branchGrants: [grant()] });
-const update = () => ({ action: "UPDATE_OPERATOR", operatorId: "operator-1", expectedPermissionVersion: 3, username: "MARIA", displayName: "Maria", active: true });
+const update = () => ({
+  action: "UPDATE_OPERATOR",
+  operatorId: "operator-1",
+  expectedPermissionVersion: 3,
+  username: "MARIA",
+  displayName: "Maria",
+  active: true,
+});
 const replace = () => ({ action: "REPLACE_BRANCH_GRANTS", operatorId: "operator-1", expectedPermissionVersion: 3, branchGrants: [grant()] });
 const revoke = () => ({ action: "REVOKE_SESSIONS", operatorId: "operator-1", expectedPermissionVersion: 3 });
 const rejected = (input: unknown) => {
@@ -15,41 +22,61 @@ describe("Escalas administrative operator input (not authorization)", () => {
   it("parses explicit creation without mutating the input or adding access", () => {
     const input = create();
     const before = structuredClone(input);
-    expect(parseEscalaOperatorAdminCommand(input)).toEqual({ ok: true, command: {
-      action: "CREATE_OPERATOR", usernameNormalized: "joão silva", displayName: "João Silva", active: false,
-      branchGrants: [{ branchCode: "01", active: true, capabilities: ["workspace.read", "export.schedule.pdf"] }],
-    } });
+    expect(parseEscalaOperatorAdminCommand(input)).toEqual({
+      ok: true,
+      command: {
+        action: "CREATE_OPERATOR",
+        usernameNormalized: "joão silva",
+        displayName: "João Silva",
+        active: false,
+        branchGrants: [{ branchCode: "01", active: true, capabilities: ["workspace.read", "export.schedule.pdf"] }],
+      },
+    });
     expect(input).toEqual(before);
   });
 
   it("parses a complete profile update with a version precondition", () => {
-    expect(parseEscalaOperatorAdminCommand(update())).toEqual({ ok: true, command: {
-      action: "UPDATE_OPERATOR", operatorId: "operator-1", expectedPermissionVersion: 3,
-      usernameNormalized: "maria", displayName: "Maria", active: true,
-    } });
+    expect(parseEscalaOperatorAdminCommand(update())).toEqual({
+      ok: true,
+      command: {
+        action: "UPDATE_OPERATOR",
+        operatorId: "operator-1",
+        expectedPermissionVersion: 3,
+        usernameNormalized: "maria",
+        displayName: "Maria",
+        active: true,
+      },
+    });
   });
 
   it("accepts explicit revocation and grant removal as distinct commands", () => {
     expect(parseEscalaOperatorAdminCommand(revoke())).toEqual({ ok: true, command: revoke() });
     expect(parseEscalaOperatorAdminCommand({ ...replace(), branchGrants: [] })).toEqual({
-      ok: true, command: { ...replace(), branchGrants: [] },
+      ok: true,
+      command: { ...replace(), branchGrants: [] },
     });
   });
 
   it("allows inactive preparation and empty capabilities without granting defaults", () => {
     expect(parseEscalaOperatorAdminCommand({ ...create(), branchGrants: [] })).toMatchObject({ ok: true, command: { active: false, branchGrants: [] } });
-    expect(parseEscalaOperatorAdminCommand({ ...replace(), branchGrants: [{ ...grant(), active: false, capabilities: [] }] }))
-      .toMatchObject({ ok: true, command: { branchGrants: [{ active: false, capabilities: [] }] } });
+    expect(parseEscalaOperatorAdminCommand({ ...replace(), branchGrants: [{ ...grant(), active: false, capabilities: [] }] })).toMatchObject({
+      ok: true,
+      command: { branchGrants: [{ active: false, capabilities: [] }] },
+    });
   });
 
   it("preserves explicit multiple branches and orders only capabilities by their fixed catalog", () => {
-    const result = parseEscalaOperatorAdminCommand({ ...replace(), branchGrants: [
-      { branchCode: " Loja-A ", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES].reverse() },
-      { ...grant(), branchCode: "000" },
-    ] });
-    expect(result).toMatchObject({ ok: true, command: { branchGrants: [
-      { branchCode: "Loja-A", capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }, { branchCode: "00" },
-    ] } });
+    const result = parseEscalaOperatorAdminCommand({
+      ...replace(),
+      branchGrants: [
+        { branchCode: " Loja-A ", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES].reverse() },
+        { ...grant(), branchCode: "000" },
+      ],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      command: { branchGrants: [{ branchCode: "Loja-A", capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }, { branchCode: "00" }] },
+    });
   });
 
   it("requires explicit active flags and collections on creation", () => {
@@ -71,7 +98,17 @@ describe("Escalas administrative operator input (not authorization)", () => {
   });
 
   it("rejects administrative powers in every grant instead of silently removing them", () => {
-    for (const capability of ["access.manage", "settings.manage", "import.manage", "export.integration", "report.analytics", "workspace.unlock", "workspace.reopen", "workspace.delete", "future.capability"]) {
+    for (const capability of [
+      "access.manage",
+      "settings.manage",
+      "import.manage",
+      "export.integration",
+      "report.analytics",
+      "workspace.unlock",
+      "workspace.reopen",
+      "workspace.delete",
+      "future.capability",
+    ]) {
       rejected({ ...replace(), branchGrants: [{ ...grant(), capabilities: ["workspace.read", capability] }] });
     }
   });
@@ -99,7 +136,13 @@ describe("Escalas administrative operator input (not authorization)", () => {
     for (const branchCode of ["1", "01", "0001", " 01 "]) {
       rejected({ ...replace(), branchGrants: [grant(), { ...grant(), branchCode, active: false }] });
     }
-    rejected({ ...replace(), branchGrants: [{ ...grant(), branchCode: "Loja-A" }, { ...grant(), branchCode: " Loja-A " }] });
+    rejected({
+      ...replace(),
+      branchGrants: [
+        { ...grant(), branchCode: "Loja-A" },
+        { ...grant(), branchCode: " Loja-A " },
+      ],
+    });
   });
 
   it("rejects duplicate, nested or non-string capabilities", () => {
@@ -121,14 +164,18 @@ describe("Escalas administrative operator input (not authorization)", () => {
   });
 
   it("uses the login normalizer for names and never interprets ADMIN as a role", () => {
-    expect(parseEscalaOperatorAdminCommand({ ...create(), username: "ADMIN" }))
-      .toMatchObject({ ok: true, command: { usernameNormalized: "admin", active: false } });
+    expect(parseEscalaOperatorAdminCommand({ ...create(), username: "ADMIN" })).toMatchObject({
+      ok: true,
+      command: { usernameNormalized: "admin", active: false },
+    });
     for (const username of [null, "", "\u3164", "Ana\u034f", "a".repeat(65), "ﬃ".repeat(22)]) rejected({ ...create(), username });
   });
 
   it("normalizes the display label without lowercasing or truncation", () => {
-    expect(parseEscalaOperatorAdminCommand({ ...create(), displayName: " Ｍaria\u00a0 D'Ávila " }))
-      .toMatchObject({ ok: true, command: { displayName: "Maria D'Ávila" } });
+    expect(parseEscalaOperatorAdminCommand({ ...create(), displayName: " Ｍaria\u00a0 D'Ávila " })).toMatchObject({
+      ok: true,
+      command: { displayName: "Maria D'Ávila" },
+    });
     expect(parseEscalaOperatorAdminCommand({ ...create(), displayName: "á".repeat(120) })).toMatchObject({ ok: true });
     for (const displayName of ["", "  ", "a".repeat(121), "ﬃ".repeat(41), " ".repeat(513), 3, null]) rejected({ ...create(), displayName });
   });
@@ -152,21 +199,41 @@ describe("Escalas administrative operator input (not authorization)", () => {
 
   it("bounds collections before inspecting oversized entries", () => {
     const oversized = new Array(ESCALA_OPERATOR_MAX_BRANCH_GRANTS + 1);
-    Object.defineProperty(oversized, 0, { get: () => { throw new Error("must not traverse oversized grants"); } });
-    expect(parseEscalaOperatorAdminCommand({ ...create(), branchGrants: oversized }))
-      .toMatchObject({ ok: false, issues: [{ path: "branchGrants" }] });
+    Object.defineProperty(oversized, 0, {
+      get: () => {
+        throw new Error("must not traverse oversized grants");
+      },
+    });
+    expect(parseEscalaOperatorAdminCommand({ ...create(), branchGrants: oversized })).toMatchObject({ ok: false, issues: [{ path: "branchGrants" }] });
     const oversizedCapabilities = new Array(ESCALA_OPERATOR_CAPABILITIES.length + 1);
-    Object.defineProperty(oversizedCapabilities, 0, { get: () => { throw new Error("must not traverse oversized capabilities"); } });
+    Object.defineProperty(oversizedCapabilities, 0, {
+      get: () => {
+        throw new Error("must not traverse oversized capabilities");
+      },
+    });
     rejected({ ...replace(), branchGrants: [{ ...grant(), capabilities: oversizedCapabilities }] });
-    expect(parseEscalaOperatorAdminCommand({ ...replace(), branchGrants: Array.from({ length: ESCALA_OPERATOR_MAX_BRANCH_GRANTS }, (_, i) => ({ ...grant(), branchCode: String(i) })) }))
-      .toMatchObject({ ok: true });
+    expect(
+      parseEscalaOperatorAdminCommand({
+        ...replace(),
+        branchGrants: Array.from({ length: ESCALA_OPERATOR_MAX_BRANCH_GRANTS }, (_, i) => ({ ...grant(), branchCode: String(i) })),
+      }),
+    ).toMatchObject({ ok: true });
   });
 
   it("returns bounded field errors without exposing rejected values or unknown property names", () => {
     const result = parseEscalaOperatorAdminCommand({ ...create(), "private-unknown-key": "private-value", username: "a".repeat(65) });
-    expect(result).toMatchObject({ ok: false, issues: [{ path: "username", reason: "INVALID_VALUE" }, { path: "", reason: "UNKNOWN_FIELDS" }] });
+    expect(result).toMatchObject({
+      ok: false,
+      issues: [
+        { path: "username", reason: "INVALID_VALUE" },
+        { path: "", reason: "UNKNOWN_FIELDS" },
+      ],
+    });
     expect(JSON.stringify(result)).not.toMatch(/private-unknown-key|private-value|aaaa/);
-    const invalidMany = parseEscalaOperatorAdminCommand({ ...create(), branchGrants: Array.from({ length: 30 }, () => ({ branchCode: "", active: "bad", capabilities: ["secret-invalid"] })) });
+    const invalidMany = parseEscalaOperatorAdminCommand({
+      ...create(),
+      branchGrants: Array.from({ length: 30 }, () => ({ branchCode: "", active: "bad", capabilities: ["secret-invalid"] })),
+    });
     expect(invalidMany.ok).toBe(false);
     if (!invalidMany.ok) expect(invalidMany.issues.length).toBeLessThanOrEqual(12);
     expect(JSON.stringify(invalidMany)).not.toContain("secret-invalid");

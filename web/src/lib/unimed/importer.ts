@@ -1,9 +1,7 @@
+import { digits, isValidCnpj, isValidCpf } from "../tax-id";
 import {
   UNIMED_IMPORT_LIMITS,
   UnimedImportValidationError,
-  digits,
-  isValidCnpj,
-  isValidCpf,
   normalizeHeader,
   parseBrazilianMoney,
   rowError,
@@ -15,28 +13,11 @@ import {
   type UnimedImportDiagnostic,
   type UnimedImportFile,
 } from "./importer-shared";
-import {
-  assertRejectedWithinLimit,
-  checksumFiles,
-  recordsFromCsv,
-  requireHeaders,
-  validateFiles,
-} from "./importer-csv";
+import { assertRejectedWithinLimit, checksumFiles, recordsFromCsv, requireHeaders, validateFiles } from "./importer-csv";
 
-export {
-  UNIMED_IMPORT_LIMITS,
-  UnimedImportValidationError,
-  isValidCnpj,
-  isValidCpf,
-  parseBrazilianMoney,
-};
+export { UNIMED_IMPORT_LIMITS, UnimedImportValidationError, isValidCnpj, isValidCpf, parseBrazilianMoney };
 
-export type {
-  ParsedBeneficiary,
-  ParsedInvoiceItem,
-  ParsedUnimedSource,
-  UnimedImportFile,
-};
+export type { ParsedBeneficiary, ParsedInvoiceItem, ParsedUnimedSource, UnimedImportFile };
 
 export type {
   ParsedAddress,
@@ -48,42 +29,17 @@ export {
   parsePayrollLoanRows,
 } from "./importer-workbook";
 
-export type {
-  ParsedPayrollLoanSource,
-} from "./importer-workbook";
+export type { ParsedPayrollLoanSource } from "./importer-workbook";
 
-const beneficiaryRequiredHeaders = [
-  "CODIGO",
-  "NOME",
-  "MATRICULA",
-  "CATEGORIA",
-  "CPF",
-  "DATA DE NASCIMENTO",
-  "PLANO",
-  "DATA DE INCLUSAO",
-  "CNPJ",
-] as const;
+const beneficiaryRequiredHeaders = ["CODIGO", "NOME", "MATRICULA", "CATEGORIA", "CPF", "DATA DE NASCIMENTO", "PLANO", "DATA DE INCLUSAO", "CNPJ"] as const;
 
-const invoiceRequiredHeaders = [
-  "CONTRATO",
-  "MATRICULA",
-  "CPF",
-  "CARTAO",
-  "BENEFICIARIO",
-  "TITULAR",
-  "CATEGORIA",
-  "ITEM",
-  "VALOR",
-  "PLANO",
-] as const;
+const invoiceRequiredHeaders = ["CONTRATO", "MATRICULA", "CPF", "CARTAO", "BENEFICIARIO", "TITULAR", "CATEGORIA", "ITEM", "VALOR", "PLANO"] as const;
 
 function branchCode(fileName: string) {
   return normalizeHeader(fileName.replace(/\.csv$/i, ""));
 }
 
-export function parseBeneficiaryCsvFiles(
-  files: UnimedImportFile[],
-): ParsedUnimedSource<ParsedBeneficiary> {
+export function parseBeneficiaryCsvFiles(files: UnimedImportFile[]): ParsedUnimedSource<ParsedBeneficiary> {
   const code = "UNIMED_BENEFICIARY_FILES_INVALID" as const;
   const groupLabel = "Arquivos de beneficiários";
   validateFiles(files, code, groupLabel);
@@ -96,13 +52,7 @@ export function parseBeneficiaryCsvFiles(
   for (const file of files) {
     const csv = recordsFromCsv(file, code, groupLabel, remainingRecords);
     remainingRecords -= csv.rows.length;
-    requireHeaders(
-      file.name,
-      csv.index,
-      beneficiaryRequiredHeaders,
-      code,
-      groupLabel,
-    );
+    requireHeaders(file.name, csv.index, beneficiaryRequiredHeaders, code, groupLabel);
 
     for (const [offset, row] of csv.rows.entries()) {
       const rowNumber = offset + 2;
@@ -112,88 +62,32 @@ export function parseBeneficiaryCsvFiles(
       const birthDate = toIsoDate(csv.value(row, "DATA DE NASCIMENTO"));
       const inclusionDate = toIsoDate(csv.value(row, "DATA DE INCLUSAO"));
       const categoryValue = normalizeHeader(csv.value(row, "CATEGORIA"));
-      const category =
-        categoryValue === "TITULAR"
-          ? "HOLDER"
-          : categoryValue === "DEPENDENTE"
-            ? "DEPENDENT"
-            : null;
+      const category = categoryValue === "TITULAR" ? "HOLDER" : categoryValue === "DEPENDENTE" ? "DEPENDENT" : null;
 
       const errorsBefore = diagnostics.length;
       if (!sourceKey) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "MISSING_SOURCE_KEY",
-          "A linha não possui o código do beneficiário.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "MISSING_SOURCE_KEY", "A linha não possui o código do beneficiário.");
       } else if (sourceKeys.has(sourceKey)) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "DUPLICATE_SOURCE_KEY",
-          "O código do beneficiário está duplicado no conjunto.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "DUPLICATE_SOURCE_KEY", "O código do beneficiário está duplicado no conjunto.");
       }
       if (!fullName) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "MISSING_NAME",
-          "A linha não possui o nome do beneficiário.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "MISSING_NAME", "A linha não possui o nome do beneficiário.");
       }
       if (!isValidCpf(cpf)) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INVALID_CPF",
-          "A linha não possui um CPF válido.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INVALID_CPF", "A linha não possui um CPF válido.");
       }
-      const companyCnpj = text(csv.value(row, "CNPJ"))
-        ? digits(csv.value(row, "CNPJ"))
-        : null;
+      const companyCnpj = text(csv.value(row, "CNPJ")) ? digits(csv.value(row, "CNPJ")) : null;
       if (companyCnpj && !isValidCnpj(companyCnpj)) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INVALID_CNPJ",
-          "A linha não possui um CNPJ válido.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INVALID_CNPJ", "A linha não possui um CNPJ válido.");
       }
       if (!birthDate || !inclusionDate) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INVALID_DATE",
-          "A linha possui data de nascimento ou inclusão inválida.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INVALID_DATE", "A linha possui data de nascimento ou inclusão inválida.");
       }
       if (!category) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INVALID_CATEGORY",
-          "A categoria deve ser Titular ou Dependente.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INVALID_CATEGORY", "A categoria deve ser Titular ou Dependente.");
       }
 
-      if (
-        diagnostics.length !== errorsBefore ||
-        !sourceKey ||
-        !fullName ||
-        !birthDate ||
-        !inclusionDate ||
-        !category
-      ) {
+      if (diagnostics.length !== errorsBefore || !sourceKey || !fullName || !birthDate || !inclusionDate || !category) {
         rejectedCount += 1;
         assertRejectedWithinLimit(rejectedCount, code, groupLabel);
         continue;
@@ -219,24 +113,17 @@ export function parseBeneficiaryCsvFiles(
           number: text(csv.value(row, "N° CASA")),
           complement: text(csv.value(row, "COMPLEMENTO")),
           district: text(csv.value(row, "BAIRRO")),
-          postalCode: text(csv.value(row, "CEP"))
-            ? digits(csv.value(row, "CEP"))
-            : null,
+          postalCode: text(csv.value(row, "CEP")) ? digits(csv.value(row, "CEP")) : null,
           city: text(csv.value(row, "CIDADE")),
           state: text(csv.value(row, "ESTADO")),
-          pis: text(csv.value(row, "PIS"))
-            ? digits(csv.value(row, "PIS"))
-            : null,
+          pis: text(csv.value(row, "PIS")) ? digits(csv.value(row, "PIS")) : null,
         },
       });
     }
   }
 
   if (rows.length === 0) {
-    throw new UnimedImportValidationError(
-      code,
-      `${groupLabel}: nenhum registro válido foi encontrado. A fonte anterior foi preservada.`,
-    );
+    throw new UnimedImportValidationError(code, `${groupLabel}: nenhum registro válido foi encontrado. A fonte anterior foi preservada.`);
   }
 
   return {
@@ -249,9 +136,7 @@ export function parseBeneficiaryCsvFiles(
   };
 }
 
-export function parseInvoiceCsvFiles(
-  files: UnimedImportFile[],
-): ParsedUnimedSource<ParsedInvoiceItem> {
+export function parseInvoiceCsvFiles(files: UnimedImportFile[]): ParsedUnimedSource<ParsedInvoiceItem> {
   const code = "UNIMED_INVOICE_FILES_INVALID" as const;
   const groupLabel = "Arquivos de faturas";
   validateFiles(files, code, groupLabel);
@@ -264,22 +149,14 @@ export function parseInvoiceCsvFiles(
   for (const file of files) {
     const csv = recordsFromCsv(file, code, groupLabel, remainingRecords);
     remainingRecords -= csv.rows.length;
-    requireHeaders(
-      file.name,
-      csv.index,
-      invoiceRequiredHeaders,
-      code,
-      groupLabel,
-    );
+    requireHeaders(file.name, csv.index, invoiceRequiredHeaders, code, groupLabel);
 
     for (const [offset, row] of csv.rows.entries()) {
       const rowNumber = offset + 2;
       const card = text(csv.value(row, "CARTAO"));
       const beneficiaryName = text(csv.value(row, "BENEFICIARIO"));
       const itemDescription = text(csv.value(row, "ITEM"));
-      const cpf = text(csv.value(row, "CPF"))
-        ? digits(csv.value(row, "CPF"))
-        : null;
+      const cpf = text(csv.value(row, "CPF")) ? digits(csv.value(row, "CPF")) : null;
 
       if (!card && !beneficiaryName && itemDescription) {
         skippedCount += 1;
@@ -288,58 +165,22 @@ export function parseInvoiceCsvFiles(
 
       const amount = parseBrazilianMoney(csv.value(row, "VALOR"));
       const categoryValue = normalizeHeader(csv.value(row, "CATEGORIA"));
-      const category =
-        categoryValue === "TITULAR"
-          ? "HOLDER"
-          : categoryValue === "DEPENDENTE"
-            ? "DEPENDENT"
-            : null;
+      const category = categoryValue === "TITULAR" ? "HOLDER" : categoryValue === "DEPENDENTE" ? "DEPENDENT" : null;
       const errorsBefore = diagnostics.length;
       if (!card || !beneficiaryName || !itemDescription) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INCOMPLETE_INVOICE_ITEM",
-          "A linha não identifica cartão, beneficiário e item.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INCOMPLETE_INVOICE_ITEM", "A linha não identifica cartão, beneficiário e item.");
       }
       if (amount === null) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INVALID_AMOUNT",
-          "A linha possui um valor financeiro inválido.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INVALID_AMOUNT", "A linha possui um valor financeiro inválido.");
       }
       if (!category) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INVALID_CATEGORY",
-          "A categoria deve ser Titular ou Dependente.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INVALID_CATEGORY", "A categoria deve ser Titular ou Dependente.");
       }
       if (cpf && !isValidCpf(cpf)) {
-        rowError(
-          diagnostics,
-          file.name,
-          rowNumber,
-          "INVALID_CPF",
-          "A linha não possui um CPF válido.",
-        );
+        rowError(diagnostics, file.name, rowNumber, "INVALID_CPF", "A linha não possui um CPF válido.");
       }
 
-      if (
-        diagnostics.length !== errorsBefore ||
-        !card ||
-        !beneficiaryName ||
-        !itemDescription ||
-        amount === null ||
-        !category
-      ) {
+      if (diagnostics.length !== errorsBefore || !card || !beneficiaryName || !itemDescription || amount === null || !category) {
         rejectedCount += 1;
         assertRejectedWithinLimit(rejectedCount, code, groupLabel);
         continue;
@@ -366,10 +207,7 @@ export function parseInvoiceCsvFiles(
   }
 
   if (rows.length === 0) {
-    throw new UnimedImportValidationError(
-      code,
-      `${groupLabel}: nenhum registro válido foi encontrado. A fonte anterior foi preservada.`,
-    );
+    throw new UnimedImportValidationError(code, `${groupLabel}: nenhum registro válido foi encontrado. A fonte anterior foi preservada.`);
   }
 
   return {

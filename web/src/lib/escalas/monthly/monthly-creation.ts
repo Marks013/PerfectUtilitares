@@ -1,7 +1,7 @@
-import { clockSuggestionDisabled } from "../clock-suggestion";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { clockSuggestionDisabled } from "../hours/clock-suggestion";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { addDays, monthBounds, visibleDates } from "../dates";
-import { isDecember2026Cutover, isPayrollPeriod } from "../planning-calendar";
+import { isDecember2026Cutover, isPayrollPeriod } from "../calendar/planning-calendar";
 import type { EscalaInput } from "../types";
 import { legalWeeklyHours, TRANSITION_40_DATE } from "../validation/labor-rules";
 
@@ -33,27 +33,40 @@ export function precedesMonthlyPeriod(source: MonthlyPeriod, target: MonthlyPeri
 export function carryMonthlyConfiguration(target: EscalaInput, source: EscalaInput): EscalaInput {
   const sameCalendar = source.periodMode === target.periodMode;
   const referencePolicy = sameCalendar ? source.policy : { ...target.policy, planningProfile: source.policy.planningProfile };
-  const { calendarProvenance: _previousCalendar, paidHolidayDates: _previousPaidDates,
-    allowSingleRestDec2026Transition: _previousTransition, ...policy } = referencePolicy;
+  const {
+    calendarProvenance: _previousCalendar,
+    paidHolidayDates: _previousPaidDates,
+    allowSingleRestDec2026Transition: _previousTransition,
+    ...policy
+  } = referencePolicy;
   const reviewCoversPeriod = policy.validFrom <= target.startDate && policy.validUntil >= target.endDate;
   // Do mês que começa já nas 40h em diante, a jornada da filial acompanha a lei.
   const defaultWeeklyHours = target.startDate >= TRANSITION_40_DATE ? legalWeeklyHours(target.startDate) : source.defaultWeeklyHours;
   return applyLocalHolidayCalendar({
-    ...target, branchName: source.branchName, defaultWeeklyHours,
-    timeZone: source.timeZone, restRulesVersion: source.restRulesVersion,
+    ...target,
+    branchName: source.branchName,
+    defaultWeeklyHours,
+    timeZone: source.timeZone,
+    restRulesVersion: source.restRulesVersion,
     // A 42h journey keeps its clocks: the new month suggests rests only and inherits the previous clocks.
-    generationMode: clockSuggestionDisabled(source) ? "REST_ONLY" : source.generationMode, simulation: sameCalendar ? source.simulation : target.simulation,
-    storeClosingMinutes: source.storeClosingMinutes, mixed42Sectors: sameCalendar ? source.mixed42Sectors : target.mixed42Sectors,
-    demands: [], needsRegeneration: true,
+    generationMode: clockSuggestionDisabled(source) ? "REST_ONLY" : source.generationMode,
+    simulation: sameCalendar ? source.simulation : target.simulation,
+    storeClosingMinutes: source.storeClosingMinutes,
+    mixed42Sectors: sameCalendar ? source.mixed42Sectors : target.mixed42Sectors,
+    demands: [],
+    needsRegeneration: true,
     policy: {
       ...policy,
-      ...(isDecember2026Cutover(target) && target.policy.allowSingleRestDec2026Transition === true
-        ? { allowSingleRestDec2026Transition: true } : {}),
-      reviewed: reviewCoversPeriod && policy.reviewed, reviewedBy: reviewCoversPeriod ? policy.reviewedBy : "",
+      ...(isDecember2026Cutover(target) && target.policy.allowSingleRestDec2026Transition === true ? { allowSingleRestDec2026Transition: true } : {}),
+      reviewed: reviewCoversPeriod && policy.reviewed,
+      reviewedBy: reviewCoversPeriod ? policy.reviewedBy : "",
       validFrom: reviewCoversPeriod ? policy.validFrom : target.startDate,
       validUntil: reviewCoversPeriod ? policy.validUntil : target.endDate,
       limitContinuousWorkBlocks: policy.limitContinuousWorkBlocks ?? true,
-      holidayDates: [], closedDates: [], authorizedHolidayDates: [], coverageReview: "SUGGESTED",
+      holidayDates: [],
+      closedDates: [],
+      authorizedHolidayDates: [],
+      coverageReview: "SUGGESTED",
     },
   });
 }

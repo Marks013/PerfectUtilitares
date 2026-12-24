@@ -3,7 +3,7 @@ import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "
 import { downloadBytes, prepareBasicExport } from "./escalas-access-fixtures";
 import { PDFDocument } from "pdf-lib";
 import { strFromU8, unzipSync } from "fflate";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import { dateRange, dayOfWeek } from "../src/lib/escalas/dates";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
@@ -28,7 +28,7 @@ async function fixture(page: Page, suffix: string, hours: 40 | 42 = 42) {
   input.assignments = dateRange(input.startDate, input.endDate).map(date => ({ employeeId: "person", date, kind: dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? "WORK" : "OFF", ...(dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? { shiftId: input.shifts[0].id } : {}) }));
   // Warm the dev route with a read so cold compilation cannot expire the first write.
   expect((await page.request.get("/api/escalas", { timeout: 30_000 })).status()).toBe(200);
-  const response = await page.request.post("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } });
+  const response = await page.request.post("/api/escalas/criacao", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } });
   expect(response.status()).toBe(201);
   return response.json() as Promise<EscalaWorkspace>;
 }
@@ -85,7 +85,7 @@ test("autosave serializes real writes and a delayed acknowledgement never replac
   const writes: { revision: number; hours: number }[] = [];
   try {
     await open(page, workspace);
-    await page.route("**/api/escalas", async route => {
+    await page.route("**/api/escalas/rascunho", async route => {
       if (!isSave(route, workspace.id)) return route.continue();
       const body = route.request().postDataJSON(); writes.push({ revision: body.expectedRevision, hours: body.input.defaultWeeklyHours });
       if (writes.length === 1) { const response = await route.fetch(); expect(response.status()).toBe(200); committed.release(); await release.promise; await route.fulfill({ response }); }
@@ -174,14 +174,14 @@ test("an external revision conflict preserves both the newer server content and 
   const captured = gate(), release = gate(); let writes = 0;
   try {
     await open(page, workspace);
-    await page.route("**/api/escalas", async route => {
+    await page.route("**/api/escalas/rascunho", async route => {
       if (!isSave(route, workspace.id)) return route.continue();
       writes++; captured.release(); await release.promise; await route.continue();
     });
     await page.getByLabel("Jornada semanal", { exact: true }).selectOption("40");
     await captured.promise;
     const externalInput = { ...workspace.input, branchName: "Edição externa preservada" };
-    const external = await page.request.post("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: externalInput } });
+    const external = await page.request.post("/api/escalas/rascunho", { headers: { origin: new URL(page.url()).origin }, data: { action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: externalInput } });
     expect(external.status()).toBe(200); release.release();
     await expect(page.locator('[data-state="conflict"]')).toBeVisible();
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
@@ -235,12 +235,12 @@ test("the main workspace prepares real files for the exact saved revision and in
     await selectStep(page, "generate");
     await page.locator("#escala-adjust-hours-title").click();
     await page.getByRole("button", { name: "Ajustar horários no rascunho", exact: true }).click();
-    const solving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE" && response.request().postDataJSON()?.id === workspace.id, { timeout: 40_000 });
+    const solving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE" && response.request().postDataJSON()?.id === workspace.id, { timeout: 40_000 });
     await page.getByRole("button", { name: "Gerar nova proposta", exact: true }).click();
     const response = await solving;
     expect(response.status(), "Generation must return a successful proposal").toBe(200);
     const solution = await response.json(); expect(["FEASIBLE", "OPTIMAL"]).toContain(solution.result.status); expect(solution.validation.valid).toBe(true);
-    const applying = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === workspace.id);
+    const applying = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === workspace.id);
     await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
       .getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
     expect((await applying).status()).toBe(200);
@@ -269,7 +269,7 @@ test("autosave resumes after a long independent validation without requiring ano
   const captured = gate(), release = gate(); let writes = 0;
   try {
     await open(page, workspace);
-    await page.route("**/api/escalas", async route => {
+    await page.route("**/api/escalas/rascunho", async route => {
       if (isSave(route, workspace.id)) { writes++; return route.continue(); }
       if (route.request().method() === "POST" && route.request().postDataJSON()?.action === "VALIDATE"
           && route.request().postDataJSON()?.id === workspace.id) { captured.release(); await release.promise; }

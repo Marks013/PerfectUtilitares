@@ -18,9 +18,6 @@ export function getSecurityStamp(user: SecurityState) {
     throw new Error("AUTH_SECRET obrigatório em produção");
   }
   return createHmac("sha256", secret ?? "local-security-stamp")
-    .update(JSON.stringify([
-      user.id, user.passwordHash, user.email, user.role, user.status,
-      user.tenantId, user.securityVersion,
-    ]))
+    .update(JSON.stringify([user.id, user.passwordHash, user.email, user.role, user.status, user.tenantId, user.securityVersion]))
     .digest("hex");
 }

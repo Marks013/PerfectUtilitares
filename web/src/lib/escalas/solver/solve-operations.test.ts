@@ -1,32 +1,61 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "./solve-operations";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { buildEscalaApprovedPolicy } from "../approved-policy";
-import { scopedMonthDraft } from "../scoped-month-draft";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
+import { buildEscalaApprovedPolicy } from "../policy/approved-policy";
+import { scopedMonthDraft } from "../workspace/scoped-month-draft";
 import { EscalaSolverError } from "./solver-errors";
 
-const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), create: vi.fn(), count: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), get: vi.fn(), generate: vi.fn(), recheck: vi.fn(), cancel: vi.fn() }));
-const authorization = vi.hoisted(() => ({
-  workspace: vi.fn(), branch: vi.fn(), revision: vi.fn(), approval: vi.fn(), policy: vi.fn(), session: vi.fn(), user: vi.fn(), grants: vi.fn(), lock: vi.fn(),
+const mocks = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  create: vi.fn(),
+  count: vi.fn(),
+  updateMany: vi.fn(),
+  findMany: vi.fn(),
+  deleteMany: vi.fn(),
+  get: vi.fn(),
+  generate: vi.fn(),
+  recheck: vi.fn(),
+  cancel: vi.fn(),
 }));
-vi.mock("@/lib/prisma", () => {
-  const db = {
-    escalaSolveOperation: mocks,
-    escalaWorkspace: { findFirst: authorization.workspace },
-    escalaWorkforce: { findUnique: async () => null },
-    escalaBranchAccess: { findUnique: authorization.branch, findMany: authorization.grants },
-    escalaRevision: { findUnique: authorization.revision },
-    escalaBranchPolicyVersion: { findFirst: authorization.approval },
-    escalaModuleAccessPolicy: { findUnique: authorization.policy },
-    escalaModuleSession: { findFirst: authorization.session },
-    user: { findFirst: authorization.user },
-    $executeRaw: authorization.lock, $queryRaw: vi.fn(),
-  };
-  return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
-});
-vi.mock("../service", () => ({ getEscala: mocks.get, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck }));
-vi.mock("./solver-transport", async original => ({ ...await original<typeof import("./solver-transport")>(), solverCapability: () => "private-capability", cancelSolverOperation: mocks.cancel }));
+const authorization = vi.hoisted(() => ({
+  workspace: vi.fn(),
+  branch: vi.fn(),
+  revision: vi.fn(),
+  approval: vi.fn(),
+  policy: vi.fn(),
+  session: vi.fn(),
+  user: vi.fn(),
+  grants: vi.fn(),
+  lock: vi.fn(),
+}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+/** Liga os espiões do cenário às operações do dublê do banco. */
+function routeDb() {
+  const { models } = dbFake;
+  models.EscalaSolveOperation.first.mockImplementation(mocks.findFirst);
+  models.EscalaSolveOperation.create.mockImplementation(mocks.create);
+  models.EscalaSolveOperation.updateAndCount.mockImplementation(mocks.updateMany);
+  models.EscalaSolveOperation.all.mockImplementation(mocks.findMany);
+  models.EscalaSolveOperation.deleteAndCount.mockImplementation(mocks.deleteMany);
+  models.EscalaSolveOperation.aggregate.mockImplementation(async query => ({ n: await mocks.count(query) }));
+  models.EscalaWorkspace.first.mockImplementation(authorization.workspace);
+  models.EscalaBranchAccess.first.mockImplementation(authorization.branch);
+  models.EscalaBranchAccess.all.mockImplementation(authorization.grants);
+  models.EscalaRevision.first.mockImplementation(authorization.revision);
+  models.EscalaBranchPolicyVersion.first.mockImplementation(authorization.approval);
+  models.EscalaModuleAccessPolicy.first.mockImplementation(authorization.policy);
+  models.EscalaModuleSession.first.mockImplementation(authorization.session);
+  models.User.first.mockImplementation(authorization.user);
+  dbFake.execute.mockImplementation(async ({ sql, values }) => authorization.lock(sql, ...values));
+}
+vi.mock("../workspace/service", () => ({ getEscala: mocks.get, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck }));
+vi.mock("./solver-transport", async original => ({
+  ...(await original<typeof import("./solver-transport")>()),
+  solverCapability: () => "private-capability",
+  cancelSolverOperation: mocks.cancel,
+}));
 const actor: EscalaActor = { userId: null, tenantId: "t1", admin: false, moduleSessionId: "s1" };
 const operationId = "4ea6210f-fb9a-449f-b6f4-413b3c79ec05";
 type Row = { id: string; tenantId: string; workspaceId: string; expectedRevision: number; ownerKey: string; state: string; expiresAt: Date; finishedAt?: Date };
@@ -34,12 +63,16 @@ let row: Row;
 function matches(where: Record<string, unknown>, record: Row = row) {
   for (const [key, value] of Object.entries(where)) {
     const current = record[key as keyof Row];
-    if ((key === "state" || key === "id") && typeof value === "object") { if (!(value as { in: string[] }).in.includes(String(current))) return false; }
-    else if (key === "expiresAt" && typeof value === "object") {
+    if ((key === "state" || key === "id") && typeof value === "object") {
+      if (!(value as { in: string[] }).in.includes(String(current))) return false;
+    } else if (key === "expiresAt" && typeof value === "object") {
       const comparison = value as { gt?: Date; lt?: Date; lte?: Date };
-      if (comparison.gt && record.expiresAt <= comparison.gt
-        || comparison.lt && record.expiresAt >= comparison.lt
-        || comparison.lte && record.expiresAt > comparison.lte) return false;
+      if (
+        (comparison.gt && record.expiresAt <= comparison.gt) ||
+        (comparison.lt && record.expiresAt >= comparison.lt) ||
+        (comparison.lte && record.expiresAt > comparison.lte)
+      )
+        return false;
     } else if (current !== value) return false;
   }
   return true;
@@ -48,14 +81,35 @@ function matches(where: Record<string, unknown>, record: Row = row) {
 function pauseAtBoundary() {
   let entered!: () => void;
   let release!: () => void;
-  const reached = new Promise<void>(resolve => { entered = resolve; });
-  const released = new Promise<void>(resolve => { release = resolve; });
-  return { reached, release, wait: async () => { entered(); await released; } };
+  const reached = new Promise<void>(resolve => {
+    entered = resolve;
+  });
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  return {
+    reached,
+    release,
+    wait: async () => {
+      entered();
+      await released;
+    },
+  };
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
+  routeDb();
   mocks.recheck.mockResolvedValue(undefined);
-  row = { id: operationId, tenantId: "t1", workspaceId: "w1", expectedRevision: 1, ownerKey: "owner", state: "CREATED", expiresAt: new Date(Date.now() + 120_000) };
+  row = {
+    id: operationId,
+    tenantId: "t1",
+    workspaceId: "w1",
+    expectedRevision: 1,
+    ownerKey: "owner",
+    state: "CREATED",
+    expiresAt: new Date(Date.now() + 120_000),
+  };
   mocks.get.mockResolvedValue({ id: "w1", revision: 1, canEdit: true, input: { branchCode: "02" } });
   authorization.policy.mockResolvedValue({ tenantId: "t1", mode: "SCOPED", version: 1 });
   authorization.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "OPERATOR" });
@@ -65,40 +119,91 @@ beforeEach(() => {
   });
   authorization.session.mockImplementation(async () => {
     const grant = await authorization.branch();
-    return { id: "s1", tenantId: "t1", operatorId: "o", permissionVersion: 1, accessPolicyVersion: 1,
-      createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
-      operator: { id: "o", tenantId: "t1", active: true, permissionVersion: 1,
-        branchGrants: grant ? [{ tenantId: "t1", operatorId: "o", branchCode: "02", active: true,
-          capabilities: ["workspace.read", "workspace.save", "schedule.generate"] }] : [] } };
+    return {
+      id: "s1",
+      tenantId: "t1",
+      operatorId: "o",
+      permissionVersion: 1,
+      accessPolicyVersion: 1,
+      createdAt: new Date(Date.now() - 1000),
+      expiresAt: new Date(Date.now() + 60000),
+      revokedAt: null,
+      operator: {
+        id: "o",
+        tenantId: "t1",
+        active: true,
+        permissionVersion: 1,
+        branchGrants: grant
+          ? [{ tenantId: "t1", operatorId: "o", branchCode: "02", active: true, capabilities: ["workspace.read", "workspace.save", "schedule.generate"] }]
+          : [],
+      },
+    };
   });
-  authorization.workspace.mockImplementation(async ({ where }) =>
-    where.id === "w1" && where.tenantId === "t1" ? { branchCode: "02" } : null,
-  );
+  authorization.workspace.mockImplementation(async ({ where }) => (where.id === "w1" && where.tenantId === "t1" ? { branchCode: "02" } : null));
   authorization.branch.mockResolvedValue({ role: "PLANNER" });
   authorization.revision.mockRejectedValue(new Error("Revision must not be loaded by control requests"));
-  mocks.findFirst.mockImplementation(async ({ where }) => matches(where) ? { ...row } : null);
-  mocks.findUniqueOrThrow.mockImplementation(async () => ({ ...row }));
+  mocks.findFirst.mockImplementation(async ({ where }) => (matches(where) ? { ...row } : null));
   mocks.create.mockImplementation(async ({ data }) => ({ ...row, ...data }));
-  mocks.updateMany.mockImplementation(async ({ where, data }) => { const count = Number(matches(where)); if (count) Object.assign(row, data); return { count }; });
-  mocks.findMany.mockResolvedValue([]); mocks.count.mockResolvedValue(0);
+  mocks.updateMany.mockImplementation(async ({ where, data }) => {
+    const count = Number(matches(where));
+    if (count) Object.assign(row, data);
+    return count;
+  });
+  mocks.findMany.mockResolvedValue([]);
+  mocks.count.mockResolvedValue(0);
   authorization.lock.mockResolvedValue(0);
-  mocks.cancel.mockResolvedValue("CANCELLED"); mocks.generate.mockResolvedValue({ result: { status: "FEASIBLE" } });
+  mocks.cancel.mockResolvedValue("CANCELLED");
+  mocks.generate.mockResolvedValue({ result: { status: "FEASIBLE" } });
 });
 
 function approvedGenerationFixture() {
   const value = newInput("02", "Synthetic completion", "2026-11", 42);
-  value.startDate = "2026-11-02"; value.endDate = "2026-11-08"; delete value.visibleMonth;
+  value.startDate = "2026-11-02";
+  value.endDate = "2026-11-08";
+  delete value.visibleMonth;
   value.planningWeekStartsOn = "MONDAY";
-  Object.assign(value.policy, { source: "Synthetic approval", reviewed: true, reviewedBy: "Synthetic admin", compensationAuthorized: true, calendarMode: "MANUAL" });
-  value.shifts = [{ id: "day", name: "Synthetic", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] }];
-  value.employees = [{ ...newEmployee(42, "day"), id: "e1", registration: "1", name: "Synthetic", sector: "Store", role: "Operator", activeFrom: value.startDate, scheduleMode: "TIMED" }];
-  value.assignments = []; value.demands = [];
-  const built = buildEscalaApprovedPolicy({ input: value, version: 1,
+  Object.assign(value.policy, {
+    source: "Synthetic approval",
+    reviewed: true,
+    reviewedBy: "Synthetic admin",
+    compensationAuthorized: true,
+    calendarMode: "MANUAL",
+  });
+  value.shifts = [
+    {
+      id: "day",
+      name: "Synthetic",
+      segments: [
+        { start: 480, end: 720, kind: "WORK" },
+        { start: 720, end: 780, kind: "BREAK" },
+        { start: 780, end: 1044, kind: "WORK" },
+      ],
+    },
+  ];
+  value.employees = [
+    {
+      ...newEmployee(42, "day"),
+      id: "e1",
+      registration: "1",
+      name: "Synthetic",
+      sector: "Store",
+      role: "Operator",
+      activeFrom: value.startDate,
+      scheduleMode: "TIMED",
+    },
+  ];
+  value.assignments = [];
+  value.demands = [];
+  const built = buildEscalaApprovedPolicy({
+    input: value,
+    version: 1,
     provenance: { tenantId: "t1", approvedById: "synthetic-admin", approvedAt: "2026-11-20T12:00:00.000Z", origin: null },
-    selectedSeedAssignments: [], regimeModelSelections: [{ id: "model", label: "Approved", employeeId: "e1" }] });
+    selectedSeedAssignments: [],
+    regimeModelSelections: [{ id: "model", label: "Approved", employeeId: "e1" }],
+  });
   if (!built.ok) throw new Error("Invalid completion approval fixture");
   const approval = { ...built.value, id: "approval", approvedAt: new Date(built.value.approvedAt), revokedAt: null as Date | null };
-  authorization.approval.mockImplementation(async ({ where }) => where.tenantId === "t1" && where.id === approval.id ? { ...approval } : null);
+  authorization.approval.mockImplementation(async ({ where }) => (where.tenantId === "t1" && where.id === approval.id ? { ...approval } : null));
   return { approval, value };
 }
 
@@ -113,20 +218,48 @@ async function completionAuthorization() {
   const session = await authorization.session();
   authorization.session.mockImplementation(async () => structuredClone(session));
   let revision = 1;
-  authorization.workspace.mockImplementation(async ({ where }) => where.id === "w1" && where.tenantId === "t1"
-    ? { id: "w1", tenantId: "t1", branchCode: "02", branchName: value.branchName, startDate: value.startDate, endDate: value.endDate,
-      revision, status: "DRAFT", updatedAt: new Date("2026-11-20T12:00:00.000Z") } : null);
-  authorization.revision.mockImplementation(async ({ where }) => ({ input: value, revision: where.tenantId_workspaceId_revision.revision,
-    status: "DRAFT", createdAt: new Date("2026-11-20T12:00:00.000Z"), approvedPolicyVersionId: approval.id }));
-  const actual = await vi.importActual<typeof import("../service")>("../service");
+  authorization.workspace.mockImplementation(async ({ where }) =>
+    where.id === "w1" && where.tenantId === "t1"
+      ? {
+          id: "w1",
+          tenantId: "t1",
+          branchCode: "02",
+          branchName: value.branchName,
+          startDate: value.startDate,
+          endDate: value.endDate,
+          revision,
+          status: "DRAFT",
+          updatedAt: new Date("2026-11-20T12:00:00.000Z"),
+        }
+      : null,
+  );
+  authorization.revision.mockImplementation(async ({ where }) => ({
+    input: value,
+    revision: where.revision,
+    status: "DRAFT",
+    createdAt: new Date("2026-11-20T12:00:00.000Z"),
+    approvedPolicyVersionId: approval.id,
+  }));
+  const actual = await vi.importActual<typeof import("../workspace/service")>("../workspace/service");
   mocks.recheck.mockImplementation(async (currentActor: EscalaActor, id: string, expectedRevision: number) => {
     expect(row.state).toBe("COMPLETED");
     return actual.recheckEscalaGeneration(currentActor, id, expectedRevision);
   });
-  const proposal = (status: "FEASIBLE" | "INFEASIBLE") => ({ result: { status, assignments: [], wallTimeSeconds: 1, message: "Synthetic terminal result" },
-    proposalInput: structuredClone(value), validation: { valid: status === "FEASIBLE", issues: [] },
-    ...(status === "FEASIBLE" ? { proposalProof: "synthetic-opaque-proof", candidateReceipt: { synthetic: true } } : {}) });
-  return { approval, session, proposal, currentRevision: () => revision, advanceRevision: () => { revision = 2; } };
+  const proposal = (status: "FEASIBLE" | "INFEASIBLE") => ({
+    result: { status, assignments: [], wallTimeSeconds: 1, message: "Synthetic terminal result" },
+    proposalInput: structuredClone(value),
+    validation: { valid: status === "FEASIBLE", issues: [] },
+    ...(status === "FEASIBLE" ? { proposalProof: "synthetic-opaque-proof", candidateReceipt: { synthetic: true } } : {}),
+  });
+  return {
+    approval,
+    session,
+    proposal,
+    currentRevision: () => revision,
+    advanceRevision: () => {
+      revision = 2;
+    },
+  };
 }
 
 describe("generation operation ownership and atomic lifecycle", () => {
@@ -149,8 +282,11 @@ describe("generation operation ownership and atomic lifecycle", () => {
   });
 
   it("allows a fresh February hours-only reference but does not reserve a slot for an incomplete roster", async () => {
-    const input = { ...scopedMonthDraft("02", "2027-02"), generationMode: "HOURS_ONLY" as const,
-      employees: [{ ...newEmployee(42, "day"), id: "p1", activeFrom: "2027-02-01" }] };
+    const input = {
+      ...scopedMonthDraft("02", "2027-02"),
+      generationMode: "HOURS_ONLY" as const,
+      employees: [{ ...newEmployee(42, "day"), id: "p1", activeFrom: "2027-02-01" }],
+    };
     const draft = { id: "w1", revision: 1, status: "DRAFT", input };
     mocks.get.mockResolvedValue(draft);
     await expect(startGenerationOperation(actor, "owner", "w1", 1)).resolves.toMatchObject({ state: "CREATED" });
@@ -160,8 +296,9 @@ describe("generation operation ownership and atomic lifecycle", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it.each((["FEASIBLE", "INFEASIBLE"] as const).flatMap(status => (["approval", "revision"] as const).map(change => ({ status, change }))))
-    ("withholds $status when $change changes during completion using the real final guard", async ({ status, change }) => {
+  it.each((["FEASIBLE", "INFEASIBLE"] as const).flatMap(status => (["approval", "revision"] as const).map(change => ({ status, change }))))(
+    "withholds $status when $change changes during completion using the real final guard",
+    async ({ status, change }) => {
       const fixture = await completionAuthorization();
       const proposal = fixture.proposal(status);
       mocks.generate.mockResolvedValueOnce(proposal);
@@ -174,16 +311,18 @@ describe("generation operation ownership and atomic lifecycle", () => {
         return result;
       });
       let delivered = false;
-      const pending = runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)
-        .then(result => { delivered = true; return result; });
-      const rejection = expect(pending).rejects.toMatchObject({ status: 409,
-        code: change === "approval" ? "ESCALA_CONFIG_REVOKED" : "ESCALA_STALE_REVISION" });
+      const pending = runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal).then(result => {
+        delivered = true;
+        return result;
+      });
+      const rejection = expect(pending).rejects.toMatchObject({ status: 409, code: change === "approval" ? "ESCALA_CONFIG_REVOKED" : "ESCALA_STALE_REVISION" });
       await boundary.reached;
       expect(row.state).toBe("COMPLETED");
       expect(delivered).toBe(false);
       if (change === "approval") fixture.approval.revokedAt = new Date();
       else fixture.advanceRevision();
-      boundary.release(); await rejection;
+      boundary.release();
+      await rejection;
       expect(delivered).toBe(false);
       expect(fixture.session.revokedAt).toBeNull();
       expect(fixture.currentRevision()).toBe(change === "approval" ? 1 : 2);
@@ -193,7 +332,8 @@ describe("generation operation ownership and atomic lifecycle", () => {
       expect(mocks.updateMany.mock.calls.some(([args]) => args.data.state === "FAILED")).toBe(false);
       expect(mocks.generate).toHaveBeenCalledTimes(1);
       expect(JSON.stringify(mocks.updateMany.mock.calls)).not.toContain("synthetic-opaque-proof");
-    });
+    },
+  );
 
   it.each(["FEASIBLE", "INFEASIBLE"] as const)("returns the unchanged authorized %s result only after completion and the real final guard", async status => {
     const fixture = await completionAuthorization();
@@ -211,8 +351,10 @@ describe("generation operation ownership and atomic lifecycle", () => {
 
   it.each(["FEASIBLE", "INFEASIBLE"] as const)("marks FAILED when the service refuses %s before COMPLETED", async () => {
     mocks.generate.mockRejectedValueOnce(new EscalaError(409, "ESCALA_CONFIG_REVOKED", "Synthetic revoked approval"));
-    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal))
-      .rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_REVOKED" });
+    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({
+      status: 409,
+      code: "ESCALA_CONFIG_REVOKED",
+    });
     expect(row.state).toBe("FAILED");
     expect(mocks.updateMany.mock.calls.some(([args]) => args.data.state === "COMPLETED")).toBe(false);
     expect(mocks.recheck).not.toHaveBeenCalled();
@@ -260,15 +402,17 @@ describe("generation operation ownership and atomic lifecycle", () => {
     const boundary = pauseAtBoundary();
     authorization.lock.mockImplementationOnce(boundary.wait);
     const pending = startGenerationOperation(actor, "owner", "w1", 1);
-    const rejection = expect(pending).rejects.toMatchObject(change === "workspace-revision"
-      ? { status: 409, code: "ESCALA_REVISION_CONFLICT" }
-      : { status: 401, code: "ESCALA_ACCESS_REQUIRED" });
+    const rejection = expect(pending).rejects.toMatchObject(
+      change === "workspace-revision" ? { status: 409, code: "ESCALA_REVISION_CONFLICT" } : { status: 401, code: "ESCALA_ACCESS_REQUIRED" },
+    );
     await boundary.reached;
     expect(mocks.create).not.toHaveBeenCalled();
     if (change === "revoked-session") session.revokedAt = new Date();
     else if (change === "policy-version") authorization.policy.mockResolvedValue({ tenantId: "t1", mode: "SCOPED", version: 2 });
-    else authorization.workspace.mockImplementation(async ({ where }) => where.id === "w1" && where.tenantId === "t1"
-      && (where.revision === undefined || where.revision === 2) ? { revision: 2, branchCode: "02" } : null);
+    else
+      authorization.workspace.mockImplementation(async ({ where }) =>
+        where.id === "w1" && where.tenantId === "t1" && (where.revision === undefined || where.revision === 2) ? { revision: 2, branchCode: "02" } : null,
+      );
     boundary.release();
     await rejection;
     expect(mocks.create).not.toHaveBeenCalled();
@@ -280,10 +424,11 @@ describe("generation operation ownership and atomic lifecycle", () => {
     const session = await authorization.session();
     authorization.session.mockImplementation(async () => structuredClone(session));
     const boundary = pauseAtBoundary();
-    if (point === "processing") mocks.generate.mockImplementationOnce(async () => {
-      await boundary.wait();
-      return { result: { status: "FEASIBLE" } };
-    });
+    if (point === "processing")
+      mocks.generate.mockImplementationOnce(async () => {
+        await boundary.wait();
+        return { result: { status: "FEASIBLE" } };
+      });
     if (point === "completion") {
       const update = mocks.updateMany.getMockImplementation();
       if (!update) throw new Error("The persistence fixture must be configured");
@@ -302,8 +447,10 @@ describe("generation operation ownership and atomic lifecycle", () => {
       });
     }
     let delivered = false;
-    const pending = runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)
-      .then(result => { delivered = true; return result; });
+    const pending = runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal).then(result => {
+      delivered = true;
+      return result;
+    });
     const rejection = expect(pending).rejects.toMatchObject({ status: 401, code: "ESCALA_ACCESS_REQUIRED" });
     await boundary.reached;
     session.revokedAt = new Date();
@@ -336,14 +483,18 @@ describe("generation operation ownership and atomic lifecycle", () => {
     });
     mocks.updateMany.mockImplementation(async ({ where, data }) => {
       const selected = rows.filter(value => matches(where, value));
-      selected.forEach(value => { Object.assign(value, data); });
-      return { count: selected.length };
+      selected.forEach(value => {
+        Object.assign(value, data);
+      });
+      return selected.length;
     });
     mocks.findMany.mockImplementation(async ({ where }) => rows.filter(value => matches(where, value)).map(value => ({ id: value.id })));
     mocks.deleteMany.mockImplementation(async ({ where }) => {
       const selected = rows.filter(value => matches(where, value));
-      selected.forEach(value => { rows.splice(rows.indexOf(value), 1); });
-      return { count: selected.length };
+      selected.forEach(value => {
+        rows.splice(rows.indexOf(value), 1);
+      });
+      return selected.length;
     });
     await expect(startGenerationOperation(actor, "owner", "w1", 1)).resolves.toMatchObject({ state: "CREATED" });
     expect(rows.map(value => value.id)).toEqual([operationId, ...protectedRows.map(value => value.id)]);
@@ -362,7 +513,9 @@ describe("generation operation ownership and atomic lifecycle", () => {
     expect(solveOwner(request(""), actor)).not.toBe(solveOwner(request(""), { ...actor, moduleSessionId: "s2" }));
     expect(solveOwner(request(""), actor)).not.toBe(solveOwner(request(""), { ...actor, tenantId: "t2" }));
     const account = { ...actor, userId: "u1", moduleSessionId: undefined, accountSessionId: "stable-login-1" };
-    expect(solveOwner(request("authjs.session-token.1=b; authjs.session-token.0=a"), account)).toBe(solveOwner(request("authjs.session-token.0=a; authjs.session-token.1=b"), account));
+    expect(solveOwner(request("authjs.session-token.1=b; authjs.session-token.0=a"), account)).toBe(
+      solveOwner(request("authjs.session-token.0=a; authjs.session-token.1=b"), account),
+    );
     expect(solveOwner(request("authjs.session-token=a"), account)).toBe(solveOwner(request("authjs.session-token=b"), account));
     expect(solveOwner(request(""), account)).not.toBe(solveOwner(request(""), { ...account, accountSessionId: "another-login" }));
     expect(() => solveOwner(request(""), { ...account, accountSessionId: undefined })).toThrow();
@@ -394,26 +547,31 @@ describe("generation operation ownership and atomic lifecycle", () => {
     ["cancel", cancelGenerationOperation],
   ] as const)("denies %s for a missing workspace or revoked branch access", async (_name, control) => {
     await expect(control(actor, "another-owner", operationId)).rejects.toMatchObject({
-      status: 404, code: "ESCALA_OPERATION_NOT_FOUND",
+      status: 404,
+      code: "ESCALA_OPERATION_NOT_FOUND",
     });
     await expect(control({ ...actor, tenantId: "t2" }, "owner", operationId)).rejects.toMatchObject({
-      status: 404, code: "ESCALA_OPERATION_NOT_FOUND",
+      status: 404,
+      code: "ESCALA_OPERATION_NOT_FOUND",
     });
     expect(authorization.workspace).not.toHaveBeenCalled();
     expect(authorization.branch).not.toHaveBeenCalled();
 
     authorization.workspace.mockResolvedValueOnce(null);
     await expect(control(actor, "owner", operationId)).rejects.toMatchObject({
-      status: 404, code: "ESCALA_NOT_FOUND",
+      status: 404,
+      code: "ESCALA_NOT_FOUND",
     });
     const account = { userId: "u1", tenantId: "t1", admin: false, accountSessionId: "login" };
     authorization.branch.mockResolvedValueOnce(null);
     await expect(control(account, "owner", operationId)).rejects.toMatchObject({
-      status: 403, code: "ESCALA_BRANCH_FORBIDDEN",
+      status: 403,
+      code: "ESCALA_BRANCH_FORBIDDEN",
     });
     authorization.branch.mockResolvedValue({ role: "VIEWER" });
     await expect(control(account, "owner", operationId)).rejects.toMatchObject({
-      status: 403, code: "ESCALA_ACTION_FORBIDDEN",
+      status: 403,
+      code: "ESCALA_ACTION_FORBIDDEN",
     });
     expect(mocks.cancel).not.toHaveBeenCalled();
     expect(mocks.generate).not.toHaveBeenCalled();
@@ -432,7 +590,8 @@ describe("generation operation ownership and atomic lifecycle", () => {
     const boundary = pauseAtBoundary();
     authorization.lock.mockImplementationOnce(boundary.wait);
     const rejection = expect(startGenerationOperation(actor, "owner", "w1", 1)).rejects.toMatchObject({
-      status: 409, code: "ESCALA_CONFIG_REVOKED",
+      status: 409,
+      code: "ESCALA_CONFIG_REVOKED",
     });
     await boundary.reached;
     expect(authorization.approval).not.toHaveBeenCalled();
@@ -446,12 +605,16 @@ describe("generation operation ownership and atomic lifecycle", () => {
     await expect(cancelGenerationOperation(actor, "another-session", operationId)).rejects.toMatchObject({ status: 404 });
     await expect(cancelGenerationOperation({ ...actor, tenantId: "t2" }, "owner", operationId)).rejects.toMatchObject({ status: 404 });
     await expect(runGenerationOperation(actor, "owner", operationId, "w1", 2, new AbortController().signal)).rejects.toMatchObject({ status: 409 });
-    expect(mocks.cancel).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.cancel).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
   });
   it("cancels before start and never submits the model", async () => {
     expect(await cancelGenerationOperation(actor, "owner", operationId)).toMatchObject({ state: "CANCELLED" });
-    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code: "SOLVER_CANCELLED" });
-    expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.cancel).not.toHaveBeenCalled();
+    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({
+      code: "SOLVER_CANCELLED",
+    });
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.cancel).not.toHaveBeenCalled();
   });
   it("confirms a running cancellation and is idempotent", async () => {
     row.state = "RUNNING";
@@ -460,7 +623,8 @@ describe("generation operation ownership and atomic lifecycle", () => {
     expect(mocks.cancel).toHaveBeenCalledTimes(1);
   });
   it("does not claim cancellation when the processor has not confirmed it", async () => {
-    row.state = "RUNNING"; mocks.cancel.mockRejectedValueOnce(new Error("offline"));
+    row.state = "RUNNING";
+    mocks.cancel.mockRejectedValueOnce(new Error("offline"));
     await expect(cancelGenerationOperation(actor, "owner", operationId)).rejects.toThrow("offline");
     expect(row.state).toBe("CANCEL_REQUESTED");
     expect(await generationOperationStatus(actor, "owner", operationId)).toMatchObject({ state: "CANCELLED" });
@@ -485,7 +649,7 @@ describe("generation operation ownership and atomic lifecycle", () => {
     row.expiresAt = new Date(Date.now() - 1_000);
     mocks.updateMany.mockImplementationOnce(async () => {
       row.state = "CANCELLED";
-      return { count: 0 };
+      return 0;
     });
     await expect(generationOperationStatus(actor, "owner", operationId)).resolves.toMatchObject({ state: "CANCELLED" });
     expect(mocks.cancel).not.toHaveBeenCalled();
@@ -497,7 +661,9 @@ describe("generation operation ownership and atomic lifecycle", () => {
       await expect(generationOperationStatus(actor, "owner", operationId)).resolves.toMatchObject({ state: "TIMED_OUT" });
       return { result: { status: "FEASIBLE" } };
     });
-    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code: "SOLVER_TIMED_OUT" });
+    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({
+      code: "SOLVER_TIMED_OUT",
+    });
     expect(row.state).toBe("TIMED_OUT");
   });
   it.each([
@@ -508,7 +674,7 @@ describe("generation operation ownership and atomic lifecycle", () => {
     mocks.updateMany.mockImplementationOnce(async () => {
       row.state = state;
       if (expired) row.expiresAt = new Date(Date.now() - 500);
-      return { count: 0 };
+      return 0;
     });
     await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code });
     expect(mocks.findFirst).toHaveBeenCalledTimes(2);
@@ -518,31 +684,49 @@ describe("generation operation ownership and atomic lifecycle", () => {
   it.each(["RUNNING", "COMPLETED"] as const)("keeps a stale revision when the %s CAS loses", async state => {
     const update = mocks.updateMany.getMockImplementation();
     if (!update) throw new Error("Missing operation update mock implementation");
-    mocks.updateMany.mockImplementation(async args => args.data.state === state ? { count: 0 } : update(args));
+    mocks.updateMany.mockImplementation(async args => (args.data.state === state ? 0 : update(args)));
     mocks.recheck.mockRejectedValueOnce(new EscalaError(409, "ESCALA_STALE_REVISION", "Synthetic"));
-    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code: "ESCALA_STALE_REVISION" });
+    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({
+      code: "ESCALA_STALE_REVISION",
+    });
     expect(row.state).toBe(state === "RUNNING" ? "CREATED" : "RUNNING");
   });
 
-  it.each([["CANCEL_REQUESTED", "SOLVER_CANCELLED"], ["RUNNING", "SOLVER_TIMED_OUT"]] as const)
-    ("withholds an expired proposal with state %s", async (state, code) => {
-      mocks.generate.mockImplementationOnce(async () => {
-        row.state = state; row.expiresAt = new Date(Date.now() - 500);
-        return { result: { status: "FEASIBLE" } };
-      });
-      await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code });
-      expect(row.state).toBe(state);
-      expect(mocks.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: expect.objectContaining({
-        id: operationId, tenantId: "t1", ownerKey: "owner", workspaceId: "w1", expectedRevision: 1, state: "RUNNING", expiresAt: { gt: expect.any(Date) },
-      }) }));
+  it.each([
+    ["CANCEL_REQUESTED", "SOLVER_CANCELLED"],
+    ["RUNNING", "SOLVER_TIMED_OUT"],
+  ] as const)("withholds an expired proposal with state %s", async (state, code) => {
+    mocks.generate.mockImplementationOnce(async () => {
+      row.state = state;
+      row.expiresAt = new Date(Date.now() - 500);
+      return { result: { status: "FEASIBLE" } };
     });
+    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code });
+    expect(row.state).toBe(state);
+    expect(mocks.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: operationId,
+          tenantId: "t1",
+          ownerKey: "owner",
+          workspaceId: "w1",
+          expectedRevision: 1,
+          state: "RUNNING",
+          expiresAt: { gt: expect.any(Date) },
+        }),
+      }),
+    );
+  });
   it("does not write TIMED_OUT when explicit cancellation wins a solver timeout", async () => {
     mocks.generate.mockImplementationOnce(async () => {
       row.state = "CANCEL_REQUESTED";
       row.expiresAt = new Date(Date.now() - 500);
       throw new EscalaSolverError("SOLVER_TIMED_OUT");
     });
-    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code: "SOLVER_CANCELLED" });
+    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({
+      code: "SOLVER_CANCELLED",
+    });
     expect(row.state).toBe("CANCEL_REQUESTED");
   });
 
@@ -550,10 +734,16 @@ describe("generation operation ownership and atomic lifecycle", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const expiredAt = row.expiresAt.getTime() + 1;
-      mocks.recheck.mockImplementationOnce(async () => { vi.setSystemTime(expiredAt); });
-      await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code: "SOLVER_TIMED_OUT" });
+      mocks.recheck.mockImplementationOnce(async () => {
+        vi.setSystemTime(expiredAt);
+      });
+      await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({
+        code: "SOLVER_TIMED_OUT",
+      });
       expect(row.state).toBe("COMPLETED");
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns a valid completed proposal and makes later cancellation a no-op", async () => {
@@ -563,8 +753,13 @@ describe("generation operation ownership and atomic lifecycle", () => {
     expect(mocks.cancel).not.toHaveBeenCalled();
   });
   it("rejects a late successful result after cancellation wins the state transition", async () => {
-    mocks.generate.mockImplementationOnce(async () => { await cancelGenerationOperation(actor, "owner", operationId); return { result: { status: "FEASIBLE" } }; });
-    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({ code: "SOLVER_CANCELLED" });
+    mocks.generate.mockImplementationOnce(async () => {
+      await cancelGenerationOperation(actor, "owner", operationId);
+      return { result: { status: "FEASIBLE" } };
+    });
+    await expect(runGenerationOperation(actor, "owner", operationId, "w1", 1, new AbortController().signal)).rejects.toMatchObject({
+      code: "SOLVER_CANCELLED",
+    });
     expect(row.state).toBe("CANCELLED");
   });
 });

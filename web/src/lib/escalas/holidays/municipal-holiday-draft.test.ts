@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { compareMunicipalHolidayDraft, planMunicipalHolidayDraft as plan } from "./municipal-holiday-draft";
 import { emptyMunicipalHolidaySettings } from "./municipal-holiday-settings";
 import type { EscalaInput } from "../types";
 
-const planMunicipalHolidayDraft = (saved: EscalaInput, projected: EscalaInput) =>
-  plan(saved, compareMunicipalHolidayDraft(saved, projected));
+const planMunicipalHolidayDraft = (saved: EscalaInput, projected: EscalaInput) => plan(saved, compareMunicipalHolidayDraft(saved, projected));
 
 const date = "2027-07-20";
 const draft = (branch = "02") => applyLocalHolidayCalendar(newInput(branch, "Loja", "2027-07", 42));
@@ -39,9 +38,12 @@ describe("targeted municipal holiday updates", () => {
     ];
     saved.demands = [{ id: "needed", date, start: 480, end: 540, sector: "Caixa", role: "Caixa", minimum: 2 }];
     const result = planMunicipalHolidayDraft(saved, applyLocalHolidayCalendar(saved, registry(true)));
-    expect(result.conflicts).toEqual(expect.arrayContaining([
-      { date, reason: expect.stringContaining("cobertura obrigatória") }, { date, reason: expect.stringContaining("trabalho protegido") },
-    ]));
+    expect(result.conflicts).toEqual(
+      expect.arrayContaining([
+        { date, reason: expect.stringContaining("cobertura obrigatória") },
+        { date, reason: expect.stringContaining("trabalho protegido") },
+      ]),
+    );
     expect(result.input.assignments).toEqual(saved.assignments);
     expect(result.input.demands).toEqual(saved.demands);
     expect(result.input.policy.paidHolidayDates).not.toContain(date);

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { PresenceAdmin } from "@/components/presence/presence-admin";
 
@@ -14,5 +15,9 @@ export default async function PresenceAdminPage() {
   }
   if (!session.user.tenantId) redirect("/dashboard");
 
-  return <PresenceAdmin />;
+  return (
+    <Providers key={session.user.id}>
+      <PresenceAdmin />
+    </Providers>
+  );
 }

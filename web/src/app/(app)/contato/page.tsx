@@ -5,8 +5,7 @@ import { buildPublicMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = buildPublicMetadata({
   title: "Contato | PerfectUtilitares",
-  description:
-    "Entre em contato sobre suporte, privacidade, segurança ou sugestões para o PerfectUtilitares.",
+  description: "Entre em contato sobre suporte, privacidade, segurança ou sugestões para o PerfectUtilitares.",
   path: "/contato",
 });
 
@@ -30,15 +29,9 @@ export default function ContactPage() {
           </a>
         </section>
         <section className="app-panel p-5">
-          <MessageCircleQuestion
-            className="size-5 text-app-danger-text"
-            aria-hidden="true"
-          />
+          <MessageCircleQuestion className="size-5 text-app-danger-text" aria-hidden="true" />
           <h2 className="mt-3">Segurança e privacidade</h2>
-          <p>
-            Para solicitações sobre dados ou relatos de segurança, use o assunto
-            correspondente para facilitar a análise.
-          </p>
+          <p>Para solicitações sobre dados ou relatos de segurança, use o assunto correspondente para facilitar a análise.</p>
         </section>
       </div>
     </LegalPage>

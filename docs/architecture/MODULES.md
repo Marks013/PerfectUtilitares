@@ -10,7 +10,7 @@
 | Férias | `web/src/app/(app)/admin/ferias` | `web/src/lib/ferias` e worker | Paridade de arquivos, não reinterpretar documentos |
 | Unimed | `web/src/app/(app)/unimed`, `web/src/app/api/unimed` | `web/src/lib/unimed` e worker | Segregação, documentos, idempotência |
 | Reajuste salarial | `web/src/app/(app)/reajuste-salarial` | `web/src/lib/reajuste-salarial` | Regras de cálculo e autenticação |
-| PDF | `web/src/app/(app)/pdf`, `web/src/app/api/pdf` | `web/src/lib/pdf`, `web/src/workers/pdf-worker.ts` | Uploads, execução isolada, recuperação de jobs |
+| PDF | `web/src/app/(app)/pdf`, `web/src/app/api/pdf` | `web/src/lib/pdf`, `web/src/workers/pdf-worker.ts`, `web/src/workers/pdf-processor.ts` | Uploads, execução isolada, recuperação de jobs |
 | Fotos | `web/src/app/(app)/fotos` | `web/src/lib/photos`, `web/public/mediapipe` | Processamento local, compatibilidade dos assets |
 | Presença e presentes | `web/src/app/(app)/admin/presencas` e rotas públicas | `web/src/lib/presence` | Link/convite, reserva concorrente, privacidade |
 
@@ -21,6 +21,16 @@ Entrada e cadastro → validação de contrato → preparação de horários e f
 O servidor **não deve confiar** no status de viabilidade devolvido pelo otimizador sem recalcular as regras. Uma referência `HOURS_ONLY` não se transforma em presenças diárias.
 
 O modo operacional compartilhado e os perfis `VIEWER`, `PLANNER`, `APPROVER` possuem semânticas diferentes. O backend de permissões individuais existe, mas não há cadastro administrativo completo confirmado.
+
+## Isolamento do processamento de PDF
+
+Três contêineres tratam um trabalho:
+
+- `pdf-worker`: tem o banco, a fila e os envios de e-mail. Não abre arquivos; entrega o trabalho por um socket Unix privado.
+- `pdf-processor`: abre e converte os arquivos. Não tem banco, segredos nem rede. Usa a mesma imagem do worker.
+- `pdf-office-sandbox`: converte Word e Excel com LibreOffice, também sem rede.
+
+Tudo o que o processador devolve é conferido pelo worker antes de gravar (arquivo do próprio trabalho, tipo, tamanho e hash), e nenhuma leitura do volume segue atalhos. Limite que permanece: o processador enxerga o volume de arquivos de todos os trabalhos ativos.
 
 ## Dados e implantação
 

@@ -2,11 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  formatUnimedBranchForPdf,
-  formatUnimedCompetency,
-  nextUnimedCompetency,
-} from "@/lib/unimed/print-format";
+import { formatUnimedCompetency, nextUnimedCompetency } from "@/lib/unimed/print-format";
+import { formatBranchCode } from "@/lib/branch-code";
 import type { UnimedCalculationResult } from "@/lib/unimed/types";
 
 type PrintPerson = {
@@ -68,9 +65,7 @@ const moneyFormatter = new Intl.NumberFormat("pt-BR", {
 
 function numericMoney(value: string | null | undefined) {
   const normalized = String(value ?? "").replace(/[^\d,.-]/g, "");
-  const decimal = normalized.includes(",")
-    ? normalized.replace(/\./g, "").replace(",", ".")
-    : normalized;
+  const decimal = normalized.includes(",") ? normalized.replace(/\./g, "").replace(",", ".") : normalized;
   const parsed = Number(decimal);
   return Number.isFinite(parsed) ? parsed : 0;
 }
@@ -95,41 +90,22 @@ function documentName(kind: UnimedCalculationResult["documentKind"]) {
   return "Não aplicável";
 }
 
-export function UnimedPrintCopy({
-  copy,
-  data,
-}: {
-  copy: number;
-  data: UnimedPrintSummaryData;
-}) {
+export function UnimedPrintCopy({ copy, data }: { copy: number; data: UnimedPrintSummaryData }) {
   const daysInMonth = data.result.daysInMonth;
   const usedDays = data.result.usedDays;
-  const dependentUsageById = new Map(
-    (data.result.dependentUsage ?? []).map((dependent) => [
-      dependent.clientId,
-      dependent,
-    ]),
-  );
+  const dependentUsageById = new Map((data.result.dependentUsage ?? []).map(dependent => [dependent.clientId, dependent]));
   const afterCutoff = data.result.cutoffApplied;
   const baseCompetencyLabel = competence(data.competency);
   const calculationCompetency = data.result.currentCompetency;
   const currentCompetencyLabel = competence(calculationCompetency);
-  const nextCompetencyLabel = data.result.nextCompetency
-    ? competence(data.result.nextCompetency)
-    : nextUnimedCompetency(calculationCompetency);
-  const selectedDependents = data.dependents.filter(
-    (dependent) => dependent.selected,
-  );
+  const nextCompetencyLabel = data.result.nextCompetency ? competence(data.result.nextCompetency) : nextUnimedCompetency(calculationCompetency);
+  const selectedDependents = data.dependents.filter(dependent => dependent.selected);
   const rows = [data.holder, ...selectedDependents];
   const loanCount = data.payrollLoans?.contracts.length ?? 0;
-  const loanDensity =
-    loanCount > 8 ? " is-dense" : loanCount > 4 ? " is-compact" : "";
+  const loanDensity = loanCount > 8 ? " is-dense" : loanCount > 4 ? " is-compact" : "";
 
   return (
-    <section
-      className="unimed-print-copy"
-      aria-label={`Via ${copy} do cálculo`}
-    >
+    <section className="unimed-print-copy" aria-label={`Via ${copy} do cálculo`}>
       <header className="unimed-print-title">
         <strong>CÁLCULO UNIMED</strong>
         <span>Via {copy} de 2</span>
@@ -169,37 +145,25 @@ export function UnimedPrintCopy({
           </tr>
         </thead>
         <tbody>
-          {rows.map((person) => {
+          {rows.map(person => {
             const isHolder = person.id === data.holder.id;
             const hideHolderPlanAmounts = data.reasonCode === 1 && isHolder;
             return (
-            <tr key={person.id}>
-              <td>{isHolder ? person.registration || "—" : "Dep"}</td>
-              <td>{formatUnimedBranchForPdf(data.branchCode)}</td>
-              <td className="name-cell">{person.name || "—"}</td>
-              <td>{isHolder ? data.reason : "—"}</td>
-              <td>{date(person.birthDate)}</td>
-              <td>{person.hasFuneral ? "02" : "01"}</td>
-              <td>{currentCompetencyLabel}</td>
-              <td>{date(data.exclusionDate)}</td>
-              <td>{person.age ?? "—"}</td>
-              <td>
-                {hideHolderPlanAmounts
-                  ? "—"
-                  : money(person.invoicePlanAmount)}
-              </td>
-              <td>
-                {hideHolderPlanAmounts || person.payrollPlanAmount === null
-                  ? "—"
-                  : money(person.payrollPlanAmount)}
-              </td>
-              <td>{money(person.funeralAmount)}</td>
-              <td>
-                {isHolder
-                  ? usedDays
-                  : (dependentUsageById.get(person.id)?.usedDays ?? usedDays)}
-              </td>
-            </tr>
+              <tr key={person.id}>
+                <td>{isHolder ? person.registration || "—" : "Dep"}</td>
+                <td>{formatBranchCode(data.branchCode)}</td>
+                <td className="name-cell">{person.name || "—"}</td>
+                <td>{isHolder ? data.reason : "—"}</td>
+                <td>{date(person.birthDate)}</td>
+                <td>{person.hasFuneral ? "02" : "01"}</td>
+                <td>{currentCompetencyLabel}</td>
+                <td>{date(data.exclusionDate)}</td>
+                <td>{person.age ?? "—"}</td>
+                <td>{hideHolderPlanAmounts ? "—" : money(person.invoicePlanAmount)}</td>
+                <td>{hideHolderPlanAmounts || person.payrollPlanAmount === null ? "—" : money(person.payrollPlanAmount)}</td>
+                <td>{money(person.funeralAmount)}</td>
+                <td>{isHolder ? usedDays : (dependentUsageById.get(person.id)?.usedDays ?? usedDays)}</td>
+              </tr>
             );
           })}
         </tbody>
@@ -207,28 +171,23 @@ export function UnimedPrintCopy({
 
       <div className="unimed-print-summary-grid">
         <div className="unimed-print-details">
-          <strong className="unimed-print-section-title">
-            Informações complementares
-          </strong>
+          <strong className="unimed-print-section-title">Informações complementares</strong>
           <p>
             Competência da base cadastral: <strong>{baseCompetencyLabel}</strong>
           </p>
           <p>
-            Fechamento do dia 25 aplicado?{" "}
-            <strong>{afterCutoff ? "SIM" : "NÃO"}</strong>
+            Fechamento do dia 25 aplicado? <strong>{afterCutoff ? "SIM" : "NÃO"}</strong>
           </p>
           {afterCutoff ? (
             <p>
-              Competência integral adicional:{" "}
-              <strong>{nextCompetencyLabel}</strong>
+              Competência integral adicional: <strong>{nextCompetencyLabel}</strong>
             </p>
           ) : null}
           <p>
             Tipo de rescisão: <strong>{data.reason || "—"}</strong>
           </p>
           <p>
-            Meses de contribuição:{" "}
-            <strong>{data.result.contributionMonths}</strong>
+            Meses de contribuição: <strong>{data.result.contributionMonths}</strong>
           </p>
           <p>
             Inclusão: <strong>{date(data.planEnrollmentDate)}</strong>
@@ -251,43 +210,30 @@ export function UnimedPrintCopy({
               <strong>Consignado digital</strong>
               {data.payrollLoans ? (
                 <>
-                  <span className="unimed-print-loan-total">
-                    Empréstimo Consignado: {money(data.payrollLoans.totalAmount)}
-                  </span>
+                  <span className="unimed-print-loan-total">Empréstimo Consignado: {money(data.payrollLoans.totalAmount)}</span>
                   {data.payrollLoans.contracts.length > 0 ? (
                     <div className="unimed-print-loan-list">
-                      {data.payrollLoans.contracts.map((contract) => (
-                        <div
-                          className="unimed-print-loan-contract"
-                          key={`${contract.bankCode}:${contract.contractNumber}`}
-                        >
+                      {data.payrollLoans.contracts.map(contract => (
+                        <div className="unimed-print-loan-contract" key={`${contract.bankCode}:${contract.contractNumber}`}>
                           <span>
-                            Valor: <b>{money(contract.installmentAmount)}</b> ·
-                            Início: <b>{competence(contract.startCompetence)}</b> ·
-                            Fim: <b>{competence(contract.endCompetence)}</b>
+                            Valor: <b>{money(contract.installmentAmount)}</b> · Início: <b>{competence(contract.startCompetence)}</b> · Fim:{" "}
+                            <b>{competence(contract.endCompetence)}</b>
                           </span>
                           <span>
-                            Contrato: <b>{contract.contractNumber || "—"}</b> ·
-                            Banco:{" "}
+                            Contrato: <b>{contract.contractNumber || "—"}</b> · Banco:{" "}
                             <b>
-                              {contract.bankCode || "—"} -{" "}
-                              {contract.bankName || "—"}
+                              {contract.bankCode || "—"} - {contract.bankName || "—"}
                             </b>
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <span className="unimed-print-loan-empty">
-                      Não há consignado digital na competência{" "}
-                      {competence(data.payrollLoans.competence)}.
-                    </span>
+                    <span className="unimed-print-loan-empty">Não há consignado digital na competência {competence(data.payrollLoans.competence)}.</span>
                   )}
                 </>
               ) : (
-                <span className="unimed-print-loan-empty">
-                  Não há consignado digital para o CPF consultado.
-                </span>
+                <span className="unimed-print-loan-empty">Não há consignado digital para o CPF consultado.</span>
               )}
             </section>
           ) : null}
@@ -295,12 +241,16 @@ export function UnimedPrintCopy({
 
         <dl className="unimed-print-totals">
           <div>
-            <dt>Proporcional de {currentCompetencyLabel} ({data.result.refundDays} dias)</dt>
+            <dt>
+              Proporcional de {currentCompetencyLabel} ({data.result.refundDays} dias)
+            </dt>
             <dd>{money(data.result.currentCompetencyRefund)}</dd>
           </div>
           {afterCutoff ? (
             <div>
-              <dt>Mensalidade de {nextCompetencyLabel} ({data.result.nextCompetencyDays} dias)</dt>
+              <dt>
+                Mensalidade de {nextCompetencyLabel} ({data.result.nextCompetencyDays} dias)
+              </dt>
               <dd>{money(data.result.nextCompetencyRefund)}</dd>
             </div>
           ) : null}
@@ -325,23 +275,15 @@ export function UnimedPrintCopy({
         <span>{data.result.totalRefundDays} dias devolvidos em fatura</span>
         <span>
           {data.result.refundDays} dias de {currentCompetencyLabel}
-          {afterCutoff
-            ? ` + ${data.result.nextCompetencyDays} dias de ${nextCompetencyLabel}`
-            : ""}
+          {afterCutoff ? ` + ${data.result.nextCompetencyDays} dias de ${nextCompetencyLabel}` : ""}
         </span>
-        <span>
-          Acessório Funeral identificado automaticamente por beneficiário
-        </span>
+        <span>Acessório Funeral identificado automaticamente por beneficiário</span>
       </footer>
     </section>
   );
 }
 
-export function UnimedPrintSummary({
-  data,
-}: {
-  data: UnimedPrintSummaryData | null;
-}) {
+export function UnimedPrintSummary({ data }: { data: UnimedPrintSummaryData | null }) {
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
   useEffect(() => {

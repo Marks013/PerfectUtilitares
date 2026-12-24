@@ -2,7 +2,14 @@ import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
 
 it("captures real SDK errors and streamed spans with an in-memory transport", () => {
-  const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
+      `
     import assert from "node:assert/strict";
     import * as Sentry from "@sentry/node";
     import { nodeProfilingIntegration } from "@sentry/profiling-node";
@@ -47,12 +54,15 @@ it("captures real SDK errors and streamed spans with an in-memory transport", ()
     assert.equal(client.getOptions().dataCollection.cookies, false);
     assert.equal(await Sentry.close(5000), true);
     console.log("telemetry-runtime-ok");
-  `], {
-    cwd: process.cwd(),
-    env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" },
-    encoding: "utf8",
-    timeout: 20_000,
-  });
+  `,
+    ],
+    {
+      cwd: process.cwd(),
+      env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" },
+      encoding: "utf8",
+      timeout: 20_000,
+    },
+  );
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout.trim()).toBe("telemetry-runtime-ok");

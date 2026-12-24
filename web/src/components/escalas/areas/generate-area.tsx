@@ -3,20 +3,24 @@
 import type { RefObject } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import { isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import { isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/calendar/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, EscalaWorkspace, WeeklyHours } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
-import { GenerationModeOption } from "../generation-mode-option";
-import { ContinuousWorkOption, HoursProposal } from "../hours-proposal";
-import { Mixed42Option } from "../mixed-42-option";
-import { StoreClosingOption } from "../store-closing-option";
-import type { ReviewTarget } from "../validation-guidance";
-import { AreaContent } from "../view-activity";
-import { changeBranchWeeklyHours, clock, weeklyHoursOptions } from "../workspace-model";
+import { buttonClass, controlClass, Field, panelClass } from "../controls";
+import generateStyles from "./generate-area.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { GenerationModeOption } from "../rules/generation-mode-option";
+import { ContinuousWorkOption, HoursProposal } from "../roster/hours-proposal";
+import { Mixed42Option } from "../rules/mixed-42-option";
+import { StoreClosingOption } from "../holidays/store-closing-option";
+import type { ReviewTarget } from "../review/validation-guidance";
+import { AreaContent } from "../shared/view-activity";
+import { changeBranchWeeklyHours, clock, weeklyHoursOptions } from "../workspace/workspace-model";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function GenerateArea(props: {
   model: EscalasModel;
@@ -90,22 +94,20 @@ export function GenerateArea(props: {
       hidden={area !== "generate"}
       inert={area !== "generate"}
       id="escala-area-generate"
-      className={`${panelClass} ${styles.generationPanel}`}
+      className={`${panelClass} ${generateStyles.generationPanel}`}
       aria-labelledby="escala-generate-title"
     >
       <AreaContent active={area === "generate"}>
         <div>
-          <h2 id="escala-generate-title" ref={generateTitle} tabIndex={-1} className={styles.sectionTitle}>
+          <h2 id="escala-generate-title" ref={generateTitle} tabIndex={-1} className={textStyles.sectionTitle}>
             Monte uma proposta para conferir
           </h2>
         </div>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Semana de{" "}
-          {planningWeekStartsOn(input) === "SUNDAY"
-            ? "domingo a sábado. O domingo inicia uma nova semana."
-            : "segunda a domingo (planejamento anterior)."}
+          {planningWeekStartsOn(input) === "SUNDAY" ? "domingo a sábado. O domingo inicia uma nova semana." : "segunda a domingo (planejamento anterior)."}
           {isDecember2026Cutover(input) &&
-            activeDates.some((day) => day <= "2026-12-05") &&
+            activeDates.some(day => day <= "2026-12-05") &&
             " Programe duas folgas entre 1º e 5 de dezembro. A semana seguinte começa no dia 6."}
         </p>
         <GenerationModeOption
@@ -116,20 +118,18 @@ export function GenerateArea(props: {
           onChange={model.update}
           onSelectImportedRest={onSelectImportedRest}
         />
-        <div className={styles.contextBar}>
+        <div className={generateStyles.contextBar}>
           {canConfigureGeneration && (
-            <fieldset disabled={!model.canEdit} className={styles.journeyField}>
+            <fieldset disabled={!model.canEdit} className={generateStyles.journeyField}>
               <Field label="Jornada semanal">
-                {(id) => (
+                {id => (
                   <select
                     id={id}
                     value={input.defaultWeeklyHours}
                     className={controlClass}
-                    onChange={(event) =>
-                      model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))
-                    }
+                    onChange={event => model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))}
                   >
-                    {weeklyHoursOptions(input.defaultWeeklyHours).map((hours) => (
+                    {weeklyHoursOptions(input.defaultWeeklyHours).map(hours => (
                       <option key={hours} value={hours}>
                         {hours} horas
                       </option>
@@ -139,40 +139,33 @@ export function GenerateArea(props: {
               </Field>
             </fieldset>
           )}
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? (
               <>
                 Distribuição de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.
                 <br />
-                Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade,
-                são apenas referências para conferir.
+                Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade, são apenas referências para conferir.
               </>
             ) : (
               <>
-                <strong className="text-app-fg">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no
-                modelo uniforme, em 5 dias.
+                <strong className="text-app-fg">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no modelo uniforme, em 5 dias.
                 <br />O intervalo fica à parte.
               </>
             )}{" "}
             Afastamentos, bloqueios e exceções individuais são preservados.
           </p>
-          <div className={styles.mainActions}>
+          <div className={layoutStyles.mainActions}>
             {model.dirty && canSaveDraft && (
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={!model.canEdit || model.saveState === "saving"}
-                onClick={model.save}
-              >
+              <Button type="button" disabled={!model.canEdit || model.saveState === "saving"} onClick={model.save}>
                 {["error", "conflict", "invalid"].includes(model.saveState) ? "Tentar salvar" : "Salvar agora"}
-              </button>
+              </Button>
             )}
             {!importedHoursOnly && (
-              <button
+              <Button
                 id="escala-generate-action"
                 ref={generateAction}
                 type="button"
-                className={primaryClass}
+                variant="primary"
                 disabled={!generate || included === 0}
                 onClick={model.generate}
               >
@@ -191,112 +184,99 @@ export function GenerateArea(props: {
                           : generationMode === "REST_ONLY"
                             ? "Gerar folgas"
                             : "Gerar escala e horários"}
-              </button>
+              </Button>
             )}
           </div>
         </div>
         {model.dirty && !canSaveDraft && (
-          <div className={styles.stackSmall}>
-            <p role="status" className={styles.muted}>
-              A prévia está bloqueada porque há alterações locais e seu acesso não permite salvá-las. Você pode
-              descartar essas alterações e conferir a última revisão salva.
+          <div className={layoutStyles.stackSmall}>
+            <p role="status" className={textStyles.muted}>
+              A prévia está bloqueada porque há alterações locais e seu acesso não permite salvá-las. Você pode descartar essas alterações e conferir a última
+              revisão salva.
             </p>
-            <div className={styles.actions}>
-              <button
+            <div className={layoutStyles.actions}>
+              <Button
                 ref={discardButton}
                 type="button"
-                className={buttonClass}
                 disabled={Boolean(model.busy) || model.saveState === "saving"}
                 aria-expanded={discardTarget?.id === workspace.id && discardTarget.revision === workspace.revision}
                 aria-controls="escala-confirm-discard"
                 onClick={() => setDiscardTarget({ id: workspace.id, revision: workspace.revision })}
               >
                 Descartar alterações locais
-              </button>
+              </Button>
             </div>
             {discardTarget?.id === workspace.id && discardTarget.revision === workspace.revision && (
-              <fieldset id="escala-confirm-discard" className={`${styles.stackSmall} min-w-0 border-0 p-0`}>
+              <fieldset id="escala-confirm-discard" className={`${layoutStyles.stackSmall} min-w-0 border-0 p-0`}>
                 <legend className="sr-only">Confirmar descarte das alterações locais</legend>
                 <p>
-                  Descartar as alterações locais deste planejamento e carregar a última revisão salva? O descarte não
-                  salva o rascunho nem altera a revisão no servidor.
+                  Descartar as alterações locais deste planejamento e carregar a última revisão salva? O descarte não salva o rascunho nem altera a revisão no
+                  servidor.
                 </p>
-                <div className={styles.actions}>
-                  <button
+                <div className={layoutStyles.actions}>
+                  <Button
                     type="button"
-                    className={buttonClass}
                     onClick={() => {
                       setDiscardTarget(null);
                       discardButton.current?.focus();
                     }}
                   >
                     Manter alterações locais
-                  </button>
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={Boolean(model.busy) || model.saveState === "saving"}
-                    onClick={confirmDiscard}
-                  >
+                  </Button>
+                  <Button type="button" disabled={Boolean(model.busy) || model.saveState === "saving"} onClick={confirmDiscard}>
                     Confirmar descarte e carregar revisão salva
-                  </button>
+                  </Button>
                 </div>
               </fieldset>
             )}
           </div>
         )}
         {!included && (
-          <div className={styles.nextStep}>
+          <div className={layoutStyles.nextStep}>
             <p>{emptyTeamHelp}</p>
             {canImportCompany ? (
               <a className={buttonClass} href="/admin/escalas">
                 Abrir Base Global
               </a>
             ) : (
-              <button type="button" className={buttonClass} onClick={() => setArea("team")}>
+              <Button type="button" onClick={() => setArea("team")}>
                 Conferir equipe
-              </button>
+              </Button>
             )}
           </div>
         )}
         {canConfigureGeneration && (
-          <details className={styles.disclosure}>
-            <summary className={styles.disclosureTrigger}>Fechamento da loja e dias de 8h/9h</summary>
-            <div className={styles.stackSmall}>
+          <details className={disclosureStyles.disclosure}>
+            <summary className={disclosureStyles.disclosureTrigger}>Fechamento da loja e dias de 8h/9h</summary>
+            <div className={layoutStyles.stackSmall}>
               <StoreClosingOption input={input} disabled={!model.canEdit} onChange={model.update} />
               <Mixed42Option input={input} disabled={!model.canEdit} onChange={model.update} />
               {manageSettings && (
                 <>
                   <ContinuousWorkOption input={input} disabled={!model.canEdit} onChange={model.update} />
-                  <button type="button" className={buttonClass} onClick={() => resolve("intervals")}>
+                  <Button type="button" onClick={() => resolve("intervals")}>
                     Simular jornada de mais de 4h até 6h sem pausa de 15 min
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
           </details>
         )}
         {canDefineShifts && input.employees.length > 0 && generationMode !== "REST_ONLY" && !importedClocksActive && (
-          <HoursProposal
-            input={input}
-            officialFpre136EmployeeIds={officialFpre136EmployeeIds}
-            disabled={!model.canEdit}
-            onChange={model.update}
-          />
+          <HoursProposal input={input} officialFpre136EmployeeIds={officialFpre136EmployeeIds} disabled={!model.canEdit} onChange={model.update} />
         )}
         {!approvalRevoked && model.generationBlockedReason && (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             {model.generationBlockedReason}
           </p>
         )}
         {approvalRevoked && (
-          <p role="status" className={styles.muted}>
-            A configuração deste rascunho foi revogada. Solicite ao administrador que vincule uma versão vigente para
-            editar ou gerar.
+          <p role="status" className={textStyles.muted}>
+            A configuração deste rascunho foi revogada. Solicite ao administrador que vincule uma versão vigente para editar ou gerar.
           </p>
         )}
         {!readOnlyDraft && !approvalRevoked && !workspace.canEdit && !model.dirty && (
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {can("schedule.generate")
               ? "Você pode gerar uma proposta para conferir. Aplicar ou salvar alterações exige permissão de edição nesta filial."
               : "Acesso de consulta nesta filial."}

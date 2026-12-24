@@ -1,37 +1,66 @@
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 
 /** Initial operator grant. An absent/empty stored grant never receives these defaults implicitly. */
 export const ESCALA_OPERATOR_CAPABILITIES = Object.freeze([
-  "workspace.read", "workspace.create", "workspace.save", "schedule.generate", "schedule.apply",
-  "employee.manage", "shift.manage", "workspace.publish", "import.schedule.xlsx",
-  "export.schedule.pdf", "export.schedule.xlsx",
+  "workspace.read",
+  "workspace.create",
+  "workspace.save",
+  "schedule.generate",
+  "schedule.apply",
+  "employee.manage",
+  "shift.manage",
+  "workspace.publish",
+  "import.schedule.xlsx",
+  "export.schedule.pdf",
+  "export.schedule.xlsx",
 ] as const);
 
 export const ESCALA_CAPABILITIES = Object.freeze([
   ...ESCALA_OPERATOR_CAPABILITIES,
-  "workspace.unlock", "workspace.reopen", "workspace.delete", "import.manage", "export.integration",
-  "report.analytics", "settings.manage", "access.manage",
+  "workspace.unlock",
+  "workspace.reopen",
+  "workspace.delete",
+  "import.manage",
+  "export.integration",
+  "report.analytics",
+  "settings.manage",
+  "access.manage",
 ] as const);
 
-export type EscalaCapability = typeof ESCALA_CAPABILITIES[number];
+export type EscalaCapability = (typeof ESCALA_CAPABILITIES)[number];
 
 type EscalaAccountBranchGrant = Readonly<{
-  tenantId: string; userId: string; branchCode: string; role: string;
+  tenantId: string;
+  userId: string;
+  branchCode: string;
+  role: string;
 }>;
 
 export type EscalaOperatorBranchGrant = Readonly<{
-  tenantId: string; operatorId: string; branchCode: string; active: boolean;
+  tenantId: string;
+  operatorId: string;
+  branchCode: string;
+  active: boolean;
   capabilities: readonly string[];
 }>;
 
 /** Trusted identities resolved by the server. This module does not authenticate a username or cookie. */
-export type EscalaPrincipal = Readonly<{
-  kind: "account"; id: string; tenantId: string; status: string; role: string;
-  branchGrants: readonly EscalaAccountBranchGrant[];
-}> | Readonly<{
-  kind: "operator"; id: string; tenantId: string; active: boolean;
-  branchGrants: readonly EscalaOperatorBranchGrant[];
-}>;
+export type EscalaPrincipal =
+  | Readonly<{
+      kind: "account";
+      id: string;
+      tenantId: string;
+      status: string;
+      role: string;
+      branchGrants: readonly EscalaAccountBranchGrant[];
+    }>
+  | Readonly<{
+      kind: "operator";
+      id: string;
+      tenantId: string;
+      active: boolean;
+      branchGrants: readonly EscalaOperatorBranchGrant[];
+    }>;
 
 export type EscalaPermissionContext = Readonly<{
   principal: EscalaPrincipal | null;
@@ -41,9 +70,17 @@ export type EscalaPermissionContext = Readonly<{
   mode: string;
 }>;
 
-type EscalaPermissionDenial = "UNKNOWN_CAPABILITY" | "UNSUPPORTED_MODE" | "IDENTITY_REQUIRED"
-  | "INACTIVE_IDENTITY" | "TENANT_FORBIDDEN" | "ADMIN_REQUIRED" | "BRANCH_REQUIRED"
-  | "BRANCH_FORBIDDEN" | "AMBIGUOUS_GRANT" | "CAPABILITY_FORBIDDEN";
+type EscalaPermissionDenial =
+  | "UNKNOWN_CAPABILITY"
+  | "UNSUPPORTED_MODE"
+  | "IDENTITY_REQUIRED"
+  | "INACTIVE_IDENTITY"
+  | "TENANT_FORBIDDEN"
+  | "ADMIN_REQUIRED"
+  | "BRANCH_REQUIRED"
+  | "BRANCH_FORBIDDEN"
+  | "AMBIGUOUS_GRANT"
+  | "CAPABILITY_FORBIDDEN";
 
 export type EscalaPermissionDecision = { allowed: true } | { allowed: false; reason: EscalaPermissionDenial };
 
@@ -73,8 +110,9 @@ export function decideEscalaPermission(context: EscalaPermissionContext, capabil
   if (!branchCode) return deny("BRANCH_REQUIRED");
 
   if (principal.kind === "account") {
-    const grants = principal.branchGrants.filter(grant => grant.tenantId === context.tenantId
-      && grant.userId === principal.id && canonicalBranchCode(grant.branchCode) === branchCode);
+    const grants = principal.branchGrants.filter(
+      grant => grant.tenantId === context.tenantId && grant.userId === principal.id && canonicalBranchCode(grant.branchCode) === branchCode,
+    );
     if (grants.length > 1) return deny("AMBIGUOUS_GRANT");
     const grant = grants[0];
     if (!grant) return deny("BRANCH_FORBIDDEN");
@@ -86,23 +124,35 @@ export function decideEscalaPermission(context: EscalaPermissionContext, capabil
     return operatorCapabilities.has(capability) ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
   }
 
-  const grants = principal.branchGrants.filter(grant => grant.tenantId === context.tenantId
-    && grant.operatorId === principal.id && canonicalBranchCode(grant.branchCode) === branchCode);
+  const grants = principal.branchGrants.filter(
+    grant => grant.tenantId === context.tenantId && grant.operatorId === principal.id && canonicalBranchCode(grant.branchCode) === branchCode,
+  );
   if (grants.length > 1) return deny("AMBIGUOUS_GRANT");
   const grant = grants[0];
   if (grant?.active !== true) return deny("BRANCH_FORBIDDEN");
   // A forged/stale grant cannot delegate administrative capabilities.
-  return operatorCapabilities.has(capability) && grant.capabilities.includes(capability)
-    ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
+  return operatorCapabilities.has(capability) && grant.capabilities.includes(capability) ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
 }
 
 /** Plain-language name of each permission, shown when an action is denied so the person knows what to ask for. */
 export const ESCALA_CAPABILITY_LABELS: Readonly<Record<EscalaCapability, string>> = Object.freeze({
-  "workspace.read": "consultar planejamentos", "workspace.create": "criar planejamentos", "workspace.save": "salvar rascunhos",
-  "schedule.generate": "gerar propostas", "schedule.apply": "aplicar propostas e alterar a grade", "employee.manage": "gerenciar colaboradores e folgas",
-  "shift.manage": "gerenciar horários", "workspace.publish": "publicar escalas", "import.schedule.xlsx": "importar a planilha da escala",
-  "export.schedule.pdf": "exportar em PDF", "export.schedule.xlsx": "exportar em planilha", "workspace.unlock": "desbloquear dias",
-  "workspace.reopen": "reabrir publicações", "workspace.delete": "excluir planejamentos", "import.manage": "importar a base de pessoal",
-  "export.integration": "exportar para integração", "report.analytics": "ver relatórios", "settings.manage": "alterar configurações",
+  "workspace.read": "consultar planejamentos",
+  "workspace.create": "criar planejamentos",
+  "workspace.save": "salvar rascunhos",
+  "schedule.generate": "gerar propostas",
+  "schedule.apply": "aplicar propostas e alterar a grade",
+  "employee.manage": "gerenciar colaboradores e folgas",
+  "shift.manage": "gerenciar horários",
+  "workspace.publish": "publicar escalas",
+  "import.schedule.xlsx": "importar a planilha da escala",
+  "export.schedule.pdf": "exportar em PDF",
+  "export.schedule.xlsx": "exportar em planilha",
+  "workspace.unlock": "desbloquear dias",
+  "workspace.reopen": "reabrir publicações",
+  "workspace.delete": "excluir planejamentos",
+  "import.manage": "importar a base de pessoal",
+  "export.integration": "exportar para integração",
+  "report.analytics": "ver relatórios",
+  "settings.manage": "alterar configurações",
   "access.manage": "gerenciar acessos",
 });

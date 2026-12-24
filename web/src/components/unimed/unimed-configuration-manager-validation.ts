@@ -7,7 +7,7 @@ export function parseRecipients(value: string) {
     ...new Set(
       value
         .split(/[\n,;]+/)
-        .map((recipient) => recipient.trim().toLowerCase())
+        .map(recipient => recipient.trim().toLowerCase())
         .filter(Boolean),
     ),
   ];
@@ -20,8 +20,7 @@ export function parseInteger(value: string) {
 
 export function validateForm(form: ConfigurationForm) {
   const errors: FieldIssue[] = [];
-  const add = (fieldId: string, message: string) =>
-    errors.push({ fieldId, message });
+  const add = (fieldId: string, message: string) => errors.push({ fieldId, message });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.validFrom)) {
     add("config-valid-from", "Informe a data inicial da vigência.");
   }
@@ -31,21 +30,11 @@ export function validateForm(form: ConfigurationForm) {
 
   const annualAdjustment = parsePtBrDecimal(form.annualAdjustmentPercent);
   const difference = parsePtBrDecimal(form.differencePercent);
-  if (
-    !Number.isFinite(annualAdjustment) ||
-    annualAdjustment < 0 ||
-    annualAdjustment > 100
-  ) {
-    add(
-      "config-adjustment",
-      "Reajuste anual deve ficar entre 0,00% e 100,00%.",
-    );
+  if (!Number.isFinite(annualAdjustment) || annualAdjustment < 0 || annualAdjustment > 100) {
+    add("config-adjustment", "Reajuste anual deve ficar entre 0,00% e 100,00%.");
   }
   if (!Number.isFinite(difference) || difference < 0 || difference > 100) {
-    add(
-      "config-difference",
-      "Percentual de diferença deve ficar entre 0,00% e 100,00%.",
-    );
+    add("config-difference", "Percentual de diferença deve ficar entre 0,00% e 100,00%.");
   }
 
   if (form.ageBrackets.length === 0) {
@@ -56,34 +45,19 @@ export function validateForm(form: ConfigurationForm) {
     const maxAge = bracket.maxAge.trim() ? parseInteger(bracket.maxAge) : null;
     const sortOrder = parseInteger(bracket.sortOrder);
     if (!bracket.code.trim()) {
-      add(
-        `age-code-${bracket.localId}`,
-        `Informe o código da faixa ${index + 1}.`,
-      );
+      add(`age-code-${bracket.localId}`, `Informe o código da faixa ${index + 1}.`);
     }
     if (!bracket.label.trim()) {
-      add(
-        `age-label-${bracket.localId}`,
-        `Informe o nome da faixa ${index + 1}.`,
-      );
+      add(`age-label-${bracket.localId}`, `Informe o nome da faixa ${index + 1}.`);
     }
     if (!Number.isInteger(minAge) || minAge < 0) {
-      add(
-        `age-min-${bracket.localId}`,
-        `Revise a idade mínima da faixa ${index + 1}.`,
-      );
+      add(`age-min-${bracket.localId}`, `Revise a idade mínima da faixa ${index + 1}.`);
     }
     if (maxAge !== null && (!Number.isInteger(maxAge) || maxAge < minAge)) {
-      add(
-        `age-max-${bracket.localId}`,
-        `Revise a idade máxima da faixa ${index + 1}.`,
-      );
+      add(`age-max-${bracket.localId}`, `Revise a idade máxima da faixa ${index + 1}.`);
     }
     if (!Number.isInteger(sortOrder)) {
-      add(
-        `age-order-${bracket.localId}`,
-        `Revise a ordem da faixa ${index + 1}.`,
-      );
+      add(`age-order-${bracket.localId}`, `Revise a ordem da faixa ${index + 1}.`);
     }
   }
 
@@ -92,16 +66,10 @@ export function validateForm(form: ConfigurationForm) {
   for (const bracket of form.ageBrackets) {
     const code = bracket.code.trim();
     if (code && bracketCodes.has(code)) {
-      add(
-        `age-code-${bracket.localId}`,
-        "Códigos de faixa etária não podem se repetir.",
-      );
+      add(`age-code-${bracket.localId}`, "Códigos de faixa etária não podem se repetir.");
     }
     if (bracket.sortOrder && bracketOrders.has(bracket.sortOrder)) {
-      add(
-        `age-order-${bracket.localId}`,
-        "A ordem das faixas não pode se repetir.",
-      );
+      add(`age-order-${bracket.localId}`, "A ordem das faixas não pode se repetir.");
     }
     bracketCodes.add(code);
     bracketOrders.add(bracket.sortOrder);
@@ -111,60 +79,33 @@ export function validateForm(form: ConfigurationForm) {
     add("config-age-brackets-section", "Cadastre ao menos um preço de plano.");
   }
   if (form.planPrices.length !== form.ageBrackets.length) {
-    add(
-      "config-age-brackets-section",
-      "Cada faixa etária deve possuir um único preço.",
-    );
+    add("config-age-brackets-section", "Cada faixa etária deve possuir um único preço.");
   }
   for (const [index, price] of form.planPrices.entries()) {
-    const bracket = form.ageBrackets.find(
-      (item) => item.code.trim() === price.ageBracketCode.trim(),
-    );
+    const bracket = form.ageBrackets.find(item => item.code.trim() === price.ageBracketCode.trim());
     if (!bracketCodes.has(price.ageBracketCode)) {
-      add(
-        bracket ? `age-code-${bracket.localId}` : "config-age-brackets-section",
-        `Revise a faixa do preço ${index + 1}.`,
-      );
+      add(bracket ? `age-code-${bracket.localId}` : "config-age-brackets-section", `Revise a faixa do preço ${index + 1}.`);
     }
     const companyAmount = parsePtBrDecimal(price.companyAmount);
     const employeeAmount = parsePtBrDecimal(price.employeeAmount);
     if (!Number.isFinite(companyAmount) || companyAmount < 0) {
-      add(
-        bracket
-          ? `age-company-${bracket.localId}`
-          : "config-age-brackets-section",
-        `Revise o valor de fatura da faixa ${index + 1}.`,
-      );
+      add(bracket ? `age-company-${bracket.localId}` : "config-age-brackets-section", `Revise o valor de fatura da faixa ${index + 1}.`);
     }
     if (!Number.isFinite(employeeAmount) || employeeAmount < 0) {
-      add(
-        bracket
-          ? `age-employee-${bracket.localId}`
-          : "config-age-brackets-section",
-        `Revise o valor do titular da faixa ${index + 1}.`,
-      );
+      add(bracket ? `age-employee-${bracket.localId}` : "config-age-brackets-section", `Revise o valor do titular da faixa ${index + 1}.`);
     }
   }
 
   for (const [index, addon] of form.addonPrices.entries()) {
     const amount = parsePtBrDecimal(addon.amount);
     if (!addon.code.trim()) {
-      add(
-        `addon-code-${addon.localId}`,
-        `Informe o código do adicional ${index + 1}.`,
-      );
+      add(`addon-code-${addon.localId}`, `Informe o código do adicional ${index + 1}.`);
     }
     if (!addon.label.trim()) {
-      add(
-        `addon-label-${addon.localId}`,
-        `Informe o nome do adicional ${index + 1}.`,
-      );
+      add(`addon-label-${addon.localId}`, `Informe o nome do adicional ${index + 1}.`);
     }
     if (!Number.isFinite(amount) || amount < 0) {
-      add(
-        `addon-amount-${addon.localId}`,
-        `Revise o valor do adicional ${index + 1}.`,
-      );
+      add(`addon-amount-${addon.localId}`, `Revise o valor do adicional ${index + 1}.`);
     }
   }
 
@@ -177,22 +118,13 @@ export function validateForm(form: ConfigurationForm) {
     const code = reason.code.trim();
     const label = reason.label.trim().toLocaleLowerCase("pt-BR");
     if (!/^\d{1,4}$/.test(code)) {
-      add(
-        `reason-label-${reason.localId}`,
-        `Revise o código do motivo ${index + 1}.`,
-      );
+      add(`reason-label-${reason.localId}`, `Revise o código do motivo ${index + 1}.`);
     }
     if (!label) {
-      add(
-        `reason-label-${reason.localId}`,
-        `Informe o nome do motivo ${index + 1}.`,
-      );
+      add(`reason-label-${reason.localId}`, `Informe o nome do motivo ${index + 1}.`);
     }
     if (reasonCodes.has(code) || reasonLabels.has(label)) {
-      add(
-        `reason-label-${reason.localId}`,
-        "Códigos e nomes de motivos não podem se repetir.",
-      );
+      add(`reason-label-${reason.localId}`, "Códigos e nomes de motivos não podem se repetir.");
     }
     reasonCodes.add(code);
     reasonLabels.add(label);
@@ -200,26 +132,12 @@ export function validateForm(form: ConfigurationForm) {
 
   const recipients = parseRecipients(form.emailRecipients);
   if (recipients.length === 0) {
-    add(
-      "config-email-recipients",
-      "Informe ao menos um destinatário de e-mail.",
-    );
+    add("config-email-recipients", "Informe ao menos um destinatário de e-mail.");
   }
-  if (
-    recipients.some(
-      (recipient) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient),
-    )
-  ) {
+  if (recipients.some(recipient => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))) {
     add("config-email-recipients", "Revise os destinatários de e-mail.");
   }
-  return errors.filter(
-    (issue, index) =>
-      errors.findIndex(
-        (candidate) =>
-          candidate.fieldId === issue.fieldId &&
-          candidate.message === issue.message,
-      ) === index,
-  );
+  return errors.filter((issue, index) => errors.findIndex(candidate => candidate.fieldId === issue.fieldId && candidate.message === issue.message) === index);
 }
 
 function fieldIdFromApiPath(path: string, form: ConfigurationForm) {
@@ -248,31 +166,20 @@ function fieldIdFromApiPath(path: string, form: ConfigurationForm) {
   }
   if (parts[0] === "planPrices") {
     const price = form.planPrices[index];
-    const bracket = form.ageBrackets.find(
-      (item) => item.code.trim() === price?.ageBracketCode.trim(),
-    );
+    const bracket = form.ageBrackets.find(item => item.code.trim() === price?.ageBracketCode.trim());
     if (!bracket) return "config-age-brackets-section";
-    return parts[2] === "employeeAmount"
-      ? `age-employee-${bracket.localId}`
-      : `age-company-${bracket.localId}`;
+    return parts[2] === "employeeAmount" ? `age-employee-${bracket.localId}` : `age-company-${bracket.localId}`;
   }
   if (parts[0] === "addonPrices") {
     const addon = form.addonPrices[index];
     if (!addon) return "config-addons-section";
-    const field =
-      parts[2] === "amount"
-        ? "amount"
-        : parts[2] === "label"
-          ? "label"
-          : "code";
+    const field = parts[2] === "amount" ? "amount" : parts[2] === "label" ? "label" : "code";
     return `addon-${field}-${addon.localId}`;
   }
   if (parts[0] === "reasons") {
     const reason = form.reasons[index];
     if (!reason) return "config-reasons-section";
-    return parts[2] === "documentKind"
-      ? `reason-document-${reason.localId}`
-      : `reason-label-${reason.localId}`;
+    return parts[2] === "documentKind" ? `reason-document-${reason.localId}` : `reason-label-${reason.localId}`;
   }
   if (parts[0] === "email") return "config-email-recipients";
   return null;
@@ -285,7 +192,7 @@ export function fieldIssuesFromApiBody(body: unknown, form: ConfigurationForm) {
     }
   )?.error?.details;
   if (!Array.isArray(details)) return [];
-  return details.flatMap((detail) => {
+  return details.flatMap(detail => {
     if (typeof detail.path !== "string" || typeof detail.message !== "string") {
       return [];
     }

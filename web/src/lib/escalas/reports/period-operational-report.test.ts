@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { exportPeriodOperationalPdf } from "./period-operational-report";
 import { selectPeriodReportSources } from "./period-report";
 import type { EscalaEmployee, EscalaWorkspace } from "../types";
@@ -14,10 +14,21 @@ function workspace(month: string, status: EscalaWorkspace["status"], employees: 
   input.shifts = [{ id: "work", name: "Manhã", segments: [{ kind: "WORK", start: 480, end: 720 }] }];
   input.employees = employees;
   const date = `${month}-${month.endsWith("11") ? "21" : "01"}`;
-  input.assignments = employees.map(employee => ({ employeeId: employee.id, date,
-    ...(employee.scheduleMode === "TIMED" ? { kind: "WORK" as const, shiftId: "work" } : { kind: "OFF" as const }) }));
-  return { id: month, input, status, revision: status === "PUBLISHED" ? 4 : 7, updatedAt: `${month}-01`, canEdit: true, canPublish: true,
-    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
+  input.assignments = employees.map(employee => ({
+    employeeId: employee.id,
+    date,
+    ...(employee.scheduleMode === "TIMED" ? { kind: "WORK" as const, shiftId: "work" } : { kind: "OFF" as const }),
+  }));
+  return {
+    id: month,
+    input,
+    status,
+    revision: status === "PUBLISHED" ? 4 : 7,
+    updatedAt: `${month}-01`,
+    canEdit: true,
+    canPublish: true,
+    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
+  };
 }
 
 async function pdfPageText(bytes: Uint8Array) {
@@ -25,17 +36,29 @@ async function pdfPageText(bytes: Uint8Array) {
   const loading = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true });
   const document = await loading.promise;
   try {
-    return await Promise.all(Array.from({ length: document.numPages }, async (_, index) => {
-      const page = await document.getPage(index + 1), content = await page.getTextContent();
-      return content.items.flatMap(item => "str" in item ? [item.str] : []).join(" ").replace(/\s+/g, " ");
-    }));
-  } finally { await loading.destroy(); }
+    return await Promise.all(
+      Array.from({ length: document.numPages }, async (_, index) => {
+        const page = await document.getPage(index + 1),
+          content = await page.getTextContent();
+        return content.items
+          .flatMap(item => ("str" in item ? [item.str] : []))
+          .join(" ")
+          .replace(/\s+/g, " ");
+      }),
+    );
+  } finally {
+    await loading.destroy();
+  }
 }
 
 function sequentialWorkspaces() {
   const previous = { ...person("1", "Vínculo anterior", "Caixa", "TIMED"), activeFrom: "2026-11-21", activeUntil: "2026-11-24" };
-  const renewed = { ...person("2", "Vínculo renovado", "Caixa", "TIMED"), registration: previous.registration,
-    activeFrom: "2026-11-25", activeUntil: "2026-11-30" };
+  const renewed = {
+    ...person("2", "Vínculo renovado", "Caixa", "TIMED"),
+    registration: previous.registration,
+    activeFrom: "2026-11-25",
+    activeUntil: "2026-11-30",
+  };
   const current = { ...person("3", "Vínculo atual", "Caixa", "TIMED"), registration: previous.registration, activeFrom: "2026-12-01" };
   const first = workspace("2026-11", "DRAFT", [previous, renewed]);
   first.input.assignments = [
@@ -52,9 +75,13 @@ function sequentialWorkspaces() {
 describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 }, () => {
   it("uses the binding active on each day instead of overwriting a valid assignment with FV", async () => {
     const { first, second } = sequentialWorkspaces();
-    const pages = await pdfPageText(await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
-      sections: ["summary", "calendar"], sectors: ["Caixa"], encOnly: false,
-    }));
+    const pages = await pdfPageText(
+      await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
+        sections: ["summary", "calendar"],
+        sectors: ["Caixa"],
+        encOnly: false,
+      }),
+    );
     const summary = pages.find(page => page.includes("Resumo do período"));
     expect(summary).toContain("trabalho com horário 3;");
     expect(summary).toContain("folgas 1; afastamentos 1;");
@@ -66,9 +93,14 @@ describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 },
 
   it("includes only the effective binding in the daily presence PDF", async () => {
     const { first, second } = sequentialWorkspaces();
-    const pages = await pdfPageText(await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
-      sections: ["presence"], sectors: ["Caixa"], encOnly: false, date: "2026-11-28",
-    }));
+    const pages = await pdfPageText(
+      await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
+        sections: ["presence"],
+        sectors: ["Caixa"],
+        encOnly: false,
+        date: "2026-11-28",
+      }),
+    );
     const text = pages.join(" ");
     expect(text).toContain("Vínculo renovado");
     expect(text).toContain("08:00-12:00");
@@ -78,30 +110,61 @@ describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 },
   it("still rejects two overlapping bindings in the same sector and source revision", async () => {
     const { first, second } = sequentialWorkspaces();
     first.input.employees[1].activeFrom = "2026-11-24";
-    await expect(exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
-      sections: ["calendar"], sectors: ["Caixa"], encOnly: false,
-    })).rejects.toMatchObject({ status: 409, code: "ESCALA_PERIOD_DUPLICATE_REGISTRATION" });
+    await expect(
+      exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
+        sections: ["calendar"],
+        sectors: ["Caixa"],
+        encOnly: false,
+      }),
+    ).rejects.toMatchObject({ status: 409, code: "ESCALA_PERIOD_DUPLICATE_REGISTRATION" });
   });
 
   it("combines saved dates in one PDF with one alphabetized sector per page and selection by effective ENC", async () => {
-    const legacy = { ...person("1", "ÁlvaroLegado", "Caixa", "MISSING"), sourceSchedule: {
-      report: "FPRE136" as const, code: "0000", description: "Não subordinado a horário", weekday: "00:00-00:00 / 00:00-00:00", saturday: "00:00-00:00",
-    } };
-    const first = workspace("2026-11", "PUBLISHED", [person("3", "ZildaCaixa", "Caixa"), legacy, person("4", "RuiMercado", "Mercearia"), person("5", "AusenteNoFiltro", "Caixa", "TIMED")]);
-    const second = workspace("2026-12", "DRAFT", [person("9", "ÁlvaroLegado", "Caixa", "TIMED"), person("5", "AusenteNoFiltro", "Caixa", "MISSING"), person("4", "RuiMercado", "Mercearia")]);
+    const legacy = {
+      ...person("1", "ÁlvaroLegado", "Caixa", "MISSING"),
+      sourceSchedule: {
+        report: "FPRE136" as const,
+        code: "0000",
+        description: "Não subordinado a horário",
+        weekday: "00:00-00:00 / 00:00-00:00",
+        saturday: "00:00-00:00",
+      },
+    };
+    const first = workspace("2026-11", "PUBLISHED", [
+      person("3", "ZildaCaixa", "Caixa"),
+      legacy,
+      person("4", "RuiMercado", "Mercearia"),
+      person("5", "AusenteNoFiltro", "Caixa", "TIMED"),
+    ]);
+    const second = workspace("2026-12", "DRAFT", [
+      person("9", "ÁlvaroLegado", "Caixa", "TIMED"),
+      person("5", "AusenteNoFiltro", "Caixa", "MISSING"),
+      person("4", "RuiMercado", "Mercearia"),
+    ]);
     second.input.employees[0].registration = legacy.registration;
     first.input.assignments.push({ date: "2026-11-20", employeeId: "1", kind: "OFF" });
     second.input.assignments.push({ date: "2026-12-21", employeeId: "4", kind: "OFF" });
     const before = structuredClone([first, second]);
-    const pages = await pdfPageText(await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
-      sections: ["summary", "calendar", "journeys", "variants"], sectors: ["Mercearia", "Caixa"], encOnly: true,
-    }));
+    const pages = await pdfPageText(
+      await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
+        sections: ["summary", "calendar", "journeys", "variants"],
+        sectors: ["Mercearia", "Caixa"],
+        encOnly: true,
+      }),
+    );
     expect(pages.length).toBeGreaterThan(2);
     expect(pages[0]).toContain("Setor: Caixa");
     expect(pages.at(-1)).toContain("Setor: Mercearia");
-    expect(pages.every(page => page.includes("Somente ENC") && page.includes("21/11/2026 a 20/12/2026")
-      && page.includes("Publicado, revisão 4") && page.includes("Rascunho, revisão 7")
-      && Number(page.includes("Setor: Caixa")) + Number(page.includes("Setor: Mercearia")) === 1)).toBe(true);
+    expect(
+      pages.every(
+        page =>
+          page.includes("Somente ENC") &&
+          page.includes("21/11/2026 a 20/12/2026") &&
+          page.includes("Publicado, revisão 4") &&
+          page.includes("Rascunho, revisão 7") &&
+          Number(page.includes("Setor: Caixa")) + Number(page.includes("Setor: Mercearia")) === 1,
+      ),
+    ).toBe(true);
     const caixaCalendar = pages.find(page => page.includes("Calendário do período") && page.includes("Setor: Caixa")) ?? "";
     expect(caixaCalendar).toContain("ÁlvaroLegado");
     expect(caixaCalendar.indexOf("ÁlvaroLegado")).toBeLessThan(caixaCalendar.indexOf("ZildaCaixa"));
@@ -115,9 +178,14 @@ describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 },
   it("reads a daily report only from the planning that owns the selected date", async () => {
     const first = workspace("2026-11", "DRAFT", [person("1", "SomenteNovembro", "Caixa", "TIMED")]);
     const second = workspace("2026-12", "PUBLISHED", [person("1", "SomenteDezembro", "Caixa", "TIMED")]);
-    const pages = await pdfPageText(await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
-      sections: ["presence"], sectors: ["Caixa"], encOnly: false, date: "2026-12-01",
-    }));
+    const pages = await pdfPageText(
+      await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
+        sections: ["presence"],
+        sectors: ["Caixa"],
+        encOnly: false,
+        date: "2026-12-01",
+      }),
+    );
     const text = pages.join(" ");
     expect(text).toContain("SomenteDezembro");
     expect(text).toContain("08:00-12:00");
@@ -140,8 +208,10 @@ describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 },
     expect(pages).toContain("Setor: Mercearia");
     expect(pages).toContain("Setor: Açougue");
     expect(pages).not.toMatch(/Setor: (Caixa|Padaria|Estoque)/);
-    await expect(exportPeriodOperationalPdf(selection, { ...options, sectors: ["Caixa"] })).rejects
-      .toMatchObject({ status: 400, code: "ESCALA_PERIOD_REPORT_SECTOR" });
+    await expect(exportPeriodOperationalPdf(selection, { ...options, sectors: ["Caixa"] })).rejects.toMatchObject({
+      status: 400,
+      code: "ESCALA_PERIOD_REPORT_SECTOR",
+    });
   });
 
   it("keeps cycle sections for sectors without daily data and emits their daily section only where applicable", async () => {
@@ -167,9 +237,13 @@ describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 },
     const second = workspace("2026-12", "DRAFT", [person("2", "JornadaAtual", "Caixa", "TIMED")]);
     second.input.employees[0].registration = first.input.employees[0].registration;
     second.input.shifts[0].segments = [{ kind: "WORK", start: 540, end: 780 }];
-    const pages = await pdfPageText(await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
-      sections: ["journeys", "variants"], sectors: [], encOnly: false,
-    }));
+    const pages = await pdfPageText(
+      await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
+        sections: ["journeys", "variants"],
+        sectors: [],
+        encOnly: false,
+      }),
+    );
     const text = pages.join(" ");
     expect(text).toContain("JornadaAtual");
     expect(text).not.toContain("JornadaAnterior");
@@ -191,13 +265,18 @@ describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 },
     ];
     const second = workspace("2027-01", "DRAFT", [person("1", "Pessoa com turno no ciclo", "Caixa", "TIMED")]);
     second.input.shifts[0].segments = [{ kind: "WORK", start: 540, end: 780 }];
-    second.input.employees[0].manualShiftOverrides = [{ catalogCode: null, shiftId: "work",
-      markings: ["09:00", "13:00", "", ""], effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31" }];
+    second.input.employees[0].manualShiftOverrides = [
+      { catalogCode: null, shiftId: "work", markings: ["09:00", "13:00", "", ""], effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31" },
+    ];
     second.input.assignments.push({ employeeId: second.input.employees[0].id, date: "2027-01-21", kind: "WORK", shiftId: "work" });
     const before = structuredClone([first, second]);
-    const pages = await pdfPageText(await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
-      sections: ["calendar", "journeys", "variants"], sectors: ["Caixa"], encOnly: false,
-    }));
+    const pages = await pdfPageText(
+      await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {
+        sections: ["calendar", "journeys", "variants"],
+        sectors: ["Caixa"],
+        encOnly: false,
+      }),
+    );
     const journeys = pages.find(page => page.includes("Horários previstos para cada colaborador")) ?? "";
     const variants = pages.find(page => page.includes("Cada linha reúne colaboradores do mesmo setor")) ?? "";
     for (const content of [journeys, variants]) {
@@ -217,9 +296,15 @@ describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 },
     const second = workspace("2026-12", "PUBLISHED", [person("1", "HorárioDezembro", "Caixa", "TIMED")]);
     second.input.scheduleWorkbookDates = ["2026-12-01"];
     const selection = selectPeriodReportSources(first, second);
-    await expect(exportPeriodOperationalPdf(selection, { sections: ["journeys"], sectors: ["Caixa"], encOnly: true })).rejects.toMatchObject({ code: "ESCALA_PERIOD_REPORT_EMPTY" });
-    await expect(exportPeriodOperationalPdf(selection, { sections: ["coverage-map"], sectors: [], encOnly: true, date: "2026-12-01" })).rejects.toMatchObject({ code: "ESCALA_PERIOD_ENC_SECTION" });
+    await expect(exportPeriodOperationalPdf(selection, { sections: ["journeys"], sectors: ["Caixa"], encOnly: true })).rejects.toMatchObject({
+      code: "ESCALA_PERIOD_REPORT_EMPTY",
+    });
+    await expect(exportPeriodOperationalPdf(selection, { sections: ["coverage-map"], sectors: [], encOnly: true, date: "2026-12-01" })).rejects.toMatchObject({
+      code: "ESCALA_PERIOD_ENC_SECTION",
+    });
     await expect(exportPeriodOperationalPdf(selection, { sections: ["calendar"], sectors: [], encOnly: false })).rejects.toMatchObject({ status: 409 });
-    await expect(exportPeriodOperationalPdf(selection, { sections: ["presence"], sectors: [], encOnly: false, date: "2026-12-01" })).resolves.toBeInstanceOf(Uint8Array);
+    await expect(exportPeriodOperationalPdf(selection, { sections: ["presence"], sectors: [], encOnly: false, date: "2026-12-01" })).resolves.toBeInstanceOf(
+      Uint8Array,
+    );
   });
 });

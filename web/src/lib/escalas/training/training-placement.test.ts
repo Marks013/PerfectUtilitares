@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  trainingPlacementOnDate,
-  trainingPlacementSchema,
-  trainingPlacementsInRange,
-} from "./training-placement";
+import { trainingPlacementOnDate, trainingPlacementSchema, trainingPlacementsInRange } from "./training-placement";
 
 const base = {
   id: "training-1",
@@ -38,8 +34,6 @@ describe("training placements", () => {
     expect(trainingPlacementOnDate(registry, "0007", base.endDate)).toEqual(base);
     expect(trainingPlacementOnDate(registry, "0007", next.startDate)).toEqual(next);
     expect(trainingPlacementOnDate(registry, "0007", "2026-12-12")).toBeUndefined();
-    expect(() => trainingPlacementOnDate(registry, " 0007", base.startDate)).toThrow(
-      expect.objectContaining({ code: "ESCALA_TRAINING_INVALID_QUERY" }),
-    );
+    expect(() => trainingPlacementOnDate(registry, " 0007", base.startDate)).toThrow(expect.objectContaining({ code: "ESCALA_TRAINING_INVALID_QUERY" }));
   });
 });

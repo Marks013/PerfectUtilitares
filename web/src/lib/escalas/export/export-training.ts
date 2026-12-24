@@ -19,8 +19,13 @@ export function workbookTraining(input: EscalaInput, dates: readonly string[]) {
       continue;
     }
     const current = incoming.get(link.registration) ?? {
-      employee: employees.get(link.registration) ?? { id: link.employeeId, sector: "Treinamento",
-        registration: link.registration, name: link.employeeName, role: "—" },
+      employee: employees.get(link.registration) ?? {
+        id: link.employeeId,
+        sector: "Treinamento",
+        registration: link.registration,
+        name: link.employeeName,
+        role: "—",
+      },
       days: new Map<string, TrainingDay>(),
     };
     for (const day of days) current.days.set(day.date, day);
@@ -29,9 +34,12 @@ export function workbookTraining(input: EscalaInput, dates: readonly string[]) {
   return { incoming, outgoing };
 }
 
-const trainingClockLabel = (day: TrainingDay) => day.kind === "WORK" ? day.clockLabel?.replaceAll("–", "-") : undefined;
+const trainingClockLabel = (day: TrainingDay) => (day.kind === "WORK" ? day.clockLabel?.replaceAll("–", "-") : undefined);
 
 export function workbookTrainingClocks(days: Iterable<TrainingDay>): string {
-  const clocks = [...days].sort((left, right) => left.date.localeCompare(right.date)).map(trainingClockLabel).filter(Boolean);
+  const clocks = [...days]
+    .sort((left, right) => left.date.localeCompare(right.date))
+    .map(trainingClockLabel)
+    .filter(Boolean);
   return [...new Set(clocks)].join("\n");
 }

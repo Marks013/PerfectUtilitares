@@ -12,17 +12,10 @@ export const dynamic = "force-dynamic";
 
 function safeNextPath(value: string | string[] | undefined) {
   const candidate = Array.isArray(value) ? value[0] : value;
-  return candidate?.startsWith("/reajuste-salarial") &&
-    !candidate.startsWith("/reajuste-salarial/acesso")
-    ? candidate
-    : "/reajuste-salarial";
+  return candidate?.startsWith("/reajuste-salarial") && !candidate.startsWith("/reajuste-salarial/acesso") ? candidate : "/reajuste-salarial";
 }
 
-export default async function ReajusteSalarialAccessPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ next?: string | string[] }>;
-}) {
+export default async function ReajusteSalarialAccessPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
   const nextPath = safeNextPath((await searchParams).next);
   if (await getReajusteModuleSession()) redirect(nextPath);
   return <ReajusteSalarialAccessForm nextPath={nextPath} />;

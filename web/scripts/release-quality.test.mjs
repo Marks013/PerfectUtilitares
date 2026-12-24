@@ -34,7 +34,7 @@ function fixture(t) {
   const nodeVersion = path.join(cwd, ".nvmrc");
   writeFileSync(nodeVersion, process.versions.node + "\n");
   const scripts = { quality: "node scripts/release-quality.mjs", "security:containers": "node scripts/audit-container-images.mjs",
-    "quality:code": "npm run prisma:validate && npm run typecheck && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
+    "quality:code": "npm run prisma:validate && npm run contract:check && npm run typecheck && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
     "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs", "test:coverage": "vitest run --coverage" };
   const packageFile = path.join(cwd, "package.json");
   writeFileSync(packageFile, JSON.stringify({ scripts }));

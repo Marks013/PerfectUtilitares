@@ -3,7 +3,9 @@
   "entry": [
     "scripts/verify-escalas-upgrade-ci.mjs",
     "src/workers/ferias-workbook-worker.ts",
+    "src/workers/processing-worker.ts",
     "src/workers/unimed-workbook-worker.ts",
+    "src/observability/navegador/*.ts",
     "ops/audit-backup.mjs",
     "ops/configure-audit-ingress.mjs",
     "ops/pdf-office-sandbox/healthcheck.mjs",
@@ -20,10 +22,15 @@
     "public/mediapipe/tasks-vision/**"
   ],
   "ignoreDependencies": [
-    "@mediapipe/tasks-vision",
-    "@prisma/client"
+    "@mediapipe/tasks-vision"
   ],
   "ignoreBinaries": [
     "qpdf"
-  ]
+  ],
+  "prisma": {
+    "config": [
+      "prisma.config.ts",
+      "prisma7.config.ts"
+    ]
+  }
 }

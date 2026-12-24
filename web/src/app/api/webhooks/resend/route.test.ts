@@ -1,9 +1,6 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, type TestRouteHandler } from "@/test/api-route-contract";
 
 const mocks = vi.hoisted(() => ({ verify: vi.fn(), record: vi.fn() }));
 
@@ -64,9 +61,7 @@ describe(routePath, () => {
       timestamp: "1786622400",
       signature: "v1,test",
     });
-    expect(mocks.record).toHaveBeenCalledWith(
-      expect.objectContaining({ webhookId: "webhook-1" }),
-    );
+    expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({ webhookId: "webhook-1" }));
   });
 
   it("rejects unsigned requests", async () => {
@@ -81,12 +76,17 @@ describe(routePath, () => {
     expect(mocks.verify).not.toHaveBeenCalled();
   });
 
-  it.each([{}, { "content-length": "4" }])("caps the streamed body before signature checks even when size is unknown or understated", async (headers) => {
+  it.each([{}, { "content-length": "4" }])("caps the streamed body before signature checks even when size is unknown or understated", async headers => {
     const cancel = vi.fn();
-    const request = streamedRequest(new ReadableStream({
-      start(controller) { controller.enqueue(new Uint8Array(256 * 1024 + 1)); },
-      cancel,
-    }), headers as Record<string, string>);
+    const request = streamedRequest(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(256 * 1024 + 1));
+        },
+        cancel,
+      }),
+      headers as Record<string, string>,
+    );
     const response = await POST(request);
     expect(response.status).toBe(413);
     expect(mocks.verify).not.toHaveBeenCalled();
@@ -110,12 +110,16 @@ describe(routePath, () => {
   it("keeps signed whitespace and UTF-8 split across chunks", async () => {
     const payload = ' { "nome": "José" }\n';
     const bytes = new TextEncoder().encode(payload);
-    const response = await POST(streamedRequest(new ReadableStream({
-      start(controller) {
-        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
-        controller.close();
-      },
-    })));
+    const response = await POST(
+      streamedRequest(
+        new ReadableStream({
+          start(controller) {
+            for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+            controller.close();
+          },
+        }),
+      ),
+    );
     expect(response.status).toBe(200);
     expect(mocks.verify).toHaveBeenCalledWith(expect.objectContaining({ payload }));
   });
@@ -148,11 +152,6 @@ describe(routePath, () => {
     { method: "PATCH", handler: PATCH },
     { method: "DELETE", handler: DELETE },
   ])("returns 405 for unsupported $method", async ({ method, handler }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      "POST",
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, "POST");
   });
 });

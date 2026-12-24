@@ -2,6 +2,7 @@ import { expect, test, type Page } from "./fixtures";
 import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { loginAsAdmin } from "./admin-session";
+import { waitForHydration } from "./hydration";
 
 const adminEmail = process.env.ADMIN_EMAIL;
 const adminPassword = process.env.ADMIN_PASSWORD;
@@ -17,6 +18,12 @@ async function pdfFile(name: string) {
   const pdf = await PDFDocument.create();
   pdf.addPage([400, 500]).drawText("PDF descartavel para reiniciar o trabalho");
   return { name, mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) };
+}
+
+/** Files chosen before React hydrates are lost. */
+async function open(page: Page, tool: string) {
+  await page.goto(`/pdf/${tool}`);
+  await waitForHydration(page.locator('input[type="file"]'));
 }
 
 async function reset(page: Page, accept = true) {
@@ -44,7 +51,7 @@ async function reset(page: Page, accept = true) {
 
 for (const tool of ["comprimir", "editar", "anotar"] as const) {
   test(`PDF ${tool}: limpar descarta o documento e permite novo upload`, async ({ page }) => {
-    await page.goto(`/pdf/${tool}`);
+    await open(page, tool);
     await page.locator('input[type="file"]').setInputFiles(await pdfFile("primeiro.pdf"));
     await expect(page.getByText("primeiro.pdf", { exact: true })).toBeVisible({ timeout: 30_000 });
     await reset(page);
@@ -57,14 +64,14 @@ for (const tool of ["comprimir", "editar", "anotar"] as const) {
 
 test("JPG para PDF: limpar revoga previews e permite novas imagens", async ({ page }) => {
   const buffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: "white" } }).png().toBuffer();
-  await page.goto("/pdf/jpg-para-pdf");
+  await open(page, "jpg-para-pdf");
   await page.locator('input[type="file"]').setInputFiles({ name: "primeira.png", mimeType: "image/png", buffer });
-  await expect(page.locator(".pdf-image-card")).toHaveCount(1);
-  const preview = await page.locator(".pdf-image-card img").getAttribute("src");
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(1);
+  const preview = await page.locator('[data-testid="pdf-image-card"] img').getAttribute("src");
   await reset(page, false);
-  await expect(page.locator(".pdf-image-card")).toHaveCount(1);
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(1);
   await reset(page);
-  await expect(page.locator(".pdf-image-card")).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(0);
   expect(await page.evaluate(async (url) => {
     try { await fetch(url!); return true; } catch { return false; }
   }, preview)).toBe(false);
@@ -73,7 +80,7 @@ test("JPG para PDF: limpar revoga previews e permite novas imagens", async ({ pa
 });
 
 test("Comprimir: cancelar limpeza preserva a seleção; confirmar descarta", async ({ page }) => {
-  await page.goto("/pdf/comprimir");
+  await open(page, "comprimir");
   await page.locator('input[type="file"]').setInputFiles(await pdfFile("preservado.pdf"));
   await expect(page.getByText("preservado.pdf", { exact: true })).toBeVisible({ timeout: 30_000 });
   await reset(page, false);
@@ -88,7 +95,7 @@ for (const [tool, extension, mimeType] of [
 ] as const) {
   test(`${tool}: limpar remove seleção e permite selecionar outro arquivo`, async ({ page }) => {
     // This tests file selection only; no conversion or server upload is requested.
-    await page.goto(`/pdf/${tool}`);
+    await open(page, tool);
     await page.locator('input[type="file"]').setInputFiles({ name: `primeiro.${extension}`, mimeType, buffer: Buffer.from("selection-only") });
     await expect(page.getByText(`primeiro.${extension}`, { exact: true })).toBeVisible();
     await reset(page);
@@ -99,7 +106,7 @@ for (const [tool, extension, mimeType] of [
 }
 
 test("editor: limpar durante a criação impede upload e resposta tardia", async ({ page }) => {
-  await page.goto("/pdf/editar");
+  await open(page, "editar");
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
   let started = false;

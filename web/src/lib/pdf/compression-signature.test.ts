@@ -36,7 +36,7 @@ async function pdfWithSignatureField(kind: "empty" | "signature" | "timestamp") 
   return pdf.save();
 }
 
-it.each(["signature", "timestamp"] as const)("recognizes a %s dictionary without validating its cryptographic value", async (kind) => {
+it.each(["signature", "timestamp"] as const)("recognizes a %s dictionary without validating its cryptographic value", async kind => {
   const pdf = await PDFDocument.load(await pdfWithSignatureField(kind));
   expect(hasPdfDigitalSignature(pdf)).toBe(true);
 });
@@ -55,7 +55,7 @@ const modes: Array<Partial<PdfCompressionOptions>> = [
   { quality: "CUSTOM", method: "RASTER", preserveTextLayer: false, allowSemanticLoss: true },
 ];
 
-it.each(modes)("preserves the original bytes without invoking a candidate engine (%j)", async (options) => {
+it.each(modes)("preserves the original bytes without invoking a candidate engine (%j)", async options => {
   const directory = await mkdtemp(path.join(tmpdir(), "pdf-signature-test-"));
   try {
     const input = path.join(directory, "signed.pdf");
@@ -68,9 +68,9 @@ it.each(modes)("preserves the original bytes without invoking a candidate engine
     const result = await compressPdfFile({
       inputStorageKey: "fixture.pdf",
       jobId: "synthetic",
-      options: pdfCompressionOptionsSchema.parse(options.quality === "CUSTOM"
-        ? { dpi: 150, colorMode: "KEEP_DETECTED", imageQuality: 72, monochromeThreshold: 160, ...options }
-        : options),
+      options: pdfCompressionOptionsSchema.parse(
+        options.quality === "CUSTOM" ? { dpi: 150, colorMode: "KEEP_DETECTED", imageQuality: 72, monochromeThreshold: 160, ...options } : options,
+      ),
       outputName: "out.pdf",
     });
 

@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { normalizarHorarios } from "@/lib/codigos/horario-normalizer";
+import { db } from "@/lib/db";
+import { fromDbList } from "@/lib/db-values";
 import {
   enforceSharedRateLimit,
   getOptionalSession,
@@ -13,25 +14,16 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
 import { recordUserUsage } from "@/lib/usage/record";
-import {
-  validarJornadaComInterjornada,
-  validarJornadaManual,
-} from "@/lib/jornada/validator";
-import type {
-  JornadaExceptionInput,
-  JornadaRuleInput,
-  JornadaValidationResult,
-} from "@/lib/jornada/types";
+import { validarJornadaComInterjornada, validarJornadaManual } from "@/lib/jornada/validator";
+import { saveJornadaHistoryPair, toJornadaHistoryData } from "@/lib/jornada/history-save";
+import type { JornadaExceptionInput, JornadaRuleInput } from "@/lib/jornada/types";
 
 export const runtime = "nodejs";
 
 const requestSchema = z.object({
   requestId: z.uuid().optional(),
-  modo: z
-    .enum(["simples", "interjornada", "sabado-combinado"])
-    .default("simples"),
+  modo: z.enum(["simples", "interjornada", "sabado-combinado"]).default("simples"),
   horarios: z.string().min(1),
   horarios2: z.string().optional(),
   tipoDia: z.enum(["util", "sabado", "domingo", "feriado"]).default("util"),
@@ -77,75 +69,34 @@ export async function POST(request: Request) {
 
   const parsed = requestSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      parsed.error.issues,
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", parsed.error.issues);
   }
 
   const userId = session?.user.id;
-  const horariosNormalizados = [...new Set([
-    normalizarHorarios(parsed.data.horarios),
-    ...(parsed.data.modo !== "simples" && parsed.data.horarios2
-      ? [normalizarHorarios(parsed.data.horarios2)]
-      : []),
-  ])];
-  const [rules, codigos, exceptions] = await Promise.all([
-    prisma.jornadaRule.findMany({ where: { active: true } }),
-    prisma.codigoJornada.findMany({
-      where: { horariosNormalizado: { in: horariosNormalizados } },
-      select: { horariosNormalizado: true, codigo: true },
-    }),
+  const horariosNormalizados = [
+    ...new Set([
+      normalizarHorarios(parsed.data.horarios),
+      ...(parsed.data.modo !== "simples" && parsed.data.horarios2 ? [normalizarHorarios(parsed.data.horarios2)] : []),
+    ]),
+  ];
+  const [storedRules, codigos, exceptions] = await Promise.all([
+    db.orm.public.JornadaRule.where({ active: true }).all(),
+    db.orm.public.CodigoJornada.where(row => row.horariosNormalizado.in(horariosNormalizados))
+      .select("horariosNormalizado", "codigo")
+      .all(),
     userId
-      ? prisma.jornadaException.findMany({
-          where: { userId, active: true },
-          select: {
-            id: true,
-            nome: true,
-            horariosNormalizado: true,
-            sabadoNormalizado: true,
-            active: true,
-          },
-        })
+      ? db.orm.public.JornadaException.where({ userId, active: true }).select("id", "nome", "horariosNormalizado", "sabadoNormalizado", "active").all()
       : Promise.resolve([]),
   ]);
+  const rules: JornadaRuleInput[] = storedRules.map(rule => ({ ...rule, diasValidos: fromDbList(rule.diasValidos) }));
 
-  const codigoByHorario = new Map(
-    codigos.map((codigo) => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]),
-  );
-  const buscarCodigo = (horariosNormalizado: string) =>
-    codigoByHorario.get(horariosNormalizado);
+  const codigoByHorario = new Map(codigos.map(codigo => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]));
+  const buscarCodigo = (horariosNormalizado: string) => codigoByHorario.get(horariosNormalizado);
   const authorizedExceptions = exceptions as JornadaExceptionInput[];
-
-  function validationData(
-    result: JornadaValidationResult,
-    horariosOriginal: string,
-    userId: string,
-  ) {
-    return {
-      userId,
-      horariosOriginal,
-      horariosNormalizado: result.horariosNormalizado,
-      valido: result.valido,
-      mensagem: result.mensagem,
-      duracaoCalculada: result.duracaoCalculada,
-      tipoDia: result.tipoDia,
-      codigo: result.codigo,
-      horasSemanais: result.horasSemanais,
-      horasMensais: result.horasMensais,
-      intervalo: result.intervalo,
-    };
-  }
 
   if (parsed.data.modo !== "simples") {
     if (!parsed.data.horarios2) {
-      return jsonError(
-        400,
-        "VALIDATION_ERROR",
-        "Informe a segunda jornada",
-      );
+      return jsonError(400, "VALIDATION_ERROR", "Informe a segunda jornada");
     }
 
     const result = validarJornadaComInterjornada(
@@ -155,46 +106,27 @@ export async function POST(request: Request) {
         modo: parsed.data.modo,
         validarInterjornada: parsed.data.validarInterjornada,
       },
-      rules as JornadaRuleInput[],
+      rules,
       buscarCodigo,
       authorizedExceptions,
     );
 
-    const ids: string[] = [];
+    let ids: string[] = [];
     if (userId) {
-      const pair = [
-        validationData(result.jornada1, parsed.data.horarios, userId),
-        validationData(result.jornada2, parsed.data.horarios2, userId),
-      ];
-      // A retry belongs to this account, these inputs and this exact calculation.
-      const group = createHash("sha256")
-        .update(JSON.stringify([parsed.data.requestId ?? randomUUID(), parsed.data.modo, pair]))
-        .digest("hex").slice(0, 23);
-      // The existing history export accepts CUID-shaped identifiers only.
-      ids.push(`c${group}1`, `c${group}2`);
-      const incomplete = new Error("Incomplete history pair");
-      try {
-        await prisma.$transaction(async tx => {
-          const saved = await tx.jornadaValidation.createMany({
-            data: pair.map((entry, index) => ({ ...entry, id: ids[index] })),
-            skipDuplicates: true,
-          });
-          // Two = new pair, zero = replay. Never recreate one deleted record.
-          if (saved.count === 1) throw incomplete;
-        });
-      } catch (error) {
-        if (error !== incomplete) throw error;
+      const saved = await saveJornadaHistoryPair(
+        [toJornadaHistoryData(result.jornada1, parsed.data.horarios, userId), toJornadaHistoryData(result.jornada2, parsed.data.horarios2, userId)],
+        { requestId: parsed.data.requestId, modo: parsed.data.modo },
+      );
+      if (!saved) {
         return jsonError(409, "HISTORY_CHANGED", "O histórico mudou. Confira os registros antes de validar novamente.");
       }
+      ids = saved;
     }
     await recordUserUsage({
       userId,
       module: "JORNADA",
       operation: parsed.data.modo,
-      inputBytes: Buffer.byteLength(
-        `${parsed.data.horarios} ${parsed.data.horarios2}`,
-        "utf8",
-      ),
+      inputBytes: Buffer.byteLength(`${parsed.data.horarios} ${parsed.data.horarios2}`, "utf8"),
     });
 
     return NextResponse.json({
@@ -210,14 +142,12 @@ export async function POST(request: Request) {
       tipoDia: parsed.data.tipoDia,
       exigirSabadoComplementar: true,
     },
-    rules as JornadaRuleInput[],
+    rules,
     buscarCodigo,
     authorizedExceptions,
   );
 
-  const saved = userId ? await prisma.jornadaValidation.create({
-    data: validationData(result, parsed.data.horarios, userId),
-  }) : null;
+  const saved = userId ? await db.orm.public.JornadaValidation.select("id").create(toJornadaHistoryData(result, parsed.data.horarios, userId)) : null;
   await recordUserUsage({
     userId,
     module: "JORNADA",

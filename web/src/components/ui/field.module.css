@@ -1,0 +1,14 @@
+/* Campos, controles e caixas de seleção compartilhados. */
+@layer components {
+  .field { min-inline-size: 0; display: grid; align-content: start; gap: .375rem; }
+  .fieldLabel { display: block; font-size: .875rem; font-weight: 650; line-height: 1.4; }
+  .fieldError { color: var(--app-danger-text); font-size: .875rem; line-height: 1.5; }
+  .fieldHint { color: var(--app-muted); font-size: .8125rem; line-height: 1.55; }
+  .control { min-inline-size: 0; min-block-size: 2.75rem; inline-size: 100%; border: 1px solid var(--app-border-strong); border-radius: .75rem; padding: .625rem .75rem; background: var(--app-input); color: var(--app-fg); font-size: 1rem; line-height: 1.4; }
+  .control:disabled { cursor: not-allowed; opacity: .5; }
+  .check { display: flex; align-items: center; gap: .75rem; min-block-size: 2.75rem; cursor: pointer; font-size: .875rem; line-height: 1.5; }
+  .checkInput { inline-size: 1.25rem; block-size: 1.25rem; flex: 0 0 auto; accent-color: var(--app-action-blue); }
+}
+/* Foundation resets font and focus outside layers; these scoped rules preserve their accessible intent. */
+.control:focus-visible, .checkInput:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 3px; }
+.control { font-size: 1rem; line-height: 1.4; }

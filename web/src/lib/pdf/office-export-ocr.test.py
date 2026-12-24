@@ -229,6 +229,7 @@ class SelectiveOcrTests(unittest.TestCase):
             command.side_effect = lambda args, **options: fake_ocr(args, **options) if args[0] == "ocrmypdf" \
                 else SimpleNamespace(stdout="", returncode=1)
             engine.main()
+        self.events = [json.loads(line) for line in captured.getvalue().splitlines()]
         return output
 
     def test_word_recognizes_a_scanned_page_that_has_a_native_footer(self):
@@ -249,7 +250,11 @@ class SelectiveOcrTests(unittest.TestCase):
         self.assertEqual(len(word.sections), 3)
         # One full-page picture for the blank scan and one for the unread footer page.
         self.assertEqual(len(word.element.xpath("//wp:anchor[@behindDoc='1']")), 2)
+        # Each of them says so on the page itself.
+        self.assertEqual(body.count("mantida como imagem"), 2)
+        self.assertEqual(self.events[-1]["imagePages"], [2, 3])
         workbook = load_workbook(self.run_main(pages, "xlsx"))
+        self.assertEqual(self.events[-1]["imagePages"], [2, 3])
         try:
             sheets = workbook.worksheets
             self.assertEqual([len(sheet._images) for sheet in sheets], [0, 1, 1])

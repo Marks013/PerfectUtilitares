@@ -38,9 +38,6 @@ export function formatarDuracaoLegivel(minutos: number): string {
   return `${horas}h${String(mins).padStart(2, "0")}`;
 }
 
-export function validarLimiteDiario(
-  minutos: number,
-  periodoMaximoHoras = 10,
-): boolean {
+export function validarLimiteDiario(minutos: number, periodoMaximoHoras = 10): boolean {
   return minutos <= periodoMaximoHoras * 60;
 }

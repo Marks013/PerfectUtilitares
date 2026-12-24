@@ -27,9 +27,7 @@ describe("production runtime dependency contracts", () => {
 
   for (const runtime of [".", "ops/pdf-worker", "ops/migrator"]) {
     it(`keeps ${runtime} free of obsolete telemetry packages`, () => {
-      const lock: Lockfile = JSON.parse(
-        readFileSync(path.join(process.cwd(), runtime, "package-lock.json"), "utf8"),
-      );
+      const lock: Lockfile = JSON.parse(readFileSync(path.join(process.cwd(), runtime, "package-lock.json"), "utf8"));
       for (const [name, entry] of Object.entries(lock.packages)) {
         if (!name.includes("node_modules/@opentelemetry/")) continue;
         expect(entry.deprecated, name).toBeUndefined();

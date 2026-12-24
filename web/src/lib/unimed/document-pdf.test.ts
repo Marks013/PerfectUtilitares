@@ -2,23 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   createDraft: vi.fn(),
-  deleteMany: vi.fn(),
   enqueue: vi.fn(),
   publish: vi.fn(),
-  findFirst: vi.fn(),
   generate: vi.fn(),
   loadPdf: vi.fn(),
   readFile: vi.fn(),
   removeJobFiles: vi.fn(),
   reserve: vi.fn(),
-  transaction: vi.fn(),
-  update: vi.fn(),
-  updateMany: vi.fn(),
-  artifactCreate: vi.fn(),
   writeOfficeUpload: vi.fn(),
 }));
-
-vi.mock("node:fs/promises", () => ({ readFile: mocks.readFile }));
 
 vi.mock("pdf-lib", () => ({
   PDFDocument: { load: mocks.loadPdf },
@@ -40,33 +32,21 @@ vi.mock("@/lib/pdf/queue", () => ({
 
 vi.mock("@/lib/pdf/storage", () => ({
   removePdfJobFiles: mocks.removeJobFiles,
-  resolvePdfStorageKey: (key: string) => `/data/pdf-jobs/${key}`,
+  readPdfStorageFile: mocks.readFile,
   writeOfficeUpload: mocks.writeOfficeUpload,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-    pdfArtifact: { create: mocks.artifactCreate },
-    pdfJob: {
-      deleteMany: mocks.deleteMany,
-      findFirst: mocks.findFirst,
-      update: mocks.update,
-      updateMany: mocks.updateMany,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/unimed/documents", () => ({
   generateUnimedDocument: mocks.generate,
 }));
 
-import {
-  getUnimedDocumentPdf,
-  queueUnimedDocumentPdf,
-  type UnimedDocumentPdfError,
-} from "@/lib/unimed/document-pdf";
+import { getUnimedDocumentPdf, queueUnimedDocumentPdf, type UnimedDocumentPdfError } from "@/lib/unimed/document-pdf";
 import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
+import { dbFake } from "@/test/db-fake";
+
+const { PdfArtifact, PdfJob } = dbFake.models;
 
 const tenantId = "tenant-test-123";
 const moduleSessionId = "module-session-test-123";
@@ -75,10 +55,10 @@ const documentPrincipal = `unimed-document:${tenantId}:${moduleSessionId}`;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   mocks.generate.mockResolvedValue({
     bytes: new TextEncoder().encode("PK synthetic docx"),
-    contentType:
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     fileName: "unimed-rn561.docx",
     kind: "RN561",
   });
@@ -89,20 +69,16 @@ beforeEach(() => {
     sizeBytes: 17n,
     storageKey: `${jobId}/input/input-artifact-123.docx`,
   });
-  mocks.artifactCreate.mockResolvedValue({ id: "input-artifact-123" });
-  mocks.update.mockResolvedValue({ id: jobId });
-  mocks.transaction.mockImplementation((operations: Array<Promise<unknown>>) =>
-    Promise.all(operations),
-  );
+  PdfJob.updateFirst.mockResolvedValue({ id: jobId });
   mocks.reserve.mockImplementation(async (_request, publish) => {
     await publish();
     return true;
   });
   mocks.enqueue.mockResolvedValue(mocks.publish);
   mocks.publish.mockResolvedValue(undefined);
-  mocks.updateMany.mockResolvedValue({ count: 1 });
+  PdfJob.updateAndCount.mockResolvedValue(1);
   mocks.removeJobFiles.mockResolvedValue(undefined);
-  mocks.deleteMany.mockResolvedValue({ count: 1 });
+  PdfJob.deleteAndCount.mockResolvedValue(1);
   mocks.loadPdf.mockResolvedValue({ getPageCount: () => 1 });
 });
 
@@ -111,9 +87,7 @@ describe("Unimed document PDF orchestration", () => {
     const result = await queueUnimedDocumentPdf({
       beneficiaryId: "beneficiary-test-123",
       dependentIds: ["dependent-test-123"],
-      manualDependents: [
-        { fullName: "Dependente Manual", cpf: "11144477735" },
-      ],
+      manualDependents: [{ fullName: "Dependente Manual", cpf: "11144477735" }],
       documentKind: "RN561",
       moduleSessionId,
       reasonCode: 2,
@@ -121,18 +95,11 @@ describe("Unimed document PDF orchestration", () => {
     });
 
     expect(result).toEqual({ id: jobId, progress: 0, status: "QUEUED" });
-    expect(mocks.generate).toHaveBeenCalledWith(
-      tenantId,
-      "beneficiary-test-123",
-      "RN561",
-      {
-        dependentIds: ["dependent-test-123"],
-        manualDependents: [
-          { fullName: "Dependente Manual", cpf: "11144477735" },
-        ],
-        reasonCode: 2,
-      },
-    );
+    expect(mocks.generate).toHaveBeenCalledWith(tenantId, "beneficiary-test-123", "RN561", {
+      dependentIds: ["dependent-test-123"],
+      manualDependents: [{ fullName: "Dependente Manual", cpf: "11144477735" }],
+      reasonCode: 2,
+    });
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         isAuthenticated: true,
@@ -148,16 +115,26 @@ describe("Unimed document PDF orchestration", () => {
       jobId,
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     );
-    expect(mocks.reserve).toHaveBeenCalledWith({
-      isAuthenticated: true,
-      jobId,
-      principalKey: documentPrincipal,
-    }, mocks.publish);
+    expect(mocks.reserve).toHaveBeenCalledWith(
+      {
+        isAuthenticated: true,
+        jobId,
+        principalKey: documentPrincipal,
+      },
+      mocks.publish,
+    );
     expect(mocks.enqueue).toHaveBeenCalledWith(jobId, {
       key: documentPrincipal,
       tier: "authenticated",
     });
     expect(mocks.publish).toHaveBeenCalledOnce();
+    // Artefato de entrada e tamanho do trabalho são gravados juntos, antes da fila.
+    expect(dbFake.calls.filter(call => call.inTransaction).map(({ model, terminal }) => `${model}.${terminal}`)).toEqual([
+      "PdfArtifact.create",
+      "PdfJob.updateFirst",
+    ]);
+    expect(PdfArtifact.create).toHaveBeenCalledWith({ data: expect.objectContaining({ id: "input-artifact-123", jobId, kind: "INPUT", sizeBytes: 17n }) });
+    expect(PdfJob.updateFirst).toHaveBeenCalledWith({ where: { id: jobId }, data: { inputBytes: 17n } });
   });
 
   it("fails safely and removes staged data when the queue is unavailable", async () => {
@@ -179,13 +156,13 @@ describe("Unimed document PDF orchestration", () => {
         status: 503,
       }),
     );
-    expect(mocks.updateMany).toHaveBeenCalledWith(
+    expect(PdfJob.updateAndCount).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "FAILED" }),
       }),
     );
     expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
-    expect(mocks.deleteMany).toHaveBeenCalledWith({
+    expect(PdfJob.deleteAndCount).toHaveBeenCalledWith({
       where: {
         id: jobId,
         principalKey: documentPrincipal,
@@ -195,7 +172,7 @@ describe("Unimed document PDF orchestration", () => {
   });
 
   it("returns only tenant-scoped pending jobs", async () => {
-    mocks.findFirst.mockResolvedValue({
+    PdfJob.first.mockResolvedValue({
       artifacts: [],
       expiresAt: new Date("2099-08-03T20:00:00Z"),
       id: jobId,
@@ -203,17 +180,13 @@ describe("Unimed document PDF orchestration", () => {
       status: "RUNNING",
     });
 
-    const result = await getUnimedDocumentPdf(
-      tenantId,
-      moduleSessionId,
-      jobId,
-    );
+    const result = await getUnimedDocumentPdf(tenantId, moduleSessionId, jobId);
 
     expect(result).toEqual({
       state: "PENDING",
       job: { id: jobId, progress: 42, status: "RUNNING" },
     });
-    expect(mocks.findFirst).toHaveBeenCalledWith(
+    expect(PdfJob.first).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           id: jobId,
@@ -225,7 +198,7 @@ describe("Unimed document PDF orchestration", () => {
   });
 
   it("removes queued documents that expire without a worker", async () => {
-    mocks.findFirst.mockResolvedValue({
+    PdfJob.first.mockResolvedValue({
       artifacts: [],
       expiresAt: new Date("2020-01-01T00:00:00Z"),
       id: jobId,
@@ -233,36 +206,33 @@ describe("Unimed document PDF orchestration", () => {
       status: "QUEUED",
     });
 
-    await expect(
-      getUnimedDocumentPdf(tenantId, moduleSessionId, jobId),
-    ).resolves.toEqual({
+    await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({
       state: "GONE",
     });
     expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
-    expect(mocks.deleteMany).toHaveBeenCalledOnce();
+    expect(PdfJob.deleteAndCount).toHaveBeenCalledOnce();
   });
 
-  it.each(["DRAFT", "QUEUED", "SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"])(
-    "does not read or expose an expired %s document",
-    async (status) => {
-      mocks.findFirst.mockResolvedValue({
-        artifacts: [{ mimeType: "application/pdf", originalName: "document.pdf", sha256: "digest", sizeBytes: 10n, storageKey: `${jobId}/output/file.pdf` }],
-        expiresAt: new Date("2020-01-01T00:00:00Z"),
-        id: jobId, progress: 100, status,
-      });
-      await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({ state: "GONE" });
-      expect(mocks.readFile).not.toHaveBeenCalled();
-      expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
-    },
-  );
+  it.each(["DRAFT", "QUEUED", "SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"])("does not read or expose an expired %s document", async status => {
+    PdfJob.first.mockResolvedValue({
+      artifacts: [{ mimeType: "application/pdf", originalName: "document.pdf", sha256: "digest", sizeBytes: 10n, storageKey: `${jobId}/output/file.pdf` }],
+      expiresAt: new Date("2020-01-01T00:00:00Z"),
+      id: jobId,
+      progress: 100,
+      status,
+    });
+    await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({ state: "GONE" });
+    expect(mocks.readFile).not.toHaveBeenCalled();
+    expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
+  });
 
   it("validates, returns and immediately removes a successful PDF", async () => {
     const bytes = new TextEncoder().encode("%PDF-valid-output");
     const sha256 = await crypto.subtle.digest("SHA-256", bytes);
     const digest = Array.from(new Uint8Array(sha256))
-      .map((value) => value.toString(16).padStart(2, "0"))
+      .map(value => value.toString(16).padStart(2, "0"))
       .join("");
-    mocks.findFirst.mockResolvedValue({
+    PdfJob.first.mockResolvedValue({
       artifacts: [
         {
           mimeType: "application/pdf",
@@ -279,11 +249,7 @@ describe("Unimed document PDF orchestration", () => {
     });
     mocks.readFile.mockResolvedValue(Buffer.from(bytes));
 
-    const result = await getUnimedDocumentPdf(
-      tenantId,
-      moduleSessionId,
-      jobId,
-    );
+    const result = await getUnimedDocumentPdf(tenantId, moduleSessionId, jobId);
 
     expect(result).toEqual({
       state: "READY",
@@ -296,11 +262,11 @@ describe("Unimed document PDF orchestration", () => {
       updateMetadata: false,
     });
     expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
-    expect(mocks.deleteMany).toHaveBeenCalledOnce();
+    expect(PdfJob.deleteAndCount).toHaveBeenCalledOnce();
   });
 
   it("never returns a corrupt output or the original DOCX as fallback", async () => {
-    mocks.findFirst.mockResolvedValue({
+    PdfJob.first.mockResolvedValue({
       artifacts: [
         {
           mimeType: "application/pdf",
@@ -317,9 +283,7 @@ describe("Unimed document PDF orchestration", () => {
     });
     mocks.readFile.mockResolvedValue(Buffer.from("PK fake docx"));
 
-    await expect(
-      getUnimedDocumentPdf(tenantId, moduleSessionId, jobId),
-    ).resolves.toEqual({
+    await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({
       state: "FAILED",
     });
     expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);

@@ -8,13 +8,9 @@ export default function NotFound() {
     <main className="grid min-h-screen place-items-center px-4 text-center">
       <div>
         <h1 className="text-xl font-black text-app-fg">Página não encontrada</h1>
-        <p className="mt-2 text-sm leading-6 text-app-muted">
-          O endereço pode ter mudado ou sido digitado errado.
-        </p>
-        <Link
-          href="/"
-          className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-app-action-blue px-5 py-2.5 text-sm font-black text-app-action-text"
-        >
+        <p className="mt-2 text-sm leading-6 text-app-muted">O endereço pode ter mudado ou sido digitado errado.</p>
+        {/* A regra global `a { color: inherit }` vence as utilidades de cor; a classe do botão vence a regra. */}
+        <Link href="/" className="app-button app-button-primary mt-5 inline-flex min-h-11">
           Ir para o início
         </Link>
       </div>

@@ -1,0 +1,303 @@
+/* Histórico e exportação em PDF. */
+
+.historyPanel {
+  min-width: 0;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-md);
+  background: var(--app-card);
+}
+
+.historyPanelHeader,
+.historySummary,
+.historyItemMessage,
+.historyPagination {
+  display: flex;
+  align-items: center;
+}
+
+.historyPanelHeader {
+  gap: 0.9rem;
+}
+
+.pdfEditor h3 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: 1rem;
+  font-weight: 850;
+}
+
+.historyPanelHeader p,
+.pdfEditor p {
+  margin: 0.2rem 0 0;
+  color: var(--app-muted);
+  line-height: 1.5;
+}
+
+.historySelectAll input,
+.historyItem > input {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  border-radius: 0.3rem;
+}
+
+.historySummary span,
+.historySummary button {
+  border: 1px solid color-mix(in srgb, var(--app-fg) 13%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--app-surface) 72%, transparent);
+  color: var(--app-muted);
+  padding: 0.48rem 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.historySummary button {
+  color: var(--app-danger);
+}
+
+.historySummary button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--app-teal) 42%, transparent);
+  color: var(--app-teal);
+}
+
+.historyPanel {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 2.2vw, 1.4rem);
+  background:
+  linear-gradient(
+  180deg,
+  color-mix(in srgb, var(--app-card) 86%, transparent),
+  color-mix(in srgb, var(--app-card) 72%, transparent)
+  ),
+  radial-gradient(
+  circle at 10% 0,
+  color-mix(in srgb, var(--app-coral) 10%, transparent),
+  transparent 34%
+  );
+}
+
+.historyPanelHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+}
+
+.historySummary {
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.pdfEditor {
+  display: grid;
+  gap: 0.8rem;
+  max-height: 35rem;
+  overflow-y: auto;
+  border: 1px solid color-mix(in srgb, var(--app-teal) 28%, var(--app-border));
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--app-teal) 9%, var(--app-surface));
+  padding: 1rem;
+}
+
+.pdfEditorCard {
+  border: 1px solid color-mix(in srgb, var(--app-fg) 11%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--app-card) 76%, transparent);
+  padding: 0.9rem;
+}
+
+.pdfEditorCardHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.pdfEditorCardHead p {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: 0.95rem;
+  font-weight: 850;
+}
+
+.pdfEditorCardHead small {
+  display: block;
+  margin-top: 0.18rem;
+  color: var(--app-muted);
+}
+
+.pdfPeople {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
+
+.pdfPerson {
+  display: grid;
+  grid-template-columns:
+  minmax(0, 1.2fr) minmax(8rem, 0.55fr) minmax(9rem, 0.65fr)
+  auto;
+  gap: 0.55rem;
+  align-items: end;
+}
+
+.pdfPerson label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--app-muted);
+  font-size: 0.76rem;
+  font-weight: 850;
+}
+
+.historyList {
+  max-height: 36rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
+  border-radius: 1.2rem;
+  background: color-mix(in srgb, var(--app-canvas) 20%, transparent);
+}
+
+.historySelectAll,
+.historyItem {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.historySelectAll {
+  align-items: center;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
+  padding: 0.85rem 1rem;
+  color: var(--app-muted);
+  font-size: 0.78rem;
+  font-weight: 850;
+}
+
+.historyItem {
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-fg) 8%, transparent);
+  color: var(--app-muted);
+  transition:
+  background-color 180ms ease,
+  border-color 180ms ease;
+}
+
+.historyItem:last-child {
+  border-bottom: 0;
+}
+
+.historyItem:hover {
+  background: color-mix(in srgb, var(--app-fg) 4%, transparent);
+}
+
+.historyItem[data-valid="true"] {
+  border-left: 3px solid color-mix(in srgb, var(--app-lime) 70%, transparent);
+}
+
+.historyItem[data-valid="false"] {
+  border-left: 3px solid color-mix(in srgb, var(--app-danger) 72%, transparent);
+}
+
+.historyItem > input {
+  margin-top: 0.25rem;
+}
+
+.historyItemBody {
+  display: grid;
+  min-width: 0;
+  gap: 0.4rem;
+  flex: 1;
+}
+
+.historyItemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: baseline;
+  font-size: 0.78rem;
+}
+
+.historyItemMeta span {
+  color: var(--app-subtle);
+}
+
+.historyItemMeta strong {
+  color: var(--app-fg);
+  font-size: 0.86rem;
+  letter-spacing: 0.01em;
+}
+
+.historyItemMessage {
+  gap: 0.5rem;
+  color: var(--app-danger);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.historyItem[data-valid="true"] .historyItemMessage {
+  color: var(--app-lime);
+}
+
+.historyDetails {
+  color: var(--app-muted);
+  font-size: 0.78rem;
+}
+
+.historyDetails summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--app-fg);
+  font-weight: 800;
+}
+
+.historyDetails ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.45rem 0 0;
+  padding-left: 1.1rem;
+  line-height: 1.45;
+}
+
+.historyItemNote {
+  color: var(--app-subtle);
+  font-size: 0.76rem;
+}
+
+.historyPagination {
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border-top: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
+  color: var(--app-muted);
+  font-size: 0.84rem;
+}
+
+.historyEmpty {
+  margin: 0;
+  border: 1px dashed color-mix(in srgb, var(--app-fg) 12%, transparent);
+  border-radius: 1rem;
+  padding: 1rem;
+  color: var(--app-muted);
+}
+
+@media (max-width: 760px) {
+  .historyPanelHeader,
+  .pdfPerson {
+    grid-template-columns: 1fr;
+  }
+
+  .historyPanelHeader {
+    justify-items: start;
+  }
+}
+
+@media (max-width: 540px) {
+  .historyPagination,
+  .pdfEditorCardHead {
+    align-items: stretch; flex-direction: column;
+  }
+}

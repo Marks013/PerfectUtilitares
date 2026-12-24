@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { presenceEventAnalytics, withGiftAvailability } from "./event-analytics";
 
 const gift = (patch: Partial<Parameters<typeof withGiftAvailability>[0][number]>) => ({
-  active: true, quantity: 3 as number | null, reservedManually: false, _count: { reservations: 0 }, ...patch,
+  active: true,
+  quantity: 3 as number | null,
+  reservedManually: false,
+  _count: { reservations: 0 },
+  ...patch,
 });
 
 describe("presence event totals", () => {
@@ -13,7 +17,11 @@ describe("presence event totals", () => {
       gift({ quantity: null }),
     ]);
 
-    expect(rows.map((row) => [row.reservedCount, row.availableCount])).toEqual([[2, 1], [4, 0], [0, null]]);
+    expect(rows.map(row => [row.reservedCount, row.availableCount])).toEqual([
+      [2, 1],
+      [4, 0],
+      [0, null],
+    ]);
     expect(rows[0]).not.toHaveProperty("_count");
   });
 
@@ -25,7 +33,11 @@ describe("presence event totals", () => {
         { rsvpStatus: "DECLINED", _count: { _all: 1 }, _sum: { adultCount: null, childCount: null } },
       ],
       [{ status: "SENT", _count: { _all: 3 } }],
-      [{ active: true, reservedCount: 2 }, { active: true, reservedCount: 0 }, { active: false, reservedCount: 1 }],
+      [
+        { active: true, reservedCount: 2 },
+        { active: true, reservedCount: 0 },
+        { active: false, reservedCount: 1 },
+      ],
     );
 
     expect(analytics).toEqual({

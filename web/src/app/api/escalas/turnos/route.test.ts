@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import type { AppSession } from "@/auth";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { EscalaError } from "@/lib/escalas/access/access";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { DELETE, GET, PATCH, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({
+const hoisted = vi.hoisted(() => ({
   session: null as AppSession | null,
   guard: vi.fn(),
   branches: vi.fn(),
@@ -28,64 +29,93 @@ const mocks = vi.hoisted(() => ({
   registry: vi.fn(),
   deleteEntry: vi.fn(),
   updateEntry: vi.fn(),
-  sourceCodes: vi.fn(),
-  ownCodes: vi.fn(),
-  normalCodes: vi.fn(),
-  createPayroll: vi.fn(),
-  payrollAudit: vi.fn(),
-  latestPayrollAudit: vi.fn(),
-  lockTable: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
-vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(),
-  allowedBranches: mocks.branches, requireEscalaCapability: mocks.capability }));
-vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: hoisted.guard }));
+vi.mock("@/lib/escalas/access/access", async original => ({
+  ...(await original<typeof import("@/lib/escalas/access/access")>()),
+  allowedBranches: hoisted.branches,
+  requireEscalaCapability: hoisted.capability,
+}));
+vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: hoisted.rate }));
 vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
-  listTurnoCatalog: mocks.list, syncTurnoCatalog: mocks.sync,
-  createTurnoCatalogEntry: mocks.create, setTurnoCatalogArchived: mocks.archive,
-  getActiveTurnoCatalogEntry: mocks.activeClock, findTurnoCatalogCode: async () => null,
+  listTurnoCatalog: hoisted.list,
+  syncTurnoCatalog: hoisted.sync,
+  createTurnoCatalogEntry: hoisted.create,
+  setTurnoCatalogArchived: hoisted.archive,
+  getActiveTurnoCatalogEntry: hoisted.activeClock,
+  findTurnoCatalogCode: async () => null,
   lockGlobalTurnoCatalog: async () => undefined,
 }));
-vi.mock("@/lib/escalas/service", () => ({
-  getEscala: mocks.current, parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input), saveEscala: mocks.saveDraft,
+vi.mock("@/lib/escalas/workspace/service", () => ({
+  getEscala: hoisted.current,
+  parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input),
+  saveEscala: hoisted.saveDraft,
 }));
-vi.mock("@/lib/escalas/shift-catalog/catalog-edit", () => ({ listShiftRegistry: mocks.registry, deleteTurnoCatalogEntry: mocks.deleteEntry, updateTurnoCatalogEntry: mocks.updateEntry }));
-vi.mock("@/lib/escalas/shift-catalog/catalog-for-clock", () => ({ createTurnoCatalogEntryForClock: mocks.createClock }));
-vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
+vi.mock("@/lib/escalas/shift-catalog/catalog-edit", () => ({
+  listShiftRegistry: hoisted.registry,
+  deleteTurnoCatalogEntry: hoisted.deleteEntry,
+  updateTurnoCatalogEntry: hoisted.updateEntry,
+}));
+vi.mock("@/lib/escalas/shift-catalog/catalog-for-clock", () => ({ createTurnoCatalogEntryForClock: hoisted.createClock }));
+vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: hoisted.preview, applyTurnoSwap: hoisted.apply }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
-  previewCatalogMaintenance: mocks.previewMaintenance, applyCatalogMaintenance: mocks.applyMaintenance, getTurnoCatalogSeal: mocks.seal,
+  previewCatalogMaintenance: hoisted.previewMaintenance,
+  applyCatalogMaintenance: hoisted.applyMaintenance,
+  getTurnoCatalogSeal: hoisted.seal,
 }));
-vi.mock("@/lib/prisma", () => {
-  const tx = { codigoJornada: { findMany: mocks.sourceCodes }, escalaPayrollShiftReference: {
-    findMany: mocks.ownCodes, createMany: mocks.createPayroll,
-  }, globalShiftCatalogEntry: { findMany: mocks.normalCodes },
-  auditLog: { create: mocks.payrollAudit, findFirst: mocks.latestPayrollAudit }, $executeRaw: mocks.lockTable };
-  return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const models = dbFake.models;
+const mocks = Object.assign(hoisted, {
+  sourceCodes: models.CodigoJornada.all,
+  ownCodes: models.EscalaPayrollShiftReference.all,
+  normalCodes: models.GlobalShiftCatalogEntry.all,
+  createPayroll: models.EscalaPayrollShiftReference.createAndCount,
+  payrollAudit: models.AuditLog.create,
+  latestPayrollAudit: models.AuditLog.first,
+  lockTable: dbFake.execute,
 });
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
-const post = (body: unknown, origin = "http://localhost") => new Request("http://localhost/api/escalas/turnos", {
-  method: "POST",
-  headers: { origin, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
+const post = (body: unknown, origin = "http://localhost") =>
+  new Request("http://localhost/api/escalas/turnos", {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.guard.mockResolvedValue({ ok: true, actor });
   mocks.branches.mockResolvedValue(null);
   mocks.capability.mockResolvedValue(undefined);
   mocks.rate.mockResolvedValue(null);
-  mocks.list.mockResolvedValue({ entries: [{ code: 1500, markings: ["08:00", "12:00", "14:00", "18:24"], name: "08:00 12:00 14:00 18:24" }], nextCursor: null, pageSize: 30 });
+  mocks.list.mockResolvedValue({
+    entries: [{ code: 1500, markings: ["08:00", "12:00", "14:00", "18:24"], name: "08:00 12:00 14:00 18:24" }],
+    nextCursor: null,
+    pageSize: 30,
+  });
   mocks.sync.mockResolvedValue({ entries: [], createdCount: 1, unchangedCount: 0 });
-  mocks.preview.mockResolvedValue({ previewId: "a".repeat(64), workspaceId: "w1", expectedRevision: 3, employeeId: "e1", registration: "0001", target: { code: 1500, markings: ["08:00", "12:00", "14:00", "18:24"], name: "08:00 12:00 14:00 18:24" }, affected: [], preserved: [], validationIssues: [], validationLevel: "FULL_SCHEDULE", canApply: true });
+  mocks.preview.mockResolvedValue({
+    previewId: "a".repeat(64),
+    workspaceId: "w1",
+    expectedRevision: 3,
+    employeeId: "e1",
+    registration: "0001",
+    target: { code: 1500, markings: ["08:00", "12:00", "14:00", "18:24"], name: "08:00 12:00 14:00 18:24" },
+    affected: [],
+    preserved: [],
+    validationIssues: [],
+    validationLevel: "FULL_SCHEDULE",
+    canApply: true,
+  });
   mocks.apply.mockResolvedValue({ id: "w1", revision: 4, status: "DRAFT" });
   mocks.seal.mockResolvedValue(null);
   mocks.sourceCodes.mockResolvedValue([]);
   mocks.ownCodes.mockResolvedValue([]);
   mocks.normalCodes.mockResolvedValue([]);
-  mocks.createPayroll.mockResolvedValue({ count: 2 });
+  mocks.createPayroll.mockResolvedValue(2);
   mocks.latestPayrollAudit.mockResolvedValue(null);
 });
 
@@ -96,10 +126,14 @@ describe("/api/escalas/turnos", () => {
     const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", supplements }));
     expect(before.status).toBe(200);
     const preview = await before.json();
-    expect(preview).toMatchObject({ existing: 0, rejected: [], additions: [
-      { code: 3, source: "ADMIN_CONFIRMED", markings: "13:00 19:00 00:00 00:00" },
-      { code: 993, source: "VALIDATOR_COPY", markings: "07:00 13:00 00:00 00:00" },
-    ] });
+    expect(preview).toMatchObject({
+      existing: 0,
+      rejected: [],
+      additions: [
+        { code: 3, source: "ADMIN_CONFIRMED", markings: "13:00 19:00 00:00 00:00" },
+        { code: 993, source: "VALIDATOR_COPY", markings: "07:00 13:00 00:00 00:00" },
+      ],
+    });
     expect(mocks.createPayroll).not.toHaveBeenCalled();
     const apply = { action: "APPLY_PAYROLL_REFERENCES", previewId: preview.previewId, confirm: true, supplements };
     const stale = await POST(post({ ...apply, supplements: [{ code: "0003", markings: "12:00 18:00" }] }));
@@ -121,7 +155,7 @@ describe("/api/escalas/turnos", () => {
 
   it("aceita prévia e cadastro manual sem o Validador disponível", async () => {
     mocks.sourceCodes.mockRejectedValue(new Error("Validador indisponível"));
-    mocks.createPayroll.mockResolvedValueOnce({ count: 1 });
+    mocks.createPayroll.mockResolvedValueOnce(1);
     const fields = { includeValidator: false, supplements: [{ code: "0003", markings: "13:00 19:00" }] };
     const first = await POST(post({ ...fields, action: "PREVIEW_PAYROLL_REFERENCES" }));
     expect(first.status).toBe(200);
@@ -130,52 +164,64 @@ describe("/api/escalas/turnos", () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({ copied: 1, skipped: 0 });
     expect(mocks.sourceCodes).not.toHaveBeenCalled();
-    expect(mocks.lockTable.mock.calls.flatMap(([sql]) => [...sql]).join(" ")).not.toContain("CodigoJornada");
+    expect(mocks.lockTable.mock.calls.map(([statement]) => statement.sql).join(" ")).not.toContain("CodigoJornada");
   });
   it("copia 1299, 1300 e 1499 do FPRE113 e confirma 1500 pelo horário exato", async () => {
     mocks.normalCodes.mockResolvedValue([
       { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
       { code: 1501, firstIn: 420, firstOut: 780, secondIn: 0, secondOut: 0 },
     ]);
-    mocks.createPayroll.mockResolvedValueOnce({ count: 3 });
+    mocks.createPayroll.mockResolvedValueOnce(3);
     const fpre113 = "FPRE113\r\nCódigo;Horários\r\n1299;06:00 12:00\r\n1300;13:00 19:00\r\n1499;07:00 13:00\r\n1500;08:00 12:00 13:00 17:00\r\n";
     const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
     expect(before.status).toBe(200);
     const preview = await before.json();
-    expect(preview).toMatchObject({ rejected: [], confirmedEscalaCodes: [1500], additions: [
-      { code: 1299, source: "FPRE113", linkOnly: false },
-      { code: 1300, source: "FPRE113", linkOnly: false },
-      { code: 1499, source: "FPRE113", linkOnly: true },
-    ] });
+    expect(preview).toMatchObject({
+      rejected: [],
+      confirmedEscalaCodes: [1500],
+      additions: [
+        { code: 1299, source: "FPRE113", linkOnly: false },
+        { code: 1300, source: "FPRE113", linkOnly: false },
+        { code: 1499, source: "FPRE113", linkOnly: true },
+      ],
+    });
     expect(mocks.createPayroll).not.toHaveBeenCalled();
     expect(mocks.sourceCodes).not.toHaveBeenCalled();
     const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113, previewId: preview.previewId, confirm: true }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ copied: 3, skipped: 0, confirmed: 1 });
     expect(mocks.createPayroll).toHaveBeenCalledExactlyOnceWith({ data: preview.additions });
-    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
-      entity: "EscalaFpre113Confirmation",
-      metadata: expect.objectContaining({ tenantId: "t1", confirmedCodes: [1500],
-        confirmedMarkings: { "1500": "08:00 12:00 13:00 17:00" } }),
-    }) });
+    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({
+        entity: "EscalaFpre113Confirmation",
+        metadata: expect.objectContaining({ tenantId: "t1", confirmedCodes: [1500], confirmedMarkings: { "1500": "08:00 12:00 13:00 17:00" } }),
+      }),
+    });
   });
   it("aproveita as linhas válidas do FPRE113 e deixa de fora as divergentes", async () => {
     mocks.normalCodes.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
-    mocks.createPayroll.mockResolvedValueOnce({ count: 1 });
+    mocks.createPayroll.mockResolvedValueOnce(1);
     const fpre113 = "Código;Entrada 1;Saída 1;Entrada 2;Saída 2\n1499;06:00;12:00;;\n1500;08:00;12:00;13:00;18:00\n1501;06:00;12:00;;";
     const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
     expect(before.status).toBe(200);
     const preview = await before.json();
-    expect(preview).toMatchObject({ confirmedEscalaCodes: [], additions: [{ code: 1499, source: "FPRE113" }], rejected: [
-      { code: "1500", reason: "CODE_CONFLICT" }, { code: "1501", reason: "ESCALAS_CODE_UNKNOWN" },
-    ] });
+    expect(preview).toMatchObject({
+      confirmedEscalaCodes: [],
+      additions: [{ code: 1499, source: "FPRE113" }],
+      rejected: [
+        { code: "1500", reason: "CODE_CONFLICT" },
+        { code: "1501", reason: "ESCALAS_CODE_UNKNOWN" },
+      ],
+    });
     const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113, previewId: preview.previewId, confirm: true }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ copied: 1, skipped: 2, confirmed: 0 });
     expect(mocks.createPayroll).toHaveBeenCalledExactlyOnceWith({ data: preview.additions });
-    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
-      metadata: expect.objectContaining({ tenantId: "t1", codes: [1499], skipped: 2, confirmedCodes: [] }),
-    }) });
+    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({ tenantId: "t1", codes: [1499], skipped: 2, confirmedCodes: [] }),
+      }),
+    });
   });
   it("recusa o FPRE113 quando nenhuma linha pode ser aproveitada", async () => {
     mocks.normalCodes.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
@@ -198,9 +244,11 @@ describe("/api/escalas/turnos", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ copied: 0, skipped: 0, confirmed: 0 });
     expect(mocks.createPayroll).not.toHaveBeenCalled();
-    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
-      metadata: expect.objectContaining({ tenantId: "t1", confirmedCodes: [], confirmedMarkings: {} }),
-    }) });
+    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({ tenantId: "t1", confirmedCodes: [], confirmedMarkings: {} }),
+      }),
+    });
   });
   it("recusa uma prévia antiga se outro FPRE113 foi registrado antes de confirmar", async () => {
     mocks.ownCodes.mockResolvedValue([{ code: 1499, source: "FPRE113", markings: "06:00 12:00 00:00 00:00", linkOnly: false }]);
@@ -334,8 +382,17 @@ describe("/api/escalas/turnos", () => {
     mocks.apply.mockImplementationOnce(swap.applyTurnoSwap);
     const input = newInput("07", "Filial sintética", "2026-12", 42);
     const oldShift = input.shifts[0];
-    input.employees = [{ ...newEmployee(42, oldShift.id), id: "e1", registration: "0001", name: "Pessoa sintética",
-      sector: "Caixa", role: "Operador", activeFrom: "2026-12-01" }];
+    input.employees = [
+      {
+        ...newEmployee(42, oldShift.id),
+        id: "e1",
+        registration: "0001",
+        name: "Pessoa sintética",
+        sector: "Caixa",
+        role: "Operador",
+        activeFrom: "2026-12-01",
+      },
+    ];
     input.assignments = [
       { employeeId: "e1", date: "2026-12-14", kind: "WORK", locked: false, shiftId: oldShift.id },
       { employeeId: "e1", date: "2026-12-15", kind: "OFF", locked: true },
@@ -345,20 +402,24 @@ describe("/api/escalas/turnos", () => {
     mocks.current.mockResolvedValue(workspace);
     mocks.activeClock.mockResolvedValue({ code: 1500, name: "Novo horário", markings: ["06:36", "11:00", "13:00", "17:00"] });
     mocks.saveDraft.mockImplementationOnce(async (_actor, _id, _revision, next) => ({ ...workspace, revision: 4, input: next }));
-    const base = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", catalogCode: 1500,
-      effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-15" };
+    const base = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", catalogCode: 1500, effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-15" };
 
     const response = await POST(post({ action: "PREVIEW_SWAP", ...base }));
     expect(response.status).toBe(200);
     const preview = await response.json();
-    expect(preview).toMatchObject({ canApply: true, affected: [{ date: "2026-12-14" }],
-      preserved: [{ date: "2026-12-15", reason: "OFF" }], validationIssues: [] });
+    expect(preview).toMatchObject({
+      canApply: true,
+      affected: [{ date: "2026-12-14" }],
+      preserved: [{ date: "2026-12-15", reason: "OFF" }],
+      validationIssues: [],
+    });
     expect(mocks.saveDraft).not.toHaveBeenCalled();
     const applied = await POST(post({ action: "APPLY_SWAP", ...base, previewId: preview.previewId, confirm: true }));
     expect(applied.status).toBe(200);
-    expect(await applied.json()).toMatchObject({ revision: 4, input: { assignments: [
-      { ...input.assignments[0], shiftId: "catalog-1500" }, input.assignments[1],
-    ] } });
+    expect(await applied.json()).toMatchObject({
+      revision: 4,
+      input: { assignments: [{ ...input.assignments[0], shiftId: "catalog-1500" }, input.assignments[1]] },
+    });
     expect(mocks.saveDraft).toHaveBeenCalledTimes(1);
   });
 
@@ -369,12 +430,28 @@ describe("/api/escalas/turnos", () => {
     mocks.apply.mockImplementation(swap.applyTurnoSwap);
     const input = newInput("07", "Filial sintética", "2026-12", 42);
     const baseShift = input.shifts[0];
-    const override = { catalogCode: 1500, shiftId: "catalog-1500", markings: ["06:36", "11:00", "13:00", "17:00"] as const,
-      effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-16" };
+    const override = {
+      catalogCode: 1500,
+      shiftId: "catalog-1500",
+      markings: ["06:36", "11:00", "13:00", "17:00"] as const,
+      effectiveFrom: "2026-12-14",
+      effectiveUntil: "2026-12-16",
+    };
     input.shifts.push(manualCatalogShift(override));
-    input.employees = [{ ...newEmployee(42, baseShift.id), id: "e1", registration: "0001", name: "Pessoa sintética",
-      sector: "Caixa", role: "Operador", activeFrom: "2026-12-01", manualShiftBaseIds: [baseShift.id], manualShiftOverrides: [override],
-      manualShiftByDate: { "2026-12-14": override.shiftId, "2026-12-15": override.shiftId, "2026-12-16": override.shiftId } }];
+    input.employees = [
+      {
+        ...newEmployee(42, baseShift.id),
+        id: "e1",
+        registration: "0001",
+        name: "Pessoa sintética",
+        sector: "Caixa",
+        role: "Operador",
+        activeFrom: "2026-12-01",
+        manualShiftBaseIds: [baseShift.id],
+        manualShiftOverrides: [override],
+        manualShiftByDate: { "2026-12-14": override.shiftId, "2026-12-15": override.shiftId, "2026-12-16": override.shiftId },
+      },
+    ];
     input.assignments = [
       { employeeId: "e1", date: "2026-12-14", kind: "WORK", locked: false, shiftId: override.shiftId },
       { employeeId: "e1", date: "2026-12-15", kind: "OFF", locked: true },
@@ -383,18 +460,35 @@ describe("/api/escalas/turnos", () => {
     const workspace = { id: "w1", canEdit: true, revision: 3, input, status: "DRAFT" };
     mocks.current.mockResolvedValue(workspace);
     mocks.saveDraft.mockImplementationOnce(async (_actor, _id, _revision, next) => ({ ...workspace, revision: 4, input: next }));
-    const selection = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", restoreReference: true,
-      effectiveFrom: override.effectiveFrom, effectiveUntil: override.effectiveUntil };
-    for (const invalid of [{ ...selection, catalogCode: 1500 }, { ...selection, effectiveUntil: undefined }, { ...selection, branchShiftId: baseShift.id }]) {
+    const selection = {
+      workspaceId: "w1",
+      expectedRevision: 3,
+      employeeId: "e1",
+      restoreReference: true,
+      effectiveFrom: override.effectiveFrom,
+      effectiveUntil: override.effectiveUntil,
+    };
+    for (const invalid of [
+      { ...selection, catalogCode: 1500 },
+      { ...selection, effectiveUntil: undefined },
+      { ...selection, branchShiftId: baseShift.id },
+    ]) {
       expect((await POST(post({ action: "PREVIEW_SWAP", ...invalid }))).status).toBe(400);
     }
     expect((await POST(post({ action: "PREVIEW_SWAP", ...selection, effectiveFrom: "2026-12-15" }))).status).toBe(409);
     const response = await POST(post({ action: "PREVIEW_SWAP", ...selection }));
     expect(response.status, response.ok ? "" : await response.clone().text()).toBe(200);
     const preview = await response.json();
-    expect(preview).toMatchObject({ restoresReference: true, target: { code: null }, canApply: true,
+    expect(preview).toMatchObject({
+      restoresReference: true,
+      target: { code: null },
+      canApply: true,
       affected: [{ date: "2026-12-14", nextShiftId: baseShift.id, nextCatalogCode: null }],
-      preserved: [{ date: "2026-12-15", reason: "OFF" }, { date: "2026-12-16", reason: "ABSENCE" }] });
+      preserved: [
+        { date: "2026-12-15", reason: "OFF" },
+        { date: "2026-12-16", reason: "ABSENCE" },
+      ],
+    });
     expect(mocks.activeClock).not.toHaveBeenCalled();
     expect(mocks.saveDraft).not.toHaveBeenCalled();
     const stale = await POST(post({ action: "APPLY_SWAP", ...selection, previewId: "b".repeat(64), confirm: true }));
@@ -466,10 +560,18 @@ describe("/api/escalas/turnos", () => {
     expect((await POST(post({ action: "UNKNOWN" }))).status).toBe(400);
   });
 
-  it.each([{ name: "PATCH", handle: PATCH }, { name: "DELETE", handle: DELETE }])("rejects unsupported $name without invoking catalog operations", ({ handle }) => {
+  it.each([
+    { name: "PATCH", handle: PATCH },
+    { name: "DELETE", handle: DELETE },
+  ])("rejects unsupported $name without invoking catalog operations", ({ handle }) => {
     const response = handle();
     expect(response.status).toBe(405);
-    expect(response.headers.get("allow")?.split(",").map(method => method.trim())).toEqual(["GET","POST"]);
+    expect(
+      response.headers
+        .get("allow")
+        ?.split(",")
+        .map(method => method.trim()),
+    ).toEqual(["GET", "POST"]);
     expect(mocks.list).not.toHaveBeenCalled();
     expect(mocks.sync).not.toHaveBeenCalled();
     expect(mocks.preview).not.toHaveBeenCalled();

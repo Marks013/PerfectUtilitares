@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -10,12 +9,10 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  jornadaRulePatchSchema,
-  mergedJornadaRuleIssues,
-  zodIssueDetails,
-} from "@/lib/jornada/rule-schema";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { isRecordNotFound, isUniqueViolation, requireRecord } from "@/lib/db-errors";
+import { fromDbList } from "@/lib/db-values";
+import { jornadaRulePatchSchema, mergedJornadaRuleIssues, zodIssueDetails } from "@/lib/jornada/rule-schema";
 
 export const runtime = "nodejs";
 
@@ -35,14 +32,12 @@ class MergedRuleError extends Error {
 }
 
 function prismaErrorResponse(error: unknown) {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === "P2025") {
-      return jsonError(404, "RULE_NOT_FOUND", "Regra não encontrada");
-    }
+  if (isRecordNotFound(error)) {
+    return jsonError(404, "RULE_NOT_FOUND", "Regra não encontrada");
+  }
 
-    if (error.code === "P2002") {
-      return jsonError(409, "RULE_NAME_EXISTS", "Já existe regra com este nome");
-    }
+  if (isUniqueViolation(error)) {
+    return jsonError(409, "RULE_NAME_EXISTS", "Já existe regra com este nome");
   }
 
   throw error;
@@ -59,12 +54,12 @@ export async function GET(_request: Request, context: RouteContext) {
     return jsonError(400, "INVALID_RULE_ID", "Identificador inválido");
   }
 
-  const rule = await prisma.jornadaRule.findUnique({ where: { id } });
+  const rule = await db.orm.public.JornadaRule.first({ id });
   if (!rule) {
     return jsonError(404, "RULE_NOT_FOUND", "Regra não encontrada");
   }
 
-  return NextResponse.json(rule);
+  return NextResponse.json({ ...rule, diasValidos: fromDbList(rule.diasValidos) });
 }
 
 export function POST() {
@@ -113,12 +108,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   const parsed = jornadaRulePatchSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   if (Object.keys(parsed.data).length === 0) {
@@ -126,29 +116,24 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const rule = await prisma.$transaction(async (tx) => {
-      const changed = await tx.jornadaRule.update({
-        where: { id },
-        data: parsed.data,
-      });
+    const rule = await db.transaction(async tx => {
+      const changed = requireRecord(await tx.orm.public.JornadaRule.where({ id }).updateFirst(parsed.data));
 
       // The update locks the row, so the returned record is the merged one.
       const issues = mergedJornadaRuleIssues(changed, parsed.data);
       if (issues.length) throw new MergedRuleError(issues);
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "UPDATE",
-          entity: "JornadaRule",
-          entityId: changed.id,
-          metadata: parsed.data,
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "UPDATE",
+        entity: "JornadaRule",
+        entityId: changed.id,
+        metadata: parsed.data,
       });
       return changed;
     });
 
-    return NextResponse.json(rule);
+    return NextResponse.json({ ...rule, diasValidos: fromDbList(rule.diasValidos) });
   } catch (error) {
     if (error instanceof MergedRuleError) {
       return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", error.issues);
@@ -183,25 +168,20 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const rule = await prisma.$transaction(async (tx) => {
-      const changed = await tx.jornadaRule.update({
-        where: { id },
-        data: { active: false },
-      });
+    const rule = await db.transaction(async tx => {
+      const changed = requireRecord(await tx.orm.public.JornadaRule.where({ id }).updateFirst({ active: false }));
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "DEACTIVATE",
-          entity: "JornadaRule",
-          entityId: changed.id,
-          metadata: { id },
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "DEACTIVATE",
+        entity: "JornadaRule",
+        entityId: changed.id,
+        metadata: { id },
       });
       return changed;
     });
 
-    return NextResponse.json(rule);
+    return NextResponse.json({ ...rule, diasValidos: fromDbList(rule.diasValidos) });
   } catch (error) {
     return prismaErrorResponse(error);
   }

@@ -31,15 +31,32 @@ vi.mock("./compression-process", () => ({
 }));
 
 const options: PdfCompressionEffectiveOptions = {
-  quality: "BALANCED", method: "AUTO", dpi: 150, colorMode: "GRAYSCALE",
-  imageQuality: 72, monochromeThreshold: 160, preserveTextLayer: true, allowSemanticLoss: false,
+  quality: "BALANCED",
+  method: "AUTO",
+  dpi: 150,
+  colorMode: "GRAYSCALE",
+  imageQuality: 72,
+  monochromeThreshold: 160,
+  preserveTextLayer: true,
+  allowSemanticLoss: false,
   userOverrides: { method: false, dpi: false, colorMode: true, imageQuality: false, monochromeThreshold: false },
 };
 const profile: PdfCompressionProfile = {
-  pageCount: 1, sampledPages: [1], contentKind: "SCANNED_OCR", colorMode: "COLOR",
-  sourceDpi: 300, minimumDpi: 300, maximumDpi: 300, fullPageImageRatio: 1,
-  imageCoverageRatio: 1, imageCount: 1, hasSelectableText: true, hasOcrLayer: true,
-  predominantImageEncoding: "FLATE", bitsPerComponent: 8, alreadyOptimized: false,
+  pageCount: 1,
+  sampledPages: [1],
+  contentKind: "SCANNED_OCR",
+  colorMode: "COLOR",
+  sourceDpi: 300,
+  minimumDpi: 300,
+  maximumDpi: 300,
+  fullPageImageRatio: 1,
+  imageCoverageRatio: 1,
+  imageCount: 1,
+  hasSelectableText: true,
+  hasOcrLayer: true,
+  predominantImageEncoding: "FLATE",
+  bitsPerComponent: 8,
+  alreadyOptimized: false,
   optimizationClass: "OVERSIZED_SCAN",
 };
 
@@ -50,10 +67,10 @@ async function sourcePdf(withXmp: boolean) {
   page.pushOperators(setTextRenderingMode(TextRenderingMode.Invisible));
   page.drawText("PRESERVE THE OCR MARKER", { x: 20, y: 20, size: 10, font: await pdf.embedFont(StandardFonts.Helvetica) });
   if (withXmp) {
-    const stream = pdf.context.stream(
-      '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></x:xmpmeta>',
-      { Type: "Metadata", Subtype: "XML" },
-    );
+    const stream = pdf.context.stream('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></x:xmpmeta>', {
+      Type: "Metadata",
+      Subtype: "XML",
+    });
     pdf.catalog.set(PDFName.of("Metadata"), pdf.context.register(stream));
   }
   const inputPath = join(directory, "source.pdf");

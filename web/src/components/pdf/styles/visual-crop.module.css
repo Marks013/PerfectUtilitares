@@ -1,0 +1,261 @@
+/* Recorte visual de páginas. */
+
+.cropControls {
+  display: grid;
+  gap: 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--app-teal) 38%, var(--app-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--app-teal) 7%, var(--app-surface));
+  padding: 0.9rem;
+}
+
+.cropControls > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cropControls > header > div:first-child {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.cropControls strong {
+  color: var(--app-fg);
+  font-size: 0.8rem;
+}
+
+.cropControls small {
+  color: var(--app-subtle);
+  font-size: 0.7rem;
+}
+
+.cropControls > header > div:last-child {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.cropControls > header button,
+.visualCropFields > button {
+  display: inline-flex;
+  min-height: 2.35rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  background: var(--app-card);
+  padding: 0 0.7rem;
+  color: var(--app-fg);
+  font-size: 0.73rem;
+  font-weight: 800;
+}
+
+.cropControls > header button:first-child {
+  border-color: color-mix(in srgb, var(--app-action-blue) 52%, transparent);
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+}
+
+.cropControls button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.visualCrop {
+  display: grid;
+  grid-template-columns: minmax(16rem, 30rem) minmax(13rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.visualCropStageWrap {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.visualCropStage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: white;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.visualCropStage > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.visualCropShade {
+  position: absolute;
+  z-index: 2;
+  border: 2px solid var(--app-teal);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.58);
+  pointer-events: none;
+}
+
+.visualCropSelection {
+  position: absolute;
+  z-index: 3;
+  display: block;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  outline: none;
+  cursor: move;
+  touch-action: none;
+}
+
+.visualCropMove {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: move;
+}
+
+.visualCropMove:focus-visible {
+  outline: 3px solid var(--app-action-blue);
+  outline-offset: 1px;
+}
+
+.visualCropHandle {
+  position: absolute;
+  z-index: 2;
+  width: 1.5rem;
+  min-height: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--app-teal);
+  padding: 0;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  touch-action: none;
+  transform: translate(-50%, -50%);
+}
+
+.visualCropHandle:focus-visible {
+  outline: 3px solid var(--app-action-blue);
+  outline-offset: 2px;
+}
+
+.visualCropHandle[data-handle="nw"] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.visualCropHandle[data-handle="n"] {
+  top: 0;
+  left: 50%;
+  cursor: ns-resize;
+}
+
+.visualCropHandle[data-handle="ne"] {
+  top: 0;
+  left: 100%;
+  cursor: nesw-resize;
+}
+
+.visualCropHandle[data-handle="e"] {
+  top: 50%;
+  left: 100%;
+  cursor: ew-resize;
+}
+
+.visualCropHandle[data-handle="se"] {
+  top: 100%;
+  left: 100%;
+  cursor: nwse-resize;
+}
+
+.visualCropHandle[data-handle="s"] {
+  top: 100%;
+  left: 50%;
+  cursor: ns-resize;
+}
+
+.visualCropHandle[data-handle="sw"] {
+  top: 100%;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.visualCropHandle[data-handle="w"] {
+  top: 50%;
+  left: 0;
+  cursor: ew-resize;
+}
+
+.visualCropError {
+  position: absolute;
+  z-index: 4;
+  inset: 1rem;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: rgb(20 20 20 / 0.88);
+  padding: 1rem;
+  color: white;
+  text-align: center;
+}
+
+.visualCropFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.visualCropFields label {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--app-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.visualCropFields label > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.visualCropFields input {
+  min-width: 0;
+  width: 100%;
+  min-height: 2.4rem;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: var(--app-card);
+  padding: 0 0.55rem;
+  color: var(--app-fg);
+}
+
+.visualCropFields > button {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 700px) {
+  .cropControls > header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .cropControls > header > div:last-child {
+    display: grid;
+  }
+
+  .visualCrop {
+    grid-template-columns: 1fr;
+  }
+}

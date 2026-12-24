@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectOriginRequired,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectOriginRequired, type TestRouteHandler } from "@/test/api-route-contract";
 
 const { exchangePresenceAccessMock } = vi.hoisted(() => ({
   exchangePresenceAccessMock: vi.fn(),
@@ -13,7 +9,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/lib/presence/access", () => ({
   exchangePresenceAccess: exchangePresenceAccessMock,
 }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
@@ -51,27 +47,16 @@ describe("/api/presenca/acesso route", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("set-cookie")).toContain(
-      "pu-presence-test=s_",
-    );
+    expect(response.headers.get("set-cookie")).toContain("pu-presence-test=s_");
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
     expect(exchangePresenceAccessMock).toHaveBeenCalledOnce();
   });
 
   it("rejects POST requests without a trusted origin", async () => {
-    await expectOriginRequired(
-      POST as unknown as TestRouteHandler,
-      "POST",
-      routePath,
-    );
+    await expectOriginRequired(POST as unknown as TestRouteHandler, "POST", routePath);
   });
 
   it("returns 405 for GET requests", async () => {
-    await expectMethodNotAllowed(
-      GET as unknown as TestRouteHandler,
-      "GET",
-      routePath,
-      "POST",
-    );
+    await expectMethodNotAllowed(GET as unknown as TestRouteHandler, "GET", routePath, "POST");
   });
 });

@@ -2,12 +2,7 @@
  * PDFKit wraps every text that has a width, even with lineBreak:false, and only
  * cuts it when a height is given. These helpers keep a cell inside its space.
  */
-export function clampedTextHeight(
-  doc: PDFKit.PDFDocument,
-  text: string,
-  width: number,
-  maxLines: number,
-) {
+export function clampedTextHeight(doc: PDFKit.PDFDocument, text: string, width: number, maxLines: number) {
   const limit = doc.currentLineHeight(true) * maxLines;
   return Math.min(doc.heightOfString(text || "-", { width }), limit);
 }

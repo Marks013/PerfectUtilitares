@@ -11,5 +11,7 @@ export function salaryIncreasePercentage(oldSalary: string, newSalary: string): 
     const numerator = (negative ? -difference : difference) * 10_000_000n;
     const units = (numerator + oldCents / 2n) / oldCents;
     return `${negative && units !== 0n ? "-" : ""}${units / 100_000n},${(units % 100_000n).toString().padStart(5, "0")}%`;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }

@@ -10,19 +10,13 @@ import {
 } from "./pdf-history-data";
 import { drawClampedText } from "./pdf-text";
 
-export function drawHeader(
-  doc: PDFKit.PDFDocument,
-  groups: JornadaPdfGroup[],
-  totalPeople: number,
-) {
+export function drawHeader(doc: PDFKit.PDFDocument, groups: JornadaPdfGroup[], totalPeople: number) {
   const { width } = doc.page;
   const margin = doc.page.margins.left;
   const contentWidth = width - margin * 2;
   const horarioCount = groups.length;
 
-  doc
-    .roundedRect(margin, 34, contentWidth, 70, 14)
-    .fillAndStroke("#13231f", "#13231f");
+  doc.roundedRect(margin, 34, contentWidth, 70, 14).fillAndStroke("#13231f", "#13231f");
   doc
     .fillColor("#f5c542")
     .font("Helvetica-Bold")
@@ -49,41 +43,14 @@ export function drawHeader(
   const gap = 12;
   const cardWidth = (contentWidth - gap * 2) / 3;
   drawSummaryCard(doc, margin, cardY, cardWidth, "Pessoas", totalPeople);
-  drawSummaryCard(
-    doc,
-    margin + cardWidth + gap,
-    cardY,
-    cardWidth,
-    "Horários",
-    horarioCount,
-  );
-  drawSummaryCard(
-    doc,
-    margin + (cardWidth + gap) * 2,
-    cardY,
-    cardWidth,
-    "Finalidade",
-    "Alteração",
-  );
+  drawSummaryCard(doc, margin + cardWidth + gap, cardY, cardWidth, "Horários", horarioCount);
+  drawSummaryCard(doc, margin + (cardWidth + gap) * 2, cardY, cardWidth, "Finalidade", "Alteração");
 
-  doc
-    .fillColor("#0f172a")
-    .font("Helvetica-Bold")
-    .fontSize(11)
-    .text("Dados para alteração", margin, 184);
+  doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(11).text("Dados para alteração", margin, 184);
 }
 
-function drawSummaryCard(
-  doc: PDFKit.PDFDocument,
-  x: number,
-  y: number,
-  width: number,
-  label: string,
-  value: string | number,
-) {
-  doc
-    .roundedRect(x, y, width, 42, 9)
-    .fillAndStroke("#f8fafc", "#dbe4ef");
+function drawSummaryCard(doc: PDFKit.PDFDocument, x: number, y: number, width: number, label: string, value: string | number) {
+  doc.roundedRect(x, y, width, 42, 9).fillAndStroke("#f8fafc", "#dbe4ef");
   doc
     .fillColor("#64748b")
     .font("Helvetica-Bold")
@@ -96,20 +63,11 @@ function drawSummaryCard(
     .text(String(value), x + 12, y + 23, { width: width - 24 });
 }
 
-export function drawGroup(
-  doc: PDFKit.PDFDocument,
-  group: JornadaPdfGroup,
-  index: number,
-  y: number,
-  start: number,
-  rows: number,
-) {
+export function drawGroup(doc: PDFKit.PDFDocument, group: JornadaPdfGroup, index: number, y: number, start: number, rows: number) {
   const margin = doc.page.margins.left;
   const width = doc.page.width - margin * 2;
   const rowHeight = getGroupHeight(rows);
-  const continuation = start > 0
-    ? `   |   Continuação: ${start + 1} a ${start + rows} de ${group.people.length}`
-    : "";
+  const continuation = start > 0 ? `   |   Continuação: ${start + 1} a ${start + rows} de ${group.people.length}` : "";
   const horario = getGroupHorarios(group);
   const codigo = getGroupCodigo(group);
   const headerY = y + 10;
@@ -117,17 +75,11 @@ export function drawGroup(
   const peopleY = y + 70;
   const nameWidth = width - 190;
 
-  doc
-    .roundedRect(margin, y, width, rowHeight, 11)
-    .fillAndStroke("#ffffff", index % 2 === 0 ? "#d9e2ec" : "#cbd5e1");
+  doc.roundedRect(margin, y, width, rowHeight, 11).fillAndStroke("#ffffff", index % 2 === 0 ? "#d9e2ec" : "#cbd5e1");
 
-  doc
-    .roundedRect(margin, y, 7, rowHeight, 4)
-    .fill(index % 2 === 0 ? "#14b8a6" : "#fb6f4f");
+  doc.roundedRect(margin, y, 7, rowHeight, 4).fill(index % 2 === 0 ? "#14b8a6" : "#fb6f4f");
 
-  doc
-    .roundedRect(margin + 14, headerY - 2, 68, 20, 8)
-    .fill("#13231f");
+  doc.roundedRect(margin + 14, headerY - 2, 68, 20, 8).fill("#13231f");
   doc
     .fillColor("#ffffff")
     .fillColor("#0f172a")
@@ -139,49 +91,29 @@ export function drawGroup(
       align: "center",
     });
 
-  doc
-    .roundedRect(margin + 92, headerY - 2, 150, 20, 8)
-    .fill("#fef3c7");
-  doc
-    .font("Helvetica-Bold")
-    .fontSize(8.5)
-    .fillColor("#92400e");
+  doc.roundedRect(margin + 92, headerY - 2, 150, 20, 8).fill("#fef3c7");
+  doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#92400e");
   drawClampedText(doc, `Alteração: ${formatInputDate(group.dataAlteracao)}`, margin + 102, headerY + 4, {
     width: 130,
   });
 
-  doc
-    .roundedRect(margin + width - 246, headerY - 2, 230, 20, 8)
-    .fill("#ecfccb");
-  doc
-    .fillColor("#3f6212")
-    .font("Helvetica-Bold")
-    .fontSize(8);
+  doc.roundedRect(margin + width - 246, headerY - 2, 230, 20, 8).fill("#ecfccb");
+  doc.fillColor("#3f6212").font("Helvetica-Bold").fontSize(8);
   drawClampedText(doc, `Código: ${codigo}`, margin + width - 236, headerY + 4, {
     width: 210,
     align: "right",
   });
 
-  doc
-    .fillColor("#0f172a")
-    .font("Helvetica-Bold")
-    .fontSize(11.5);
+  doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(11.5);
   drawClampedText(doc, horario, margin + 16, scheduleY, { width: width - 32 });
 
   doc
     .fillColor("#475569")
     .font("Helvetica")
     .fontSize(8)
-    .text(
-      `Duração: ${getGroupDuracao(group)}   |   Validação: ${getGroupPeriodo(group)}${continuation}`,
-      margin + 16,
-      scheduleY + 15,
-      { width: width - 32 },
-    );
+    .text(`Duração: ${getGroupDuracao(group)}   |   Validação: ${getGroupPeriodo(group)}${continuation}`, margin + 16, scheduleY + 15, { width: width - 32 });
 
-  doc
-    .roundedRect(margin + 16, peopleY - 5, width - 32, 17, 6)
-    .fill("#f1f5f9");
+  doc.roundedRect(margin + 16, peopleY - 5, width - 32, 17, 6).fill("#f1f5f9");
   doc
     .fillColor("#334155")
     .font("Helvetica-Bold")
@@ -198,15 +130,10 @@ export function drawGroup(
     const isEvenRow = personIndex % 2 === 0;
 
     if (isEvenRow) {
-      doc
-        .roundedRect(margin + 16, rowY - 3, width - 32, 14, 5)
-        .fill("#f8fafc");
+      doc.roundedRect(margin + 16, rowY - 3, width - 32, 14, 5).fill("#f8fafc");
     }
 
-    doc
-      .fillColor("#0f172a")
-      .font("Helvetica-Bold")
-      .fontSize(9.3);
+    doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(9.3);
     drawClampedText(doc, `${personIndex + 1}. ${person.nome}`, margin + 26, rowY, {
       width: nameWidth - 10,
     });
@@ -265,4 +192,3 @@ export function drawFooter(doc: PDFKit.PDFDocument) {
       });
   }
 }
-

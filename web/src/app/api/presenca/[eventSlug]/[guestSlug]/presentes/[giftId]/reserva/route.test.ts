@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { resolveSessionMock, reserveGiftMock, releaseGiftMock } = vi.hoisted(
-  () => ({
-    resolveSessionMock: vi.fn(),
-    reserveGiftMock: vi.fn(),
-    releaseGiftMock: vi.fn(),
-  }),
-);
+const { resolveSessionMock, reserveGiftMock, releaseGiftMock } = vi.hoisted(() => ({
+  resolveSessionMock: vi.fn(),
+  reserveGiftMock: vi.fn(),
+  releaseGiftMock: vi.fn(),
+}));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));

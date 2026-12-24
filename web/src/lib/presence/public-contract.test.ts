@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  presenceConfirmationContractSchema,
-  presenceStateContractSchema,
-} from "@/lib/presence/public-contract";
+import { presenceConfirmationContractSchema, presenceStateContractSchema } from "@/lib/presence/public-contract";
 
 describe("presence public contracts", () => {
   it("accepts a serialized invitation state", () => {
@@ -41,9 +38,7 @@ describe("presence public contracts", () => {
   });
 
   it("rejects incomplete state responses", () => {
-    expect(
-      presenceStateContractSchema.safeParse({ revision: 1, gifts: [] }).success,
-    ).toBe(false);
+    expect(presenceStateContractSchema.safeParse({ revision: 1, gifts: [] }).success).toBe(false);
   });
 
   it("accepts a valid confirmation response", () => {

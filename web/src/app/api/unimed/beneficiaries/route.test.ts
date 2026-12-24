@@ -2,24 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/test/unimed-route-rate-limit.mock";
 
 const mocks = vi.hoisted(() => ({
-  findCompetency: vi.fn(),
-  findMany: vi.fn(),
   getUnimedConfiguration: vi.fn(),
   requireUnimedAccess: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    unimedCompetency: {
-      findFirst: mocks.findCompetency,
-    },
-    unimedBeneficiary: {
-      findMany: mocks.findMany,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
@@ -30,25 +19,24 @@ vi.mock("@/lib/unimed/configuration", () => ({
 }));
 
 import { GET, POST } from "@/app/api/unimed/beneficiaries/route";
+import { dbFake } from "@/test/db-fake";
+
+const { UnimedBeneficiary, UnimedCompetency } = dbFake.models;
 
 let requestSequence = 1;
 
 function searchRequest(query: string, referenceDate?: string) {
-  const dateQuery = referenceDate
-    ? `&referenceDate=${encodeURIComponent(referenceDate)}`
-    : "";
-  return new Request(
-    `http://localhost/api/unimed/beneficiaries?q=${encodeURIComponent(query)}${dateQuery}`,
-    {
-      headers: {
-        "x-forwarded-for": `127.3.0.${requestSequence++}`,
-      },
+  const dateQuery = referenceDate ? `&referenceDate=${encodeURIComponent(referenceDate)}` : "";
+  return new Request(`http://localhost/api/unimed/beneficiaries?q=${encodeURIComponent(query)}${dateQuery}`, {
+    headers: {
+      "x-forwarded-for": `127.3.0.${requestSequence++}`,
     },
-  );
+  });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   mocks.requireUnimedAccess.mockResolvedValue({
     ok: true,
     session: {
@@ -63,12 +51,11 @@ beforeEach(() => {
     tenantId: "tenant-12345678",
     accessLevel: "OPERATOR",
   });
-  mocks.findCompetency.mockResolvedValue({
+  UnimedCompetency.first.mockResolvedValue({
     id: "competency-2026-07",
     year: 2026,
     month: 7,
   });
-  mocks.findMany.mockResolvedValue([]);
   mocks.getUnimedConfiguration.mockResolvedValue({
     ageBrackets: [],
     planPrices: [],
@@ -91,124 +78,112 @@ describe("Unimed beneficiary search API", () => {
   it("requires VIEW permission before querying personal data", async () => {
     mocks.requireUnimedAccess.mockResolvedValue({
       ok: false,
-      response: Response.json(
-        { error: { code: "UNIMED_ACCESS_DENIED" } },
-        { status: 403 },
-      ),
+      response: Response.json({ error: { code: "UNIMED_ACCESS_DENIED" } }, { status: 403 }),
     });
 
     const response = await GET(searchRequest("Maria"));
 
     expect(response.status).toBe(403);
     expect(mocks.requireUnimedAccess).toHaveBeenCalledWith("VIEW");
-    expect(mocks.findMany).not.toHaveBeenCalled();
+    expect(UnimedBeneficiary.all).not.toHaveBeenCalled();
   });
 
-  it.each(["", " ", "a", " a ", ".", "a".repeat(101), "5".repeat(101)])(
-    "rejects empty, short non-numeric or overlong search terms: %s",
-    async (term) => {
-      const response = await GET(searchRequest(term));
+  it.each(["", " ", "a", " a ", ".", "a".repeat(101), "5".repeat(101)])("rejects empty, short non-numeric or overlong search terms: %s", async term => {
+    const response = await GET(searchRequest(term));
 
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({
-        error: { code: "UNIMED_SEARCH_INVALID" },
-      });
-      expect(mocks.findMany).not.toHaveBeenCalled();
-      expect(mocks.getUnimedConfiguration).not.toHaveBeenCalled();
-    },
-  );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "UNIMED_SEARCH_INVALID" },
+    });
+    expect(UnimedBeneficiary.all).not.toHaveBeenCalled();
+    expect(mocks.getUnimedConfiguration).not.toHaveBeenCalled();
+  });
 
-  it.each(["5", " 5 "])(
-    "returns the exact single-digit registration with pricing for q=%s",
-    async (term) => {
-      mocks.findCompetency.mockResolvedValue({
-        id: "competency-2026-09",
-        year: 2026,
-        month: 9,
-      });
-      mocks.findMany.mockResolvedValue([
-        {
-          id: "beneficiary-test-5",
-          registration: "5",
-          fullName: "Titular Teste",
-          cpf: null,
-          birthDate: new Date("1990-01-01T00:00:00.000Z"),
-          inclusionDate: null,
-          category: "HOLDER",
-          relationship: null,
-          planCode: "TEST",
-          planName: "Plano Teste",
-          accommodation: null,
-          hasAddon: false,
-          branch: null,
-          holder: null,
-          dependents: [],
-          address: { city: "Cidade Teste" },
-        },
-      ]);
-      mocks.getUnimedConfiguration.mockResolvedValue({
-        ageBrackets: [{ code: "ADULT", minAge: 18, maxAge: null }],
-        planPrices: [
-          {
-            planCode: "TEST",
-            ageBracket: { code: "ADULT" },
-            companyAmount: { toFixed: () => "100.00" },
-            employeeAmount: { toFixed: () => "25.00" },
-          },
-        ],
-        addonPrices: [],
-        billing: null,
-      });
-
-      const response = await GET(searchRequest(term, "2026-08-04"));
-      const body = await response.json();
-
-      expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(mocks.findMany).toHaveBeenCalledOnce();
-      const query = mocks.findMany.mock.calls[0][0];
-      expect(query.where).toEqual({
-        tenantId: "tenant-12345678",
-        competencyId: "competency-2026-09",
-        category: "HOLDER",
-        registration: "5",
-        address: { isNot: null },
-      });
-      expect(query.take).toBe(20);
-      expect(body.searchMode).toBe("REGISTRATION");
-      expect(body.beneficiaries).toHaveLength(1);
-      expect(body.beneficiaries[0]).toMatchObject({
+  it.each(["5", " 5 "])("returns the exact single-digit registration with pricing for q=%s", async term => {
+    UnimedCompetency.first.mockResolvedValue({
+      id: "competency-2026-09",
+      year: 2026,
+      month: 9,
+    });
+    UnimedBeneficiary.all.mockResolvedValue([
+      {
         id: "beneficiary-test-5",
         registration: "5",
-        pricing: {
-          status: "RESOLVED",
-          companyAmount: "100.00",
-          employeeAmount: "25.00",
+        fullName: "Titular Teste",
+        cpf: null,
+        birthDate: "1990-01-01",
+        inclusionDate: null,
+        category: "HOLDER",
+        relationship: null,
+        planCode: "TEST",
+        planName: "Plano Teste",
+        accommodation: null,
+        hasAddon: false,
+        branch: null,
+        holder: null,
+        dependents: [],
+        address: { city: "Cidade Teste" },
+      },
+    ]);
+    mocks.getUnimedConfiguration.mockResolvedValue({
+      ageBrackets: [{ code: "ADULT", minAge: 18, maxAge: null }],
+      planPrices: [
+        {
+          planCode: "TEST",
+          ageBracket: { code: "ADULT" },
+          companyAmount: { toFixed: () => "100.00" },
+          employeeAmount: { toFixed: () => "25.00" },
         },
-      });
-      expect(body.pricingContext).toMatchObject({
-        referenceDate: "2026-08-04",
-        dataCompetency: { year: 2026, month: 9 },
-      });
-      expect(mocks.findCompetency.mock.calls[0][0].where).toEqual({
-        tenantId: "tenant-12345678",
-        status: { in: ["ACTIVE", "PREVIOUS"] },
-        beneficiaries: { some: {} },
-      });
-      expect(mocks.getUnimedConfiguration).toHaveBeenCalledWith(
-        "tenant-12345678",
-        new Date("2026-08-04T00:00:00.000Z"),
-      );
-    },
-  );
+      ],
+      addonPrices: [],
+      billing: null,
+    });
+
+    const response = await GET(searchRequest(term, "2026-08-04"));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(UnimedBeneficiary.all).toHaveBeenCalledOnce();
+    const query = UnimedBeneficiary.all.mock.calls[0]?.[0];
+    expect(query.where).toEqual({
+      tenantId: "tenant-12345678",
+      competencyId: "competency-2026-09",
+      category: "HOLDER",
+      registration: "5",
+      address: { some: {} },
+    });
+    expect(query.take).toBe(20);
+    expect(body.searchMode).toBe("REGISTRATION");
+    expect(body.beneficiaries).toHaveLength(1);
+    expect(body.beneficiaries[0]).toMatchObject({
+      id: "beneficiary-test-5",
+      registration: "5",
+      pricing: {
+        status: "RESOLVED",
+        companyAmount: "100.00",
+        employeeAmount: "25.00",
+      },
+    });
+    expect(body.pricingContext).toMatchObject({
+      referenceDate: "2026-08-04",
+      dataCompetency: { year: 2026, month: 9 },
+    });
+    expect(UnimedCompetency.first.mock.calls[0]?.[0].where).toEqual({
+      tenantId: "tenant-12345678",
+      status: { in: ["ACTIVE", "PREVIOUS"] },
+      beneficiaries: { some: {} },
+    });
+    expect(mocks.getUnimedConfiguration).toHaveBeenCalledWith("tenant-12345678", new Date("2026-08-04T00:00:00.000Z"));
+  });
 
   it("accepts a two-character name without treating it as registration", async () => {
     const response = await GET(searchRequest("Al"));
 
     expect(response.status).toBe(200);
     expect((await response.json()).searchMode).toBe("NAME");
-    expect(mocks.findMany.mock.calls[0][0].where.OR[0]).toEqual({
-      fullName: { contains: "Al", mode: "insensitive" },
+    expect(UnimedBeneficiary.all.mock.calls[0]?.[0].where.OR[0]).toEqual({
+      fullName: { ilike: "%Al%" },
     });
   });
 
@@ -216,7 +191,7 @@ describe("Unimed beneficiary search API", () => {
     const response = await GET(searchRequest("Maria", "2026-02-30"));
 
     expect(response.status).toBe(400);
-    expect(mocks.findMany).not.toHaveBeenCalled();
+    expect(UnimedBeneficiary.all).not.toHaveBeenCalled();
     expect(mocks.getUnimedConfiguration).not.toHaveBeenCalled();
   });
 
@@ -224,7 +199,7 @@ describe("Unimed beneficiary search API", () => {
     const response = await GET(searchRequest("  Maria Silva  ", "2026-08-04"));
 
     expect(response.status).toBe(200);
-    expect(mocks.findCompetency).toHaveBeenCalledWith({
+    expect(UnimedCompetency.first).toHaveBeenCalledWith({
       where: {
         tenantId: "tenant-12345678",
         status: { in: ["ACTIVE", "PREVIOUS"] },
@@ -233,26 +208,20 @@ describe("Unimed beneficiary search API", () => {
       orderBy: [{ year: "desc" }, { month: "desc" }],
       select: { id: true, year: true, month: true },
     });
-    expect(mocks.findMany).toHaveBeenCalledOnce();
-    const query = mocks.findMany.mock.calls[0][0];
+    expect(UnimedBeneficiary.all).toHaveBeenCalledOnce();
+    const query = UnimedBeneficiary.all.mock.calls[0]?.[0];
     expect(query.where).toMatchObject({
       tenantId: "tenant-12345678",
       competencyId: "competency-2026-07",
       category: "HOLDER",
       OR: [
         {
-          fullName: {
-            contains: "Maria Silva",
-            mode: "insensitive",
-          },
+          fullName: { ilike: "%Maria Silva%" },
         },
         {
           dependents: {
             some: {
-              fullName: {
-                contains: "Maria Silva",
-                mode: "insensitive",
-              },
+              fullName: { ilike: "%Maria Silva%" },
             },
           },
         },
@@ -263,15 +232,16 @@ describe("Unimed beneficiary search API", () => {
   });
 
   it("falls back to the previous available base even when both bases follow the pricing date", async () => {
-    mocks.findCompetency
+    UnimedCompetency.first
       .mockResolvedValueOnce({ id: "competency-2026-10", year: 2026, month: 10 })
       .mockResolvedValueOnce({ id: "competency-2026-09", year: 2026, month: 9 });
-    mocks.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+    UnimedBeneficiary.all.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         id: "holder-previous",
         fullName: "Titular Teste",
         birthDate: null,
         planCode: null,
+        inclusionDate: null,
         dependents: [],
       },
     ]);
@@ -281,11 +251,12 @@ describe("Unimed beneficiary search API", () => {
 
     expect(response.status).toBe(200);
     expect(body.beneficiaries[0].id).toBe("holder-previous");
+    expect(body.beneficiaries[0].birthDate).toBeNull();
     expect(body.pricingContext).toMatchObject({
       referenceDate: "2026-08-26",
       dataCompetency: { year: 2026, month: 9 },
     });
-    expect(mocks.findCompetency).toHaveBeenNthCalledWith(2, {
+    expect(UnimedCompetency.first).toHaveBeenNthCalledWith(2, {
       where: {
         tenantId: "tenant-12345678",
         status: { in: ["ACTIVE", "PREVIOUS"] },
@@ -295,24 +266,20 @@ describe("Unimed beneficiary search API", () => {
       orderBy: [{ year: "desc" }, { month: "desc" }],
       select: { id: true, year: true, month: true },
     });
-    expect(mocks.findMany.mock.calls.map(([query]) => query.where.competencyId))
-      .toEqual(["competency-2026-10", "competency-2026-09"]);
-    expect(mocks.getUnimedConfiguration).toHaveBeenCalledWith(
-      "tenant-12345678",
-      new Date("2026-08-26T00:00:00.000Z"),
-    );
+    expect(UnimedBeneficiary.all.mock.calls.map(([query]) => query.where.competencyId)).toEqual(["competency-2026-10", "competency-2026-09"]);
+    expect(mocks.getUnimedConfiguration).toHaveBeenCalledWith("tenant-12345678", new Date("2026-08-26T00:00:00.000Z"));
   });
 
   it("uses exact registration for short numeric terms", async () => {
     const response = await GET(searchRequest("4689"));
 
-    const query = mocks.findMany.mock.calls[0][0];
+    const query = UnimedBeneficiary.all.mock.calls[0]?.[0];
     expect(query.where).toMatchObject({
       tenantId: "tenant-12345678",
       competencyId: "competency-2026-07",
       category: "HOLDER",
       registration: "4689",
-      address: { isNot: null },
+      address: { some: {} },
     });
     expect(query.where).not.toHaveProperty("cpf");
     expect(query.where).not.toHaveProperty("fullName");
@@ -322,15 +289,12 @@ describe("Unimed beneficiary search API", () => {
   it("uses exact normalized CPF only when 11 digits are informed", async () => {
     const response = await GET(searchRequest("529.982.247-25"));
 
-    const query = mocks.findMany.mock.calls[0][0];
+    const query = UnimedBeneficiary.all.mock.calls[0]?.[0];
     expect(query.where).toMatchObject({
       tenantId: "tenant-12345678",
       competencyId: "competency-2026-07",
       category: "HOLDER",
-      OR: [
-        { cpf: "52998224725" },
-        { dependents: { some: { cpf: "52998224725" } } },
-      ],
+      OR: [{ cpf: "52998224725" }, { dependents: { some: { cpf: "52998224725" } } }],
     });
     expect(query.where).not.toHaveProperty("registration");
     expect(query.where).not.toHaveProperty("fullName");
@@ -340,13 +304,13 @@ describe("Unimed beneficiary search API", () => {
   it("does not use a numeric term as partial CPF", async () => {
     await GET(searchRequest("101"));
 
-    const query = mocks.findMany.mock.calls[0][0];
+    const query = UnimedBeneficiary.all.mock.calls[0]?.[0];
     expect(query.where).toEqual({
       tenantId: "tenant-12345678",
       competencyId: "competency-2026-07",
       category: "HOLDER",
       registration: "101",
-      address: { isNot: null },
+      address: { some: {} },
     });
   });
 
@@ -373,15 +337,15 @@ describe("Unimed beneficiary search API", () => {
       email: null,
       reasons: [],
     });
-    mocks.findMany.mockResolvedValue([
+    UnimedBeneficiary.all.mockResolvedValue([
       {
         id: "beneficiary-1",
         sourceKey: "source-1",
         registration: "100",
         fullName: "Maria Silva",
         cpf: "12345678900",
-        birthDate: new Date("1990-01-01T00:00:00.000Z"),
-        inclusionDate: new Date("2020-01-01T00:00:00.000Z"),
+        birthDate: "1990-01-01",
+        inclusionDate: "2020-01-01",
         category: "HOLDER",
         relationship: null,
         planCode: "1013",
@@ -403,6 +367,8 @@ describe("Unimed beneficiary search API", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(body.beneficiaries[0]).not.toHaveProperty("invoiceItems");
+    // As colunas de data saem do banco como texto e a resposta mantém o formato anterior.
+    expect(body.beneficiaries[0].birthDate).toBe("1990-01-01T00:00:00.000Z");
     expect(body.beneficiaries[0].pricing).toMatchObject({
       status: "RESOLVED",
       companyAmount: "350.00",
@@ -414,11 +380,7 @@ describe("Unimed beneficiary search API", () => {
       billingClosure: "AUTOMATIC_DAY_25",
       addonPrices: [{ code: "STANDARD", label: "Funeral", amount: "4.25" }],
     });
-    expect(mocks.findMany.mock.calls[0][0].select).not.toHaveProperty(
-      "tenantId",
-    );
-    expect(mocks.findMany.mock.calls[0][0].select).not.toHaveProperty(
-      "competencyId",
-    );
+    expect(UnimedBeneficiary.all.mock.calls[0]?.[0].select).not.toHaveProperty("tenantId");
+    expect(UnimedBeneficiary.all.mock.calls[0]?.[0].select).not.toHaveProperty("competencyId");
   });
 });

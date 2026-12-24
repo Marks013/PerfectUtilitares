@@ -13,10 +13,10 @@ export const sentryDataCollection = {
   stackFrameVariables: false,
 };
 
-export function sentrySampleRate(
-  value: string | undefined,
-  fallback: number,
-): number {
+/** Caminho próprio por onde o navegador envia os eventos ao Sentry, sem ser barrado por bloqueadores. */
+export const SENTRY_TUNNEL_PATH = "/monitoring";
+
+export function sentrySampleRate(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) {
     return fallback;
@@ -61,11 +61,7 @@ export function beforeSendScrubber<T extends ScrubbableEvent>(event: T): T {
     delete event.request.url;
     if (event.request.headers) {
       for (const key of Object.keys(event.request.headers)) {
-        if (
-          /^(authorization|cookie|referer|x-forwarded-for|x-real-ip)$/i.test(
-            key,
-          )
-        ) {
+        if (/^(authorization|cookie|referer|x-forwarded-for|x-real-ip)$/i.test(key)) {
           delete event.request.headers[key];
         }
       }

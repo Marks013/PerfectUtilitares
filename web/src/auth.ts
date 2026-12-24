@@ -3,7 +3,7 @@ import NextAuth, { CredentialsSignin, type DefaultSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { normalizeEmail } from "@/lib/auth/email";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
 import { getSecurityStamp } from "@/lib/auth/security-stamp";
@@ -56,6 +56,9 @@ const credentialsSchema = z.object({
 const DUMMY_PASSWORD_HASH = "$2b$12$9.Gr/l7nnkQ8zLyDDU7.8OdefMiA02tk3ugaiDv29H0aZalB/HVgm";
 const LOGIN_ATTEMPT_WINDOW_MS = 5 * 60_000;
 
+/** O que o login e o selo de segurança leem da conta. */
+const accountFields = ["id", "tenantId", "email", "name", "passwordHash", "role", "status", "securityVersion"] as const;
+
 class LoginRateLimit extends CredentialsSignin {
   constructor(seconds: number) {
     super();
@@ -89,32 +92,28 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Both the form action and direct Auth.js callback enter this boundary.
         const limits = await Promise.all([
           checkSharedRateLimit(getHashedRateLimitKey("login", `${clientIp}\0${email}`), {
-            limit: 8, windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+            limit: 8,
+            windowMs: LOGIN_ATTEMPT_WINDOW_MS,
           }),
           checkSharedRateLimit(getHashedRateLimitKey("login-ip", clientIp), {
-            limit: 80, windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+            limit: 80,
+            windowMs: LOGIN_ATTEMPT_WINDOW_MS,
           }),
           checkSharedRateLimit(getHashedRateLimitKey("login-account", email), {
-            limit: 12, windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+            limit: 12,
+            windowMs: LOGIN_ATTEMPT_WINDOW_MS,
           }),
         ]);
-        const blocked = limits.filter((limit) => limit.limited);
+        const blocked = limits.filter(limit => limit.limited);
         if (blocked.length) {
-          const resetAt = Math.max(...blocked.map((limit) => limit.resetAt));
-          const seconds = Number.isFinite(resetAt)
-            ? Math.max(1, Math.ceil((resetAt - Date.now()) / 1_000))
-            : LOGIN_ATTEMPT_WINDOW_MS / 1_000;
+          const resetAt = Math.max(...blocked.map(limit => limit.resetAt));
+          const seconds = Number.isFinite(resetAt) ? Math.max(1, Math.ceil((resetAt - Date.now()) / 1_000)) : LOGIN_ATTEMPT_WINDOW_MS / 1_000;
           throw new LoginRateLimit(seconds);
         }
 
-        const user = await prisma.user.findUnique({
-          where: { email },
-        });
+        const user = await db.orm.public.User.select(...accountFields).first({ email });
 
-        const validPassword = await compare(
-          parsed.data.password,
-          user?.status === "ACTIVE" ? user.passwordHash : DUMMY_PASSWORD_HASH,
-        );
+        const validPassword = await compare(parsed.data.password, user?.status === "ACTIVE" ? user.passwordHash : DUMMY_PASSWORD_HASH);
 
         if (!validPassword || user?.status !== "ACTIVE") {
           return null;
@@ -144,11 +143,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const targetUrl = new URL(url);
         const publicUrl = new URL(publicBaseUrl);
 
-        if (
-          targetUrl.origin === publicUrl.origin ||
-          targetUrl.origin === baseUrl ||
-          ["localhost", "127.0.0.1", "0.0.0.0"].includes(targetUrl.hostname)
-        ) {
+        if (targetUrl.origin === publicUrl.origin || targetUrl.origin === baseUrl || ["localhost", "127.0.0.1", "0.0.0.0"].includes(targetUrl.hostname)) {
           return `${publicUrl.origin}${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`;
         }
       } catch {
@@ -166,9 +161,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.role = user.role;
         token.status = user.status;
       } else if (token.id) {
-        const currentUser = await prisma.user.findUnique({
-          where: { id: String(token.id) },
-        });
+        const currentUser = await db.orm.public.User.select(...accountFields).first({ id: String(token.id) });
 
         if (currentUser && token.securityStamp === getSecurityStamp(currentUser)) {
           token.email = currentUser.email;

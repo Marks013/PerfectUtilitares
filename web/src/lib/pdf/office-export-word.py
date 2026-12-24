@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from docx import Document
 from docx.enum.section import WD_SECTION_START
 from docx.enum.table import WD_ROW_HEIGHT_RULE, WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
@@ -502,12 +502,23 @@ def emit_columns(document, events, page, left, middle, right, scale, page_image,
             first._element.getparent().remove(first._element)
 
 
+def image_page_note(document, page, scale):
+    """Say on the page itself that part of it could not be turned into text."""
+    paragraph = document.add_paragraph()
+    position_paragraph(paragraph, (page.bbox[0] + 6, page.bbox[1] + 3, page.bbox[2] - 6, page.bbox[1] + 15), page, scale)
+    run = paragraph.add_run("Página mantida como imagem: parte do conteúdo não foi reconhecida como texto.")
+    run.font.size = Pt(7)
+    # Highlighted so it stays readable over a photograph.
+    run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+
+
 def page_as_image(document, page, scale):
     """Keep a page whose scan was not read, with any native text still editable."""
     with artwork_image(page, annotations=True) as image, image.convert("RGB") as colored:
         # Whole photographic pages as PNG would quickly exceed the output limit.
         positioned_picture(document, colored, page.bbox, page, scale, "JPEG")
     positioned_text(document, text_lines(page, []), page, scale)
+    image_page_note(document, page, scale)
 
 
 def export_word(pdf, output_path, image_pages=frozenset()):

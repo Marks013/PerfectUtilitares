@@ -23,14 +23,23 @@ function describe(blocks: readonly WorkbookAbsenceBlock[]) {
   return [...groups.values()].map(({ registration, cause, dates }) => {
     const sorted = [...dates].sort();
     const shown = sorted.slice(0, 5).map(label).join(", ");
-    return { registration, dates: sorted,
-      message: `Matrícula ${registration}, ${shown}${sorted.length > 5 ? ` e mais ${sorted.length - 5} dia(s)` : ""}: ${fixes[cause]}` };
+    return {
+      registration,
+      dates: sorted,
+      message: `Matrícula ${registration}, ${shown}${sorted.length > 5 ? ` e mais ${sorted.length - 5} dia(s)` : ""}: ${fixes[cause]}`,
+    };
   });
 }
 
 export class WorkbookAbsenceBlockedError extends EscalaError {
   constructor(readonly blocks: readonly WorkbookAbsenceBlock[]) {
-    super(409, "ESCALA_ABSENCE_CONFLICT", `${describe(blocks).map(item => item.message).join(" ")} Nenhum afastamento foi alterado.`);
+    super(
+      409,
+      "ESCALA_ABSENCE_CONFLICT",
+      `${describe(blocks)
+        .map(item => item.message)
+        .join(" ")} Nenhum afastamento foi alterado.`,
+    );
   }
 }
 
@@ -44,7 +53,7 @@ export function workbookAbsenceRowError(error: unknown, rows: readonly { line: n
     if (line === undefined) return error;
     issues.push({ line, message, source: "DRAFT", checks: [{ source: "DRAFT", title: "Dia que impede o afastamento", message, dates }] });
   }
-  const summary = issues.length === 1 ? `Linha ${issues[0].line}: ${issues[0].message}`
-    : "O afastamento não pôde ser lançado em algumas linhas. Confira cada uma abaixo.";
+  const summary =
+    issues.length === 1 ? `Linha ${issues[0].line}: ${issues[0].message}` : "O afastamento não pôde ser lançado em algumas linhas. Confira cada uma abaixo.";
   return new ScheduleWorkbookContentError(`${summary} Nenhum afastamento foi alterado.`, { issues }, error.code, error.status);
 }

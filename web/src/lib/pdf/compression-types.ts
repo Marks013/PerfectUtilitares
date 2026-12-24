@@ -1,21 +1,12 @@
 // PERFECT_PDF_FULL32_V2_2
 // PERFECT_PDF_ADAPTIVE_V4_2
-export const PDF_COMPRESSION_PROTOCOL_REVISION =
-  "perfect-pdf-adaptive-2026.08.20-v5.0";
+export const PDF_COMPRESSION_PROTOCOL_REVISION = "perfect-pdf-adaptive-2026.08.20-v5.0";
 
-export type PdfCompressionQuality =
-  | "SOURCE"
-  | "AUTOMATIC"
-  | "CUSTOM"
-  | "SCREEN"
-  | "BALANCED"
-  | "PRINT";
+export type PdfCompressionQuality = "SOURCE" | "AUTOMATIC" | "CUSTOM" | "SCREEN" | "BALANCED" | "PRINT";
 
 export type PdfCompressionMethod = "AUTO" | "LOSSLESS" | "RASTER";
 export type PdfCompressionColorMode = "COLOR" | "GRAYSCALE" | "MONOCHROME";
-export type PdfCompressionColorPolicy =
-  | "KEEP_DETECTED"
-  | PdfCompressionColorMode;
+export type PdfCompressionColorPolicy = "KEEP_DETECTED" | PdfCompressionColorMode;
 
 export type PdfCompressionOverrides = {
   method: boolean;
@@ -38,10 +29,7 @@ export type PdfCompressionOptions = {
   sourceRevision?: string;
 };
 
-export type PdfCompressionEffectiveOptions = Omit<
-  PdfCompressionOptions,
-  "colorMode"
-> & {
+export type PdfCompressionEffectiveOptions = Omit<PdfCompressionOptions, "colorMode"> & {
   colorMode: PdfCompressionColorMode;
 };
 

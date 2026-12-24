@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 
 test("two personal fixed-rest controls save independently and retain disabled weekdays after reload", async ({ page }) => {
@@ -13,7 +13,7 @@ test("two personal fixed-rest controls save independently and retain disabled we
   input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "synthetic-person", registration: "S-1",
     name: "Pessoa sintética de folgas", sector: "Loja", role: "Função", activeFrom: "2020-01-01" }];
   const headers = { origin: new URL(page.url()).origin };
-  const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+  const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201);
   const workspace: EscalaWorkspace = await created.json();
   async function openEditor() {
@@ -26,7 +26,7 @@ test("two personal fixed-rest controls save independently and retain disabled we
   }
   async function saveEditor() {
     const saved = page.waitForResponse(response => response.request().method() === "POST"
-      && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === "SAVE");
+      && new URL(response.url()).pathname === "/api/escalas/rascunho" && response.request().postDataJSON()?.action === "SAVE");
     await page.getByRole("button", { name: "Aplicar cadastro à proposta", exact: true }).click();
     expect((await saved).status()).toBe(200);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
@@ -120,7 +120,7 @@ test("batch actions change only the selected people and are saved", async ({ pag
   input.employees = ["a", "b", "c"].map(id => ({ ...newEmployee(42, input.shifts[0].id), id, registration: `L-${id}`,
     name: `Pessoa ${id} do lote`, sector: "Loja", role: "Função", activeFrom: "2020-01-01" }));
   const headers = { origin: new URL(page.url()).origin };
-  const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+  const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201);
   const workspace: EscalaWorkspace = await created.json();
   const current = async () => (await (await page.request.get(`/api/escalas?id=${workspace.id}`)).json()) as EscalaWorkspace;

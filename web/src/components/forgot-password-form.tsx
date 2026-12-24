@@ -10,11 +10,7 @@ import styles from "./portal-auth.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 
 const schema = z.object({
-  email: z
-    .string()
-    .trim()
-    .min(1, "Informe o e-mail cadastrado.")
-    .check(z.email("Informe um e-mail válido, como nome@empresa.com.")),
+  email: z.string().trim().min(1, "Informe o e-mail cadastrado.").check(z.email("Informe um e-mail válido, como nome@empresa.com.")),
 });
 
 type FormInput = z.input<typeof schema>;
@@ -48,20 +44,18 @@ export function ForgotPasswordForm() {
     <form
       aria-labelledby="recovery-title"
       noValidate
-      onSubmit={form.handleSubmit((values) => {
+      onSubmit={form.handleSubmit(values => {
         if (!mutation.isPending) mutation.mutate(values);
       })}
       className={styles.card}
     >
       <div className={styles.formHead}>
-        <span className={styles.formIcon}><Mail size={20} aria-hidden="true" /></span>
-        <h1 id="recovery-title">
-          Recuperar senha
-        </h1>
+        <span className={styles.formIcon}>
+          <Mail size={20} aria-hidden="true" />
+        </span>
+        <h1 id="recovery-title">Recuperar senha</h1>
       </div>
-      <p className={styles.description}>
-        Solicite instruções para definir uma nova senha.
-      </p>
+      <p className={styles.description}>Solicite instruções para definir uma nova senha.</p>
 
       <label className={styles.field}>
         E-mail
@@ -83,37 +77,22 @@ export function ForgotPasswordForm() {
       ) : null}
 
       {mutation.isError ? (
-        <p
-          role="alert"
-          className={`mt-4 ${dangerNotice}`}
-        >
-          {mutation.error instanceof TypeError
-            ? "Não foi possível conectar. Verifique sua conexão e tente novamente."
-            : mutation.error.message}
+        <p role="alert" className={`mt-4 ${dangerNotice}`}>
+          {mutation.error instanceof TypeError ? "Não foi possível conectar. Verifique sua conexão e tente novamente." : mutation.error.message}
         </p>
       ) : null}
 
       {mutation.isSuccess ? (
-        <p
-          role="status"
-          className="mt-4 flex items-center gap-2 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success"
-        >
+        <p role="status" className="mt-4 flex items-center gap-2 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
           <CheckCircle2 className="size-4" aria-hidden="true" />
           Pedido recebido. Se o e-mail estiver cadastrado e ativo, você receberá as instruções para redefinir a senha.
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={mutation.isPending}
-        className={styles.action}
-      >
+      <button type="submit" disabled={mutation.isPending} className={styles.action}>
         {mutation.isPending ? "Enviando..." : "Enviar link"}
       </button>
-      <Link
-        href="/login"
-        className={styles.link}
-      >
+      <Link href="/login" className={styles.link}>
         Voltar ao login
       </Link>
     </form>

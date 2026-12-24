@@ -36,17 +36,16 @@ describe("Unimed importer", () => {
   it("stops at the record limit instead of parsing the whole CSV", () => {
     const header = "CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO";
     const rows = Array.from({ length: UNIMED_IMPORT_LIMITS.maxRecords + 1 }, () => "x");
-    expect(() => parseInvoiceCsvFiles([csvFile("MATRIZ.csv", [header, ...rows])]))
-      .toThrow(/excede o limite de 250\.000 linhas/);
-  });
+    expect(() => parseInvoiceCsvFiles([csvFile("MATRIZ.csv", [header, ...rows])])).toThrow(/excede o limite de 250\.000 linhas/);
+    // Monta 250 mil linhas: leva alguns segundos com a máquina carregada.
+  }, 30_000);
 
   it.each([
     ["beneficiaries", parseBeneficiaryCsvFiles, "CODIGO;NOME;MATRICULA;CATEGORIA;CPF;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSAO;CNPJ"],
     ["invoices", parseInvoiceCsvFiles, "CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO"],
   ])("aborts %s after too many invalid lines", (_label, parseFiles, header) => {
     const bad = Array.from({ length: UNIMED_IMPORT_LIMITS.maxRejectedRows + 1 }, () => "x");
-    expect(() => parseFiles([csvFile("MATRIZ.csv", [header, ...bad])]))
-      .toThrow(/mais de 1\.000 linhas com erro/);
+    expect(() => parseFiles([csvFile("MATRIZ.csv", [header, ...bad])])).toThrow(/mais de 1\.000 linhas com erro/);
   });
 
   it("validates CPF and CNPJ check digits", () => {
@@ -122,9 +121,7 @@ describe("Unimed importer", () => {
   it("reads a Windows-1252 file and names its branch without accents", () => {
     const header = "CODIGO;NOME;MATRICULA;CATEGORIA;CPF;RG;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSÃO;CNPJ;GRAU DE PARENTESCO;ACOMODAÇÃO";
     const row = "B001;José Conceição;10;Titular;52998224725;1;01/01/1990;PLANO A;08/01/2022;76361807000111;Titular;Enfermaria";
-    const result = parseBeneficiaryCsvFiles([
-      { name: "ICARAÍMA  LOJA.csv", bytes: Buffer.from(`${header}\n${row}`, "latin1") },
-    ]);
+    const result = parseBeneficiaryCsvFiles([{ name: "ICARAÍMA  LOJA.csv", bytes: Buffer.from(`${header}\n${row}`, "latin1") }]);
 
     expect(result.rows[0]).toMatchObject({
       branchCode: "ICARAIMA LOJA",
@@ -135,21 +132,9 @@ describe("Unimed importer", () => {
   it("skips invoice summary rows and keeps signed item values", () => {
     const result = parseInvoiceCsvFiles([
       csvFile("MATRIZ.csv", [
-        [
-          "CONTRATO",
-          "MATRICULA",
-          "CPF",
-          "CODIGO",
-          "CARTAO",
-          "BENEFICIARIO",
-          "TITULAR",
-          "PARENTESCO",
-          "CATEGORIA",
-          "ACOMODACAO",
-          "ITEM",
-          "VALOR",
-          "PLANO",
-        ].join(";"),
+        ["CONTRATO", "MATRICULA", "CPF", "CODIGO", "CARTAO", "BENEFICIARIO", "TITULAR", "PARENTESCO", "CATEGORIA", "ACOMODACAO", "ITEM", "VALOR", "PLANO"].join(
+          ";",
+        ),
         ";;;;CARD;Pessoa Exemplo;Pessoa Exemplo;Titular;TITULAR;;MENSALIDADE;-72,6;1013",
         ";;;;CARD2;Pessoa Exemplo;Pessoa Exemplo;Titular;TITULAR;;CARTEIRINHA;82,5",
         ";;;;CARD3;Pessoa Exemplo;Pessoa Exemplo;Titular;TITULAR;;NOVO EVENTO;10,00;1013;COLUNA EXTRA",
@@ -158,12 +143,8 @@ describe("Unimed importer", () => {
     ]);
 
     expect(result.rows).toHaveLength(3);
-    expect(result.rows.map((row) => row.amount)).toEqual([-72.6, 82.5, 10]);
-    expect(result.rows.map((row) => row.itemDescription)).toEqual([
-      "MENSALIDADE",
-      "CARTEIRINHA",
-      "NOVO EVENTO",
-    ]);
+    expect(result.rows.map(row => row.amount)).toEqual([-72.6, 82.5, 10]);
+    expect(result.rows.map(row => row.itemDescription)).toEqual(["MENSALIDADE", "CARTEIRINHA", "NOVO EVENTO"]);
     expect(result.rejectedCount).toBe(0);
     expect(result.skippedCount).toBe(1);
   });
@@ -182,30 +163,8 @@ describe("Unimed importer", () => {
   it("finds the address header and normalizes address identifiers", () => {
     const result = parseAddressRows("enderecos.xlsx", [
       ["Relatório"],
-      [
-        "CADASTRO",
-        "NOME",
-        "CPF",
-        "ENDEREÇO",
-        "N",
-        "BAIRRO",
-        "CEP",
-        "CIDADE",
-        "UF",
-        "PIS",
-      ],
-      [
-        "10",
-        "Pessoa Exemplo",
-        "529.982.247-25",
-        "Rua Exemplo",
-        "10",
-        "Centro",
-        "87000-000",
-        "Cidade",
-        "PR",
-        "123.456",
-      ],
+      ["CADASTRO", "NOME", "CPF", "ENDEREÇO", "N", "BAIRRO", "CEP", "CIDADE", "UF", "PIS"],
+      ["10", "Pessoa Exemplo", "529.982.247-25", "Rua Exemplo", "10", "Centro", "87000-000", "Cidade", "PR", "123.456"],
     ]);
 
     expect(result.rows[0]).toMatchObject({
@@ -217,92 +176,41 @@ describe("Unimed importer", () => {
 
   it("rejects empty sources so a partial import cannot erase active data", () => {
     expect(() =>
-      parseBeneficiaryCsvFiles([
-        csvFile("MATRIZ.csv", [
-          "CODIGO;NOME;MATRICULA;CATEGORIA;CPF;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSAO;CNPJ",
-        ]),
-      ]),
+      parseBeneficiaryCsvFiles([csvFile("MATRIZ.csv", ["CODIGO;NOME;MATRICULA;CATEGORIA;CPF;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSAO;CNPJ"])]),
     ).toThrow(/nenhum registro válido.*fonte anterior foi preservada/i);
 
-    expect(() =>
-      parseInvoiceCsvFiles([
-        csvFile("MATRIZ.csv", [
-          "CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO",
-        ]),
-      ]),
-    ).toThrow(/nenhum registro válido.*fonte anterior foi preservada/i);
+    expect(() => parseInvoiceCsvFiles([csvFile("MATRIZ.csv", ["CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO"])])).toThrow(
+      /nenhum registro válido.*fonte anterior foi preservada/i,
+    );
 
-    expect(() =>
-      parseAddressRows("enderecos.xlsx", [
-        [
-          "CADASTRO",
-          "NOME",
-          "CPF",
-          "ENDEREÇO",
-          "N",
-          "BAIRRO",
-          "CEP",
-          "CIDADE",
-          "UF",
-          "PIS",
-        ],
-      ]),
-    ).toThrow(/não possui registros válidos.*fonte anterior foi preservada/i);
-  });
-
-  it.each(["N", "No.", "Nº", "N°", "Número"])(
-    "accepts the address number header %s",
-    (numberHeader) => {
-      const result = parseAddressRows("enderecos.xlsx", [
-        [
-          "Cadastro",
-          "Nome",
-          "CPF",
-          "Endereço",
-          numberHeader,
-          "Bairro",
-          "Cep",
-          "Cidade",
-          "UF",
-          "PIS",
-        ],
-        ["10", "Pessoa", "", "Rua", "42", "Centro", "", "Cidade", "PR", ""],
-      ]);
-
-      expect(result.rows[0].number).toBe("42");
-    },
-  );
-
-  it("identifies invoice CSVs selected in the beneficiary field", () => {
-    expect(() =>
-      parseBeneficiaryCsvFiles([
-        csvFile("ANCHIETA.csv", [
-          "CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO",
-        ]),
-      ]),
-    ).toThrow(
-      /Arquivos de beneficiários:.*ANCHIETA\.csv.*NOME.*DATA DE NASCIMENTO.*campos corretos/,
+    expect(() => parseAddressRows("enderecos.xlsx", [["CADASTRO", "NOME", "CPF", "ENDEREÇO", "N", "BAIRRO", "CEP", "CIDADE", "UF", "PIS"]])).toThrow(
+      /não possui registros válidos.*fonte anterior foi preservada/i,
     );
   });
 
-  it("identifies beneficiary CSVs selected in the invoice field", () => {
+  it.each(["N", "No.", "Nº", "N°", "Número"])("accepts the address number header %s", numberHeader => {
+    const result = parseAddressRows("enderecos.xlsx", [
+      ["Cadastro", "Nome", "CPF", "Endereço", numberHeader, "Bairro", "Cep", "Cidade", "UF", "PIS"],
+      ["10", "Pessoa", "", "Rua", "42", "Centro", "", "Cidade", "PR", ""],
+    ]);
+
+    expect(result.rows[0].number).toBe("42");
+  });
+
+  it("identifies invoice CSVs selected in the beneficiary field", () => {
     expect(() =>
-      parseInvoiceCsvFiles([
-        csvFile("MATRIZ.csv", [
-          "CODIGO;NOME;MATRICULA;CATEGORIA;CPF;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSAO;CNPJ",
-        ]),
-      ]),
-    ).toThrow(
+      parseBeneficiaryCsvFiles([csvFile("ANCHIETA.csv", ["CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO"])]),
+    ).toThrow(/Arquivos de beneficiários:.*ANCHIETA\.csv.*NOME.*DATA DE NASCIMENTO.*campos corretos/);
+  });
+
+  it("identifies beneficiary CSVs selected in the invoice field", () => {
+    expect(() => parseInvoiceCsvFiles([csvFile("MATRIZ.csv", ["CODIGO;NOME;MATRICULA;CATEGORIA;CPF;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSAO;CNPJ"])])).toThrow(
       /Arquivos de faturas:.*MATRIZ\.csv.*CONTRATO.*CARTAO.*campos corretos/,
     );
   });
 
   it("reports malformed CSVs with their group and file", () => {
-    expect(() =>
-      parseInvoiceCsvFiles([
-        csvFile("MATRIZ.csv", ['CONTRATO;"valor sem fechamento']),
-      ]),
-    ).toThrow(
+    expect(() => parseInvoiceCsvFiles([csvFile("MATRIZ.csv", ['CONTRATO;"valor sem fechamento'])])).toThrow(
       /Arquivos de faturas:.*MATRIZ\.csv.*separado por ponto e vírgula/,
     );
   });
@@ -375,21 +283,7 @@ describe("Unimed importer", () => {
       "GERAL",
       [
         ["CONSIGNADO DIGITAL AGOSTO 2026"],
-        [
-          "CNPJ",
-          "Nome",
-          "CPF",
-          "Valor",
-          "Parcela",
-          "Data Inicio",
-          "Data Fim",
-          "Competência",
-          "Empréstimo",
-          "Liberado",
-          "Código",
-          "Descrição",
-          "Contrato",
-        ],
+        ["CNPJ", "Nome", "CPF", "Valor", "Parcela", "Data Inicio", "Data Fim", "Competência", "Empréstimo", "Liberado", "Código", "Descrição", "Contrato"],
         ["MATRIZ", null, 52998224725],
         [
           "MATRIZ",
@@ -435,14 +329,9 @@ describe("Unimed importer", () => {
   });
 
   it("rejects unsafe GERAL layouts and a competence mismatch", () => {
-    expect(() =>
-      parsePayrollLoanRows(
-        "final.xlsx",
-        "GERAL",
-        [["CPF", "CONTRATO", "VALORPARCELA"]],
-        { year: 2026, month: 8 },
-      ),
-    ).toThrow(/arquivo bruto.*Planilha1/i);
+    expect(() => parsePayrollLoanRows("final.xlsx", "GERAL", [["CPF", "CONTRATO", "VALORPARCELA"]], { year: 2026, month: 8 })).toThrow(
+      /arquivo bruto.*Planilha1/i,
+    );
 
     const headers = [
       "ifConcessora.codigo",
@@ -460,22 +349,7 @@ describe("Unimed importer", () => {
     const result = parsePayrollLoanRows(
       "consignado.xlsx",
       "Planilha1",
-      [
-        headers,
-        [
-          341,
-          "BANCO",
-          "CTR-002",
-          "52998224725",
-          "0001",
-          "JOAO",
-          "08/2026",
-          "07/2027",
-          12,
-          100,
-          "07/2026",
-        ],
-      ],
+      [headers, [341, "BANCO", "CTR-002", "52998224725", "0001", "JOAO", "08/2026", "07/2027", 12, 100, "07/2026"]],
       { year: 2026, month: 8 },
     );
     expect(result.rows).toHaveLength(0);

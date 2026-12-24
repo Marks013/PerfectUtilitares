@@ -6,9 +6,7 @@ const INICIO_PERIODO_NOTURNO_MINUTOS = 22 * 60;
 
 function formatarTokenHorario(token: string): string {
   const trimmed = token.trim();
-  const compacto = /^\d{3,4}$/.test(trimmed)
-    ? trimmed.padStart(4, "0")
-    : null;
+  const compacto = /^\d{3,4}$/.test(trimmed) ? trimmed.padStart(4, "0") : null;
 
   if (compacto) {
     return `${compacto.slice(0, 2)}:${compacto.slice(2, 4)}`;
@@ -45,10 +43,7 @@ function intervaloTemTrabalhoNoturno(inicio: number, fim: number): boolean {
     return true;
   }
 
-  return (
-    inicio < FIM_PERIODO_NOTURNO_MINUTOS ||
-    fim > INICIO_PERIODO_NOTURNO_MINUTOS
-  );
+  return inicio < FIM_PERIODO_NOTURNO_MINUTOS || fim > INICIO_PERIODO_NOTURNO_MINUTOS;
 }
 
 export function temTrabalhoNoturno(value: string): boolean {
@@ -59,7 +54,7 @@ export function temTrabalhoNoturno(value: string): boolean {
   if (pontos.length !== 2 && pontos.length !== 4) return false;
 
   const parsed = pontos.map(parseHorario);
-  if (parsed.some((item) => item == null)) return false;
+  if (parsed.some(item => item == null)) return false;
 
   const tempos = parsed as number[];
   return Array.from({ length: tempos.length / 2 }, (_, index) => {
@@ -81,7 +76,7 @@ export function calcularDuracaoEntrada(value: string): {
   if (pontos.length !== 2 && pontos.length !== 4) return null;
 
   const parsed = pontos.map(parseHorario);
-  if (parsed.some((item) => item == null)) return null;
+  if (parsed.some(item => item == null)) return null;
 
   const tempos = parsed as number[];
   let duracaoMinutos: number;
@@ -92,9 +87,7 @@ export function calcularDuracaoEntrada(value: string): {
   } else {
     const [inicio1, fim1, inicio2, fim2] = tempos;
     if (inicio1 >= fim1 || inicio2 >= fim2 || fim1 > inicio2) return null;
-    duracaoMinutos =
-      calcularDuracaoMinutos(inicio1, fim1) +
-      calcularDuracaoMinutos(inicio2, fim2);
+    duracaoMinutos = calcularDuracaoMinutos(inicio1, fim1) + calcularDuracaoMinutos(inicio2, fim2);
   }
 
   return {

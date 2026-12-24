@@ -8,11 +8,7 @@ export const UNIMED_IMPORT_LIMITS = {
 
 export class UnimedImportValidationError extends Error {
   constructor(
-    readonly code:
-      | "UNIMED_BENEFICIARY_FILES_INVALID"
-      | "UNIMED_INVOICE_FILES_INVALID"
-      | "UNIMED_ADDRESS_FILE_INVALID"
-      | "UNIMED_PAYROLL_LOAN_FILE_INVALID",
+    readonly code: "UNIMED_BENEFICIARY_FILES_INVALID" | "UNIMED_INVOICE_FILES_INVALID" | "UNIMED_ADDRESS_FILE_INVALID" | "UNIMED_PAYROLL_LOAN_FILE_INVALID",
     message: string,
   ) {
     super(message);
@@ -141,47 +137,6 @@ export function text(value: unknown) {
   return normalized || null;
 }
 
-export function digits(value: unknown) {
-  return String(value ?? "").replace(/\D/g, "");
-}
-
-function hasOnlyRepeatedDigits(value: string) {
-  return /^(\d)\1+$/.test(value);
-}
-
-function checkDigit(base: string, weights: number[]) {
-  const sum = base
-    .split("")
-    .reduce((total, digit, index) => total + Number(digit) * weights[index], 0);
-  const remainder = sum % 11;
-  return remainder < 2 ? 0 : 11 - remainder;
-}
-
-export function isValidCpf(value: string) {
-  const cpf = digits(value);
-  if (cpf.length !== 11 || hasOnlyRepeatedDigits(cpf)) return false;
-  const first = checkDigit(cpf.slice(0, 9), [10, 9, 8, 7, 6, 5, 4, 3, 2]);
-  const second = checkDigit(
-    cpf.slice(0, 9) + first,
-    [11, 10, 9, 8, 7, 6, 5, 4, 3, 2],
-  );
-  return cpf.endsWith(`${first}${second}`);
-}
-
-export function isValidCnpj(value: string) {
-  const cnpj = digits(value);
-  if (cnpj.length !== 14 || hasOnlyRepeatedDigits(cnpj)) return false;
-  const first = checkDigit(
-    cnpj.slice(0, 12),
-    [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
-  );
-  const second = checkDigit(
-    cnpj.slice(0, 12) + first,
-    [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
-  );
-  return cnpj.endsWith(`${first}${second}`);
-}
-
 export function toIsoDate(value: unknown) {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return value.toISOString().slice(0, 10);
@@ -192,10 +147,7 @@ export function toIsoDate(value: unknown) {
   const [, day, month, year] = match;
   const iso = `${year}-${month}-${day}`;
   const date = new Date(`${iso}T00:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ||
-    date.getUTCFullYear() !== Number(year) ||
-    date.getUTCMonth() + 1 !== Number(month) ||
-    date.getUTCDate() !== Number(day)
+  return Number.isNaN(date.getTime()) || date.getUTCFullYear() !== Number(year) || date.getUTCMonth() + 1 !== Number(month) || date.getUTCDate() !== Number(day)
     ? null
     : iso;
 }
@@ -209,14 +161,10 @@ export function canonicalCompetence(value: unknown) {
   if (isoMatch) {
     const month = Number(isoMatch[2]);
     const year = Number(isoMatch[1]);
-    return month >= 1 && month <= 12 && year >= 2000 && year <= 2200
-      ? `${isoMatch[1]}-${isoMatch[2]}`
-      : null;
+    return month >= 1 && month <= 12 && year >= 2000 && year <= 2200 ? `${isoMatch[1]}-${isoMatch[2]}` : null;
   }
   const dateMatch = /^\d{2}\/(\d{2})\/(\d{4})$/.exec(raw);
-  const match = dateMatch
-    ? [dateMatch[0], dateMatch[1], dateMatch[2]]
-    : /^(\d{2})\/(\d{4})$/.exec(raw);
+  const match = dateMatch ? [dateMatch[0], dateMatch[1], dateMatch[2]] : /^(\d{2})\/(\d{4})$/.exec(raw);
   if (!match) return null;
   const month = Number(match[1]);
   const year = Number(match[2]);
@@ -246,13 +194,8 @@ export function parseBrazilianMoney(value: unknown) {
   if (!raw) return null;
 
   // "1.234" typed as text is a thousands separator; a numeric cell is not.
-  const groupedText =
-    typeof value === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(raw);
-  const normalized = raw.includes(",")
-    ? raw.replace(/\./g, "").replace(",", ".")
-    : groupedText
-      ? raw.replace(/\./g, "")
-      : raw;
+  const groupedText = typeof value === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(raw);
+  const normalized = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : groupedText ? raw.replace(/\./g, "") : raw;
   if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) return null;
 
   const negative = normalized.startsWith("-");
@@ -265,22 +208,10 @@ export function parseBrazilianMoney(value: unknown) {
   return Number(negative ? -cents : cents) / 100;
 }
 
-export function rowError(
-  diagnostics: UnimedImportDiagnostic[],
-  file: string,
-  row: number,
-  code: string,
-  message: string,
-) {
+export function rowError(diagnostics: UnimedImportDiagnostic[], file: string, row: number, code: string, message: string) {
   diagnostics.push({ file, row, severity: "ERROR", code, message });
 }
 
-export function rowWarning(
-  diagnostics: UnimedImportDiagnostic[],
-  file: string,
-  row: number,
-  code: string,
-  message: string,
-) {
+export function rowWarning(diagnostics: UnimedImportDiagnostic[], file: string, row: number, code: string, message: string) {
   diagnostics.push({ file, row, severity: "WARNING", code, message });
 }

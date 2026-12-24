@@ -49,14 +49,15 @@ describe("images to PDF", { timeout: 30_000 }, () => {
     await createImage("b.png", 90, 160);
     await createImage("c.png", 160, 90);
     const bytes = await buildPdfFromImages({
-      inputs: ["a.png", "b.png", "c.png"].map((storageKey) => ({ storageKey, originalName: storageKey })),
+      inputs: ["a.png", "b.png", "c.png"].map(storageKey => ({ storageKey, originalName: storageKey })),
       margin: 0,
       pageSize: "IMAGE",
     });
     const pdf = await PDFDocument.load(bytes);
-    expect(pdf.getPages().map((page) => page.getWidth())).toEqual([120, 67.5, 120]);
-    const images = pdf.context.enumerateIndirectObjects().filter(([, object]) =>
-      object instanceof PDFRawStream && object.dict.get(PDFName.of("Subtype")) === PDFName.of("Image"));
+    expect(pdf.getPages().map(page => page.getWidth())).toEqual([120, 67.5, 120]);
+    const images = pdf.context
+      .enumerateIndirectObjects()
+      .filter(([, object]) => object instanceof PDFRawStream && object.dict.get(PDFName.of("Subtype")) === PDFName.of("Image"));
     expect(images).toHaveLength(2);
   });
 
@@ -67,15 +68,19 @@ describe("images to PDF", { timeout: 30_000 }, () => {
     const controller = new AbortController();
     const progress: number[] = [];
     const image = { storageKey: "a.png", originalName: "a.png" };
-    await expect(runWithPdfAbortSignal(controller.signal, () => buildPdfFromImages({
-      inputs: [image, image],
-      margin: 0,
-      pageSize: "IMAGE",
-      onProgress(value) {
-        progress.push(value);
-        controller.abort(new Error("cancelled"));
-      },
-    }))).rejects.toThrow("cancelled");
+    await expect(
+      runWithPdfAbortSignal(controller.signal, () =>
+        buildPdfFromImages({
+          inputs: [image, image],
+          margin: 0,
+          pageSize: "IMAGE",
+          onProgress(value) {
+            progress.push(value);
+            controller.abort(new Error("cancelled"));
+          },
+        }),
+      ),
+    ).rejects.toThrow("cancelled");
     expect(progress).toHaveLength(1);
   });
 
@@ -102,12 +107,8 @@ describe("images to PDF", { timeout: 30_000 }, () => {
     const document = await PDFDocument.load(bytes);
 
     expect(document.getPageCount()).toBe(2);
-    expect(document.getPage(0).getWidth()).toBeLessThan(
-      document.getPage(0).getHeight(),
-    );
-    expect(document.getPage(1).getWidth()).toBeGreaterThan(
-      document.getPage(1).getHeight(),
-    );
+    expect(document.getPage(0).getWidth()).toBeLessThan(document.getPage(0).getHeight());
+    expect(document.getPage(1).getWidth()).toBeGreaterThan(document.getPage(1).getHeight());
   });
 
   it("retains A4 geometry while reducing print pixels and leaving small files at native resolution", async () => {
@@ -126,22 +127,27 @@ describe("images to PDF", { timeout: 30_000 }, () => {
     const readDimensions = async (bytes: Uint8Array) => {
       const pdf = await PDFDocument.load(bytes);
       return {
-        pages: pdf.getPages().map((page) => page.getSize()),
+        pages: pdf.getPages().map(page => page.getSize()),
         images: pdf.context.enumerateIndirectObjects().flatMap(([, object]) => {
           if (!(object instanceof PDFRawStream) || object.dict.get(PDFName.of("Subtype")) !== PDFName.of("Image")) {
             return [];
           }
-          return [[object.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber(),
-            object.dict.lookup(PDFName.of("Height"), PDFNumber).asNumber()]];
+          return [[object.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber(), object.dict.lookup(PDFName.of("Height"), PDFNumber).asNumber()]];
         }),
       };
     };
     const preserved = await readDimensions(original);
     const print = await readDimensions(optimized);
 
-    expect(preserved.images).toEqual([[2800, 4200], [160, 90]]);
+    expect(preserved.images).toEqual([
+      [2800, 4200],
+      [160, 90],
+    ]);
     expect(print.pages).toEqual(preserved.pages);
-    expect(print.images).toEqual([[1323, 1984], [160, 90]]);
+    expect(print.images).toEqual([
+      [1323, 1984],
+      [160, 90],
+    ]);
     expect(optimized.byteLength).toBeLessThan(original.byteLength);
   });
 
@@ -152,13 +158,17 @@ describe("images to PDF", { timeout: 30_000 }, () => {
     await createImage(storageKey, 4000, 5000);
     const processed: number[] = [];
 
-    await expect(buildPdfFromImages({
-      inputs: Array.from({ length: 17 }, (_, index) => ({ originalName: `scan-${index}.png`, storageKey })),
-      imageMode: "PRINT",
-      margin: 24,
-      onProgress: (value) => { processed.push(value); },
-      pageSize: "A4",
-    })).rejects.toMatchObject({ code: "PDF_IMAGE_PIXEL_LIMIT" });
+    await expect(
+      buildPdfFromImages({
+        inputs: Array.from({ length: 17 }, (_, index) => ({ originalName: `scan-${index}.png`, storageKey })),
+        imageMode: "PRINT",
+        margin: 24,
+        onProgress: value => {
+          processed.push(value);
+        },
+        pageSize: "A4",
+      }),
+    ).rejects.toMatchObject({ code: "PDF_IMAGE_PIXEL_LIMIT" });
     expect(processed).toEqual([]);
   });
 });

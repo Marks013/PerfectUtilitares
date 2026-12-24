@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ScheduleReportKind } from "@/lib/escalas/shift-catalog/schedule-report-pdf";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
-import { planPeriod } from "../plan-selector";
-import type { WorkspaceSummary } from "../use-escalas-workspace";
-import { responseMessage } from "../workspace-model";
+import { downloadBlob } from "../../download-blob";
+import { controlClass, Field, panelClass } from "../controls";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { planPeriod } from "../plan/plan-selector";
+import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import { responseMessage } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const reports: { kind: ScheduleReportKind; label: string; file: string }[] = [
   { kind: "changes", label: "Alterações de horário (PDF)", file: "alteracoes-de-horario" },
@@ -19,14 +22,16 @@ function selectedReportPlans(plans: readonly WorkspaceSummary[], month: string, 
   for (const plan of plans) {
     const period = planPeriod(plan);
     if (period.key !== month) continue;
-    branches.set(period.branch, [...branches.get(period.branch) ?? [], plan]);
+    branches.set(period.branch, [...(branches.get(period.branch) ?? []), plan]);
   }
-  return [...branches].sort(([a], [b]) => a.localeCompare(b, "pt-BR", { numeric: true })).map(([branch, options]) => {
-    const choice = choices[branch];
-    const selected = choice === "" ? undefined : options.find(plan => plan.id === choice)
-      ?? options.find(plan => plan.status === "PUBLISHED") ?? options[0];
-    return { branch, options, selected };
-  });
+  return [...branches]
+    .sort(([a], [b]) => a.localeCompare(b, "pt-BR", { numeric: true }))
+    .map(([branch, options]) => {
+      const choice = choices[branch];
+      const selected =
+        choice === "" ? undefined : (options.find(plan => plan.id === choice) ?? options.find(plan => plan.status === "PUBLISHED") ?? options[0]);
+      return { branch, options, selected };
+    });
 }
 
 function scheduleReportQuery(kind: ScheduleReportKind, month: string, plans: readonly WorkspaceSummary[]) {
@@ -38,7 +43,7 @@ function scheduleReportQuery(kind: ScheduleReportKind, month: string, plans: rea
 export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
   const months = [...new Set(plans.map(plan => planPeriod(plan).key))].sort().reverse();
   const [chosenMonth, setMonth] = useState("");
-  const month = months.includes(chosenMonth) ? chosenMonth : months[0] ?? "";
+  const month = months.includes(chosenMonth) ? chosenMonth : (months[0] ?? "");
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<ScheduleReportKind | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
@@ -46,7 +51,7 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
   useEffect(() => () => active.current?.abort(), []);
 
   const branches = selectedReportPlans(plans, month, choices);
-  const selected = branches.flatMap(branch => branch.selected ? [branch.selected] : []);
+  const selected = branches.flatMap(branch => (branch.selected ? [branch.selected] : []));
 
   async function download(kind: ScheduleReportKind, file: string) {
     if (active.current || !selected.length) return;
@@ -56,52 +61,107 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
     setFeedback(null);
     try {
       const response = await fetch(`/api/escalas/turnos/report?${scheduleReportQuery(kind, month, selected)}`, {
-        cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
+        cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
       });
       if (!response.ok) {
         if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
         throw new Error(responseMessage(await response.json().catch(() => null)));
       }
       if (!(response.headers.get("content-type") ?? "").toLowerCase().startsWith("application/pdf")) throw new Error("O servidor não retornou um PDF válido.");
-      const url = URL.createObjectURL(await response.blob());
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${file}-${month}.pdf`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      downloadBlob(await response.blob(), `${file}-${month}.pdf`, 60_000);
       setFeedback({ text: "PDF preparado para download." });
     } catch (cause) {
-      if (!controller.signal.aborted) setFeedback({
-        text: cause instanceof Error && cause.name !== "TimeoutError" && cause.name !== "TypeError"
-          ? cause.message : "Não foi possível baixar o PDF. Tente novamente.",
-        error: true,
-      });
+      if (!controller.signal.aborted)
+        setFeedback({
+          text:
+            cause instanceof Error && cause.name !== "TimeoutError" && cause.name !== "TypeError"
+              ? cause.message
+              : "Não foi possível baixar o PDF. Tente novamente.",
+          error: true,
+        });
     } finally {
-      if (active.current === controller) { active.current = null; setBusy(null); }
+      if (active.current === controller) {
+        active.current = null;
+        setBusy(null);
+      }
     }
   }
 
-  return <section className={`${panelClass} ${styles.stackSmall}`} aria-labelledby="escala-schedule-reports">
-    <h1 id="escala-schedule-reports" className={styles.title}>Relatórios de horários</h1>
-    <p className={styles.muted}>Compara a grade salva com o horário que a folha informou (FPRE136) e mostra o que mudou e a partir de qual dia.</p>
-    {!months.length ? <p>Nenhum planejamento disponível.</p> : <>
-      <div className={styles.formGrid}>
-        <Field label="Mês dos planejamentos">{id => <select id={id} className={controlClass} value={month} onChange={event => { setMonth(event.target.value); setChoices({}); setFeedback(null); }}>
-          {months.map(value => <option key={value} value={value}>{value.slice(5)}/{value.slice(0, 4)}</option>)}
-        </select>}</Field>
-        {branches.map(({ branch, options, selected: current }) => <Field key={branch} label={`Planejamento da filial ${branch}`}>{id =>
-          <select id={id} className={controlClass} value={current?.id ?? ""} onChange={event => { setChoices(previous => ({ ...previous, [branch]: event.target.value })); setFeedback(null); }}>
-            <option value="">Não incluir esta filial</option>
-            {options.map(plan => <option key={plan.id} value={plan.id}>{plan.input.branchName} · revisão {plan.revision} · {plan.status === "PUBLISHED" ? "publicado" : "rascunho"}</option>)}
-          </select>}</Field>)}
-      </div>
-      <div className={styles.inlineActions}>
-        {reports.map((report, index) => <button key={report.kind} type="button" className={index ? buttonClass : primaryClass}
-          disabled={Boolean(busy) || !selected.length} onClick={() => void download(report.kind, report.file)}>
-          {busy === report.kind ? "Preparando PDF…" : report.label}
-        </button>)}
-      </div>
-    </>}
-    {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? styles.errorText : styles.muted}>{feedback.text}</p>}
-  </section>;
+  return (
+    <section className={`${panelClass} ${layoutStyles.stackSmall}`} aria-labelledby="escala-schedule-reports">
+      <h1 id="escala-schedule-reports" className={textStyles.title}>
+        Relatórios de horários
+      </h1>
+      <p className={textStyles.muted}>Compara a grade salva com o horário que a folha informou (FPRE136) e mostra o que mudou e a partir de qual dia.</p>
+      {!months.length ? (
+        <p>Nenhum planejamento disponível.</p>
+      ) : (
+        <>
+          <div className={layoutStyles.formGrid}>
+            <Field label="Mês dos planejamentos">
+              {id => (
+                <select
+                  id={id}
+                  className={controlClass}
+                  value={month}
+                  onChange={event => {
+                    setMonth(event.target.value);
+                    setChoices({});
+                    setFeedback(null);
+                  }}
+                >
+                  {months.map(value => (
+                    <option key={value} value={value}>
+                      {value.slice(5)}/{value.slice(0, 4)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            {branches.map(({ branch, options, selected: current }) => (
+              <Field key={branch} label={`Planejamento da filial ${branch}`}>
+                {id => (
+                  <select
+                    id={id}
+                    className={controlClass}
+                    value={current?.id ?? ""}
+                    onChange={event => {
+                      setChoices(previous => ({ ...previous, [branch]: event.target.value }));
+                      setFeedback(null);
+                    }}
+                  >
+                    <option value="">Não incluir esta filial</option>
+                    {options.map(plan => (
+                      <option key={plan.id} value={plan.id}>
+                        {plan.input.branchName} · revisão {plan.revision} · {plan.status === "PUBLISHED" ? "publicado" : "rascunho"}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            ))}
+          </div>
+          <div className={layoutStyles.inlineActions}>
+            {reports.map((report, index) => (
+              <Button
+                key={report.kind}
+                type="button"
+                variant={index ? "default" : "primary"}
+                disabled={Boolean(busy) || !selected.length}
+                onClick={() => void download(report.kind, report.file)}
+              >
+                {busy === report.kind ? "Preparando PDF…" : report.label}
+              </Button>
+            ))}
+          </div>
+        </>
+      )}
+      {feedback && (
+        <p role={feedback.error ? "alert" : "status"} className={feedback.error ? textStyles.errorText : textStyles.muted}>
+          {feedback.text}
+        </p>
+      )}
+    </section>
+  );
 }

@@ -1,0 +1,150 @@
+/* Área de enquadramento. */
+
+.studioHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  border-bottom: 1px solid var(--photo-border);
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+}
+
+.studioHeader h1 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: clamp(1.8rem, 3vw, 2.7rem);
+  font-weight: 800;
+  line-height: 1.12;
+}
+
+.workbench {
+  min-width: 0;
+  border: 1px solid var(--photo-border);
+  border-radius: var(--photo-radius);
+  background: var(--app-surface);
+  padding: clamp(0.75rem, 1.5vw, 1.2rem);
+}
+
+.workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+.workbench h2 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.currentFile,
+.editorToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.currentFile {
+  justify-content: space-between;
+}
+
+.currentFile > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.currentFile > div:first-child {
+  flex: 1 1 8rem;
+}
+
+.editorToolbar {
+  border-top: 1px solid var(--photo-border);
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+}
+
+.zoomControl {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+  font-size: 0.875rem;
+}
+
+.zoomControl input {
+  flex: 1;
+  min-width: 4rem;
+}
+
+.workProgress {
+  display: grid;
+  gap: 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--app-teal) 28%, transparent);
+  border-radius: 1.1rem;
+  background: color-mix(in srgb, var(--app-teal) 9%, var(--app-surface));
+  padding: 0.85rem 1rem;
+}
+
+.workProgressHead,
+.workProgressMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.workProgressHead {
+  color: var(--app-fg);
+  font-size: 0.9rem;
+  font-weight: 900;
+}
+
+.workProgressHead strong {
+  color: var(--app-teal);
+}
+
+.workProgressBar {
+  height: 0.55rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--app-fg) 10%, transparent);
+}
+
+.workProgressBar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--photo-accent);
+  transition: width 220ms ease;
+}
+
+.workProgressMeta {
+  color: var(--app-muted);
+  font-size: 0.78rem;
+}
+
+.workProgressMeta span:last-child {
+  min-width: 0;
+  max-width: min(34rem, 76%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+@media (max-width: 680px) {
+  .workbench h2 {
+    font-size: 1.2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workProgressBar span {
+    transition: none;
+  }
+}

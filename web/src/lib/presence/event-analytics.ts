@@ -45,14 +45,14 @@ export function presenceEventAnalytics(
 ) {
   const rsvp = summarizeRsvp(rsvpGroups);
   const guestTotal = rsvp.PENDING + rsvp.CONFIRMED + rsvp.DECLINED;
-  const activeGifts = gifts.filter((gift) => gift.active);
+  const activeGifts = gifts.filter(gift => gift.active);
   return {
     rsvp,
     responseRate: guestTotal === 0 ? 0 : Math.round(((rsvp.CONFIRMED + rsvp.DECLINED) / guestTotal) * 100),
     gifts: {
       active: activeGifts.length,
-      reserved: activeGifts.filter((gift) => gift.reservedCount > 0).length,
+      reserved: activeGifts.filter(gift => gift.reservedCount > 0).length,
     },
-    deliveries: Object.fromEntries(deliveryGroups.map((group) => [group.status, group._count._all])),
+    deliveries: Object.fromEntries(deliveryGroups.map(group => [group.status, group._count._all])),
   };
 }

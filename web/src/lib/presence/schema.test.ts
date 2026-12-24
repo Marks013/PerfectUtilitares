@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  presenceAccessSchema,
-  presenceConfirmationSchema,
-  presenceEventCreateSchema,
-  presencePublicRouteSchema,
-} from "@/lib/presence/schema";
+import { presenceAccessSchema, presenceConfirmationSchema, presenceEventCreateSchema, presencePublicRouteSchema } from "@/lib/presence/schema";
 
 describe("presence schemas", () => {
   it("accepts a readable route with a cryptographic invitation token", () => {

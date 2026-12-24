@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import type { Prisma } from "@/generated/prisma/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { detachPayrollLoans, relinkPayrollLoans } from "./publisher-maintenance";
+
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const holder = {
   id: "new-holder",
@@ -21,57 +24,60 @@ const imported = {
   beneficiary: holder,
 };
 
-function transaction(holders = [holder]) {
-  const mocks = {
-    unimedPayrollLoan: {
-      findMany: vi.fn(),
-      updateMany: vi.fn(),
-      update: vi.fn(),
-    },
-    unimedBeneficiary: { findMany: vi.fn().mockResolvedValue(holders) },
-  };
-  return { mocks, tx: mocks as unknown as Prisma.TransactionClient };
+const { UnimedBeneficiary, UnimedPayrollLoan } = dbFake.models;
+
+function seed(holders = [holder]) {
+  UnimedBeneficiary.all.mockResolvedValue(holders);
+  UnimedPayrollLoan.updateFirst.mockResolvedValue({ id: imported.id });
 }
 
+const detach = () => db.transaction(tx => detachPayrollLoans(tx, "period"));
+const relink = (loans: Parameters<typeof relinkPayrollLoans>[2]) => db.transaction(tx => relinkPayrollLoans(tx, "period", loans));
+
 describe("payroll loan republication", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbFake.reset();
+  });
+
   it("rechecks the source and preserves a previously inferred CPF as registration evidence", async () => {
-    const { tx, mocks } = transaction();
-    mocks.unimedPayrollLoan.findMany.mockResolvedValue([imported]);
-    const loans = await detachPayrollLoans(tx, "period");
-    expect(mocks.unimedPayrollLoan.updateMany).toHaveBeenCalledWith({
+    seed();
+    UnimedPayrollLoan.all.mockResolvedValue([imported]);
+    const loans = await detach();
+    expect(UnimedPayrollLoan.updateAndCount).toHaveBeenCalledWith({
       where: { competencyId: "period", beneficiaryId: { not: null } },
       data: { beneficiaryId: null },
     });
-    await relinkPayrollLoans(tx, "period", loans);
-    expect(mocks.unimedPayrollLoan.update).toHaveBeenCalledWith({
+    await relink(loans);
+    expect(UnimedPayrollLoan.updateFirst).toHaveBeenCalledWith({
       where: { id: imported.id },
       data: { beneficiaryId: holder.id, matchMethod: "REGISTRATION", cpfNormalized: holder.cpf },
     });
   });
 
   it("leaves a recycled registration pending when the beneficiary name has changed", async () => {
-    const { tx, mocks } = transaction([{ ...holder, fullName: "Outra Pessoa" }]);
-    await relinkPayrollLoans(tx, "period", [imported]);
-    expect(mocks.unimedPayrollLoan.update).toHaveBeenCalledWith({
+    seed([{ ...holder, fullName: "Outra Pessoa" }]);
+    await relink([imported]);
+    expect(UnimedPayrollLoan.updateFirst).toHaveBeenCalledWith({
       where: { id: imported.id },
       data: { beneficiaryId: null, matchMethod: null, cpfNormalized: null },
     });
   });
 
   it("maps the same legacy holder to the new row without rewriting CPF or provenance", async () => {
-    const { tx, mocks } = transaction();
-    await relinkPayrollLoans(tx, "period", [{ ...imported, sourceIdentityRecorded: false }]);
-    expect(mocks.unimedPayrollLoan.update).toHaveBeenCalledWith({
+    seed();
+    await relink([{ ...imported, sourceIdentityRecorded: false }]);
+    expect(UnimedPayrollLoan.updateFirst).toHaveBeenCalledWith({
       where: { id: imported.id },
       data: { beneficiaryId: holder.id },
     });
   });
 
   it("refuses to transfer a legacy loan to a new identity and never guesses unlinked legacy CPFs", async () => {
-    const { tx, mocks } = transaction([{ ...holder, cpf: "11144477735" }]);
+    seed([{ ...holder, cpf: "11144477735" }]);
     const legacy = { ...imported, sourceIdentityRecorded: false };
-    await expect(relinkPayrollLoans(tx, "period", [legacy])).rejects.toMatchObject({ code: "IMPORT_REJECTED" });
-    await relinkPayrollLoans(tx, "period", [{ ...legacy, beneficiary: null }]);
-    expect(mocks.unimedPayrollLoan.update).not.toHaveBeenCalled();
+    await expect(relink([legacy])).rejects.toMatchObject({ code: "IMPORT_REJECTED" });
+    await relink([{ ...legacy, beneficiary: null }]);
+    expect(UnimedPayrollLoan.updateFirst).not.toHaveBeenCalled();
   });
 });

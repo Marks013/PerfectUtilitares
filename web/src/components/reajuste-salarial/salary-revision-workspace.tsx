@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  SalaryRevisionAnalysis,
-  SalaryRevisionScope,
-} from "@/lib/reajuste-salarial/salary-revision-types";
+import { useMutation } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import type { SalaryRevisionAnalysis, SalaryRevisionScope } from "@/lib/reajuste-salarial/salary-revision-types";
 import { salaryRevisionUsesGeneralPercentage } from "@/lib/reajuste-salarial/salary-revision-matching";
 import {
   formatClientCents,
@@ -17,112 +16,123 @@ import {
   updateSalaryRevisionRule,
 } from "./salary-revision-workspace-model";
 import { downloadBlob } from "./download";
+import { analyzeSalaryRevision, failureMessages, uploadForPdf } from "./reajuste-requests";
+import { useAbortable } from "./use-abortable";
 
-function downloadName(header: string | null) {
-  const encoded = header?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-  if (encoded) return decodeURIComponent(encoded);
-  return header?.match(/filename="?([^";]+)"?/i)?.[1] ?? "reajuste-salarial.pdf";
-}
+type Fields = {
+  file: File | null;
+  percentage: string;
+  adjustmentScope: SalaryRevisionScope;
+  rules: SalaryRevisionRuleDraft[];
+  search: string;
+};
 
-async function responseMessages(response: Response | Blob) {
-  try {
-    const text = await response.text();
-    const body = JSON.parse(text) as {
-      error?: { message?: string; details?: Array<{ message?: string }> };
-    };
-    const details = body.error?.details
-      ?.map((item) => item.message)
-      .filter((item): item is string => Boolean(item));
-    return details?.length
-      ? [body.error?.message ?? "Falha no processamento.", ...details]
-      : [body.error?.message ?? "Falha no processamento."];
-  } catch {
-    return ["Falha no processamento. Tente novamente."];
-  }
-}
+type Generation = { data: FormData; signal: AbortSignal };
 
 export function useSalaryRevisionWorkspaceController() {
   const inputRef = useRef<HTMLInputElement>(null);
-  const requestRef = useRef<XMLHttpRequest | null>(null);
-  const analysisRequest = useRef<AbortController | null>(null);
-  const [file, setFileState] = useState<File | null>(null);
+  const { control, getValues, setValue } = useForm<Fields>({
+    defaultValues: { file: null, percentage: "", adjustmentScope: "all", rules: [], search: "" },
+  });
+  const [file, percentage, adjustmentScope, rules, search] = useWatch({
+    control,
+    name: ["file", "percentage", "adjustmentScope", "rules", "search"],
+  });
   const [analysis, setAnalysis] = useState<SalaryRevisionAnalysis | null>(null);
-  const [percentage, setPercentage] = useState("");
-  const [adjustmentScope, setAdjustmentScope] =
-    useState<SalaryRevisionScope>("all");
-  const [rules, setRules] = useState<SalaryRevisionRuleDraft[]>([]);
-  const [search, setSearch] = useState("");
-  const [state, setState] = useState<SalaryRevisionClientState>({ status: "idle" });
-  const busy = state.status === "analyzing" || state.status === "generating";
-  const usesGeneralPercentage = salaryRevisionUsesGeneralPercentage(adjustmentScope, rules);
-  const specialCount = useMemo(
-    () => new Set(rules.flatMap((rule) => rule.selectedRegistrations)).size,
-    [rules],
-  );
+  const [problems, setProblems] = useState<string[]>([]);
+  const [progress, setProgress] = useState(0);
+  const analysisRequest = useAbortable();
+  const generationRequest = useAbortable();
+  const analyzing = useMutation({ mutationFn: analyzeSalaryRevision, gcTime: 0 });
+  const generation = useMutation({
+    mutationFn: ({ data, signal }: Generation) =>
+      uploadForPdf({
+        url: "/api/reajuste-salarial/reajuste/gerar",
+        data,
+        signal,
+        fallbackName: "reajuste-salarial.pdf",
+        messages: {
+          missing: "Falha no processamento.",
+          unreadable: "Falha no processamento. Tente novamente.",
+          offline: "Falha de conexão durante a geração.",
+        },
+        onProgress: setProgress,
+        onSent: () => setProgress(99),
+      }),
+    gcTime: 0,
+  });
 
-  useEffect(
-    () => () => {
-      requestRef.current?.abort();
-      analysisRequest.current?.abort();
-    },
-    [],
-  );
+  const busy = analyzing.isPending || generation.isPending;
+  const state: SalaryRevisionClientState = analyzing.isPending
+    ? { status: "analyzing" }
+    : generation.isPending
+      ? { status: "generating", progress }
+      : problems.length > 0
+        ? { status: "error", messages: problems }
+        : analyzing.isError
+          ? { status: "error", messages: failureMessages(analyzing.error, "Falha de conexão durante a análise.") }
+          : generation.isError
+            ? { status: "error", messages: failureMessages(generation.error, "Falha de conexão durante a geração.") }
+            : generation.isSuccess
+              ? { status: "success", fileName: generation.data.fileName }
+              : { status: analysis ? "ready" : "idle" };
+  const usesGeneralPercentage = salaryRevisionUsesGeneralPercentage(adjustmentScope, rules);
+  const specialCount = useMemo(() => new Set(rules.flatMap(rule => rule.selectedRegistrations)).size, [rules]);
+
+  /** What the screen said about the last attempt no longer applies. */
+  function clearOutcome() {
+    setProblems([]);
+    analyzing.reset();
+    generation.reset();
+  }
+
+  function setRules(next: SalaryRevisionRuleDraft[]) {
+    setValue("rules", next);
+    clearOutcome();
+  }
 
   function setFile(next: File | null) {
-    analysisRequest.current?.abort();
-    requestRef.current?.abort();
-    requestRef.current = null;
-    setFileState(next);
+    analysisRequest.abort();
+    generationRequest.abort();
+    setValue("file", next);
+    setValue("rules", []);
     setAnalysis(null);
-    setRules([]);
-    setState({ status: "idle" });
+    clearOutcome();
   }
 
   function reset() {
     setFile(null);
-    setPercentage("");
-    setAdjustmentScope("all");
-    setSearch("");
+    setValue("percentage", "");
+    setValue("adjustmentScope", "all");
+    setValue("search", "");
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  async function analyze() {
-    const messages = validateSalaryRevisionFile(file);
-    if (messages.length > 0 || !file) {
-      setState({ status: "error", messages });
+  function analyze() {
+    const selected = getValues("file");
+    const messages = validateSalaryRevisionFile(selected);
+    clearOutcome();
+    if (messages.length > 0 || !selected) {
+      setProblems(messages);
       return;
     }
-    setState({ status: "analyzing" });
-    const data = new FormData();
-    data.set("file", file, file.name);
-    analysisRequest.current?.abort();
-    const controller = new AbortController();
-    analysisRequest.current = controller;
-    try {
-      const response = await fetch("/api/reajuste-salarial/reajuste/analisar", {
-        method: "POST",
-        body: data,
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        const messages = await responseMessages(response);
-        if (!controller.signal.aborted) setState({ status: "error", messages });
-        return;
-      }
-      const body = (await response.json()) as { analysis: SalaryRevisionAnalysis };
-      if (controller.signal.aborted) return;
-      setAnalysis(body.analysis);
-      setRules([]);
-      setState({ status: "ready" });
-    } catch {
-      if (controller.signal.aborted) return;
-      setState({ status: "error", messages: ["Falha de conexão durante a análise."] });
-    }
+    const signal = analysisRequest.start();
+    analyzing.mutate(
+      { file: selected, signal },
+      {
+        onSuccess: received => {
+          if (signal.aborted) return;
+          setAnalysis(received);
+          setValue("rules", []);
+        },
+      },
+    );
   }
 
   function addRule() {
-    if (busy || !analysis || rules.length >= 20) return;
-    setRules((current) => [
+    const current = getValues("rules");
+    if (busy || !analysis || current.length >= 20) return;
+    setRules([
       ...current,
       {
         id: crypto.randomUUID(),
@@ -136,38 +146,27 @@ export function useSalaryRevisionWorkspaceController() {
         selectedRegistrations: [],
       },
     ]);
-    setState({ status: "ready" });
   }
 
   function updateRule(id: string, patch: Partial<SalaryRevisionRuleDraft>) {
     if (busy) return;
-    setRules((current) =>
-      current.map((rule) => {
-        if (rule.id !== id) return rule;
-        return updateSalaryRevisionRule(analysis, rule, patch);
-      }),
-    );
-    setState({ status: "ready" });
+    setRules(getValues("rules").map(rule => (rule.id === id ? updateSalaryRevisionRule(analysis, rule, patch) : rule)));
   }
 
   function selectRange(id: string) {
     if (busy || !analysis) return;
-    setRules((current) =>
-      current.map((rule) => {
-        if (rule.id !== id) return rule;
-        return {
-          ...rule,
-          selectedRegistrations: selectSalaryRevisionCandidates(analysis, current, rule, search),
-        };
-      }),
+    const current = getValues("rules");
+    setRules(
+      current.map(rule =>
+        rule.id === id ? { ...rule, selectedRegistrations: selectSalaryRevisionCandidates(analysis, current, rule, getValues("search")) } : rule,
+      ),
     );
-    setState({ status: "ready" });
   }
 
   function toggleRegistration(id: string, registration: string) {
     if (busy) return;
-    setRules((current) =>
-      current.map((rule) => {
+    setRules(
+      getValues("rules").map(rule => {
         if (rule.id !== id) return rule;
         const selected = new Set(rule.selectedRegistrations);
         if (selected.has(registration)) selected.delete(registration);
@@ -175,71 +174,34 @@ export function useSalaryRevisionWorkspaceController() {
         return { ...rule, selectedRegistrations: [...selected] };
       }),
     );
-    setState({ status: "ready" });
   }
 
   function generate() {
-    const messages = validateSalaryRevisionGeneration(
-      file,
-      analysis,
-      percentage,
-      rules,
-      adjustmentScope,
-    );
-    if (messages.length > 0 || !file || !analysis) {
-      setState({ status: "error", messages });
+    const values = getValues();
+    const messages = validateSalaryRevisionGeneration(values.file, analysis, values.percentage, values.rules, values.adjustmentScope);
+    clearOutcome();
+    if (messages.length > 0 || !values.file || !analysis) {
+      setProblems(messages);
       return;
     }
     const data = new FormData();
-    data.set("file", file, file.name);
+    data.set("file", values.file, values.file.name);
     data.set("fileHash", analysis.fileHash);
-    data.set("scope", adjustmentScope);
-    if (usesGeneralPercentage) {
-      data.set("percentage", percentage.trim());
+    data.set("scope", values.adjustmentScope);
+    if (salaryRevisionUsesGeneralPercentage(values.adjustmentScope, values.rules)) {
+      data.set("percentage", values.percentage.trim());
     }
-    data.set("rules", serializeSalaryRevisionRules(rules));
-    const request = new XMLHttpRequest();
-    requestRef.current = request;
-    request.open("POST", "/api/reajuste-salarial/reajuste/gerar");
-    request.responseType = "blob";
-    setState({ status: "generating", progress: 0 });
-    request.upload.addEventListener("progress", (event) => {
-      if (requestRef.current !== request) return;
-      if (!event.lengthComputable) return;
-      setState({
-        status: "generating",
-        progress: Math.min(99, Math.round((event.loaded / event.total) * 100)),
-      });
-    });
-    request.upload.addEventListener("load", () => {
-      if (requestRef.current !== request) return;
-      setState({ status: "generating", progress: 99 });
-    });
-    request.addEventListener("load", async () => {
-      if (requestRef.current !== request) return;
-      const blob = request.response as Blob;
-      const contentType = request.getResponseHeader("content-type") ?? "";
-      if (request.status >= 200 && request.status < 300 && contentType.includes("application/pdf")) {
-        const fileName = downloadName(request.getResponseHeader("content-disposition"));
-        downloadBlob(blob, fileName);
-        requestRef.current = null;
-        setState({ status: "success", fileName });
-        return;
-      }
-      const messages = await responseMessages(blob);
-      if (requestRef.current !== request) return;
-      requestRef.current = null;
-      setState({ status: "error", messages });
-    });
-    request.addEventListener("error", () => {
-      if (requestRef.current !== request) return;
-      requestRef.current = null;
-      setState({ status: "error", messages: ["Falha de conexão durante a geração."] });
-    });
-    request.addEventListener("abort", () => {
-      requestRef.current = null;
-    });
-    request.send(data);
+    data.set("rules", serializeSalaryRevisionRules(values.rules));
+    setProgress(0);
+    const signal = generationRequest.start();
+    generation.mutate(
+      { data, signal },
+      {
+        onSuccess: ({ blob, fileName }) => {
+          if (!signal.aborted) downloadBlob(blob, fileName);
+        },
+      },
+    );
   }
 
   return {
@@ -254,8 +216,7 @@ export function useSalaryRevisionWorkspaceController() {
     percentage,
     removeRule: (id: string) => {
       if (busy) return;
-      setRules((current) => current.filter((rule) => rule.id !== id));
-      setState({ status: analysis ? "ready" : "idle" });
+      setRules(getValues("rules").filter(rule => rule.id !== id));
     },
     reset,
     rules,
@@ -263,14 +224,14 @@ export function useSalaryRevisionWorkspaceController() {
     selectRange,
     setFile,
     setAdjustmentScope: (scope: SalaryRevisionScope) => {
-      setAdjustmentScope(scope);
-      setState({ status: analysis ? "ready" : "idle" });
+      setValue("adjustmentScope", scope);
+      clearOutcome();
     },
     setPercentage: (value: string) => {
-      setPercentage(value);
-      setState({ status: analysis ? "ready" : "idle" });
+      setValue("percentage", value);
+      clearOutcome();
     },
-    setSearch,
+    setSearch: (value: string) => setValue("search", value),
     specialCount,
     state,
     toggleRegistration,

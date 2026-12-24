@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  module: vi.fn(), pathname: "/escala" as string | null,
+  module: vi.fn(),
+  pathname: "/escala" as string | null,
   session: null as null | {
     user: {
       id: string;
@@ -34,14 +35,14 @@ import { AppShell } from "./app-shell";
 afterEach(() => vi.unstubAllEnvs());
 
 async function renderShell() {
-  return renderToStaticMarkup(
-    await AppShell({ children: <main>Conteúdo</main> }),
-  );
+  return renderToStaticMarkup(await AppShell({ children: <main>Conteúdo</main> }));
 }
 
 describe("AppShell Jornada navigation", () => {
   beforeEach(() => {
-    state.session = null; state.module.mockReset().mockResolvedValue(null); state.pathname = "/escala";
+    state.session = null;
+    state.module.mockReset().mockResolvedValue(null);
+    state.pathname = "/escala";
   });
 
   it("shows the public build identifier and distinguishes a rebuild of the same commit", async () => {
@@ -114,7 +115,7 @@ describe("AppShell Jornada navigation", () => {
     { role: "USER" as const, status: "ACTIVE" as const, tenantId: "tenant-test" },
     { role: "ADMIN" as const, status: "BLOCKED" as const, tenantId: "tenant-test" },
     { role: "ADMIN" as const, status: "ACTIVE" as const, tenantId: undefined },
-  ])("shows the Administração entry only to an active administrator: %j", async (access) => {
+  ])("shows the Administração entry only to an active administrator: %j", async access => {
     state.session = {
       user: { id: "user-test", name: "Usuário", email: "user@example.test", ...access },
     };
@@ -122,13 +123,27 @@ describe("AppShell Jornada navigation", () => {
   });
 });
 
-
 describe("Escalas canonical navigation and operational access", () => {
-  beforeEach(() => { state.session = null; state.module.mockReset().mockResolvedValue(null); state.pathname = "/escala"; });
+  beforeEach(() => {
+    state.session = null;
+    state.module.mockReset().mockResolvedValue(null);
+    state.pathname = "/escala";
+  });
   const nominalSession = {
-    kind: "resolved", sessionId: "verified", expiresAtMs: Date.parse("2099-01-01T00:00:00Z"), permissionVersion: 1, accessPolicyVersion: 1,
-    principal: { kind: "operator", id: "synthetic-operator", tenantId: "default-private-tenant", active: true,
-      branchGrants: [{ tenantId: "default-private-tenant", operatorId: "synthetic-operator", branchCode: "02", active: true, capabilities: ["workspace.read"] }] },
+    kind: "resolved",
+    sessionId: "verified",
+    expiresAtMs: Date.parse("2099-01-01T00:00:00Z"),
+    permissionVersion: 1,
+    accessPolicyVersion: 1,
+    principal: {
+      kind: "operator",
+      id: "synthetic-operator",
+      tenantId: "default-private-tenant",
+      active: true,
+      branchGrants: [
+        { tenantId: "default-private-tenant", operatorId: "synthetic-operator", branchCode: "02", active: true, capabilities: ["workspace.read"] },
+      ],
+    },
   };
   it("keeps the public Escalas link current without loading nominal session data", async () => {
     state.module.mockResolvedValue(nominalSession);
@@ -140,7 +155,10 @@ describe("Escalas canonical navigation and operational access", () => {
     expect(html).not.toContain("default-private-tenant");
     expect(state.module).not.toHaveBeenCalled();
   });
-  it.each([{ status: "BLOCKED" as const, tenantId: "tenant-test" }, { status: "ACTIVE" as const, tenantId: undefined }])("shows the same restricted public link for a denied account: %j", async value => {
+  it.each([
+    { status: "BLOCKED" as const, tenantId: "tenant-test" },
+    { status: "ACTIVE" as const, tenantId: undefined },
+  ])("shows the same restricted public link for a denied account: %j", async value => {
     state.session = { user: { id: "u1", name: "Conta", email: "user@example.test", role: "USER", ...value } };
     state.module.mockResolvedValue(nominalSession);
     const html = await renderShell();

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -11,7 +12,7 @@ import UnimedConfigurationPage from "./page";
 describe("conferência de e-mails em Configurações Unimed", () => {
   it.each(["ADMIN", "MANAGER"])("reserva o painel para administração, mesmo com nível %s", async level => {
     requireManager.mockResolvedValueOnce({ level, role: level === "ADMIN" ? "ADMIN" : "STANDARD" });
-    const markup = renderToStaticMarkup(await UnimedConfigurationPage());
+    const markup = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{await UnimedConfigurationPage()}</QueryClientProvider>);
     expect(markup).toContain("Configurações gerais");
     if (level === "ADMIN") {
       expect(markup).toContain("Consultar envios");

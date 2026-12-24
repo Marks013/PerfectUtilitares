@@ -1,16 +1,6 @@
-import {
-  type UnimedBeneficiary,
-  UnimedBeneficiarySearch,
-  type UnimedPricingContext,
-} from "./unimed-beneficiary-search";
-import {
-  FieldError,
-  FieldLabel,
-} from "./unimed-calculation-fields";
-import type {
-  FieldErrors,
-  FormValues,
-} from "./unimed-calculation-types";
+import { type UnimedBeneficiary, UnimedBeneficiarySearch, type UnimedPricingContext } from "./unimed-beneficiary-search";
+import { FieldError, FieldLabel } from "./unimed-calculation-fields";
+import type { FieldErrors, FormValues } from "./unimed-calculation-types";
 import { formatCpf } from "./unimed-calculation-utils";
 import styles from "./unimed.module.css";
 import { panelFieldClass } from "@/components/ui/classes";
@@ -19,15 +9,9 @@ type IdentificationSectionProps = {
   form: FormValues;
   errors: FieldErrors;
   selectedBeneficiary: UnimedBeneficiary | null;
-  selectBeneficiary: (
-    beneficiary: UnimedBeneficiary,
-    pricingContext: UnimedPricingContext,
-  ) => void;
+  selectBeneficiary: (beneficiary: UnimedBeneficiary, pricingContext: UnimedPricingContext) => void;
   clearSelectedBeneficiary: () => void;
-  updateForm: <K extends keyof FormValues>(
-    field: K,
-    value: FormValues[K],
-  ) => void;
+  updateForm: <K extends keyof FormValues>(field: K, value: FormValues[K]) => void;
 };
 
 export function UnimedCalculationIdentificationSection({
@@ -60,19 +44,12 @@ export function UnimedCalculationIdentificationSection({
             autoComplete="name"
             placeholder="Digite o nome completo"
             value={form.employeeName}
-            onChange={(event) =>
-              updateForm("employeeName", event.target.value)
-            }
+            onChange={event => updateForm("employeeName", event.target.value)}
             aria-invalid={Boolean(errors.employeeName)}
-            aria-describedby={
-              errors.employeeName ? "unimed-name-error" : undefined
-            }
+            aria-describedby={errors.employeeName ? "unimed-name-error" : undefined}
             className={panelFieldClass}
           />
-          <FieldError
-            id="unimed-name-error"
-            message={errors.employeeName}
-          />
+          <FieldError id="unimed-name-error" message={errors.employeeName} />
         </div>
         <div>
           <FieldLabel htmlFor="unimed-cpf" required>
@@ -86,9 +63,7 @@ export function UnimedCalculationIdentificationSection({
             placeholder="000.000.000-00"
             maxLength={14}
             value={form.cpf}
-            onChange={(event) =>
-              updateForm("cpf", formatCpf(event.target.value))
-            }
+            onChange={event => updateForm("cpf", formatCpf(event.target.value))}
             aria-invalid={Boolean(errors.cpf)}
             aria-describedby={errors.cpf ? "unimed-cpf-error" : undefined}
             className={panelFieldClass}

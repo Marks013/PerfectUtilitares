@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { dateRange } from "../dates";
 import { exportEscalaXlsx } from "../export/export";
 import { escalaInputSchema } from "../schema";
@@ -12,11 +12,15 @@ import type { EscalaAssignment, EscalaShift, EscalaWorkspace } from "../types";
 
 function shift(id: string, marks: [number, number, number, number]): EscalaShift {
   const [start, firstEnd, secondStart, end] = marks;
-  return { id, name: id, segments: [
-    { start, end: firstEnd, kind: "WORK" },
-    { start: firstEnd, end: secondStart, kind: "BREAK" },
-    { start: secondStart, end, kind: "WORK" },
-  ] };
+  return {
+    id,
+    name: id,
+    segments: [
+      { start, end: firstEnd, kind: "WORK" },
+      { start: firstEnd, end: secondStart, kind: "BREAK" },
+      { start: secondStart, end, kind: "WORK" },
+    ],
+  };
 }
 
 describe("prioridade dos horários do Excel sobre seleções datadas", () => {
@@ -29,29 +33,57 @@ describe("prioridade dos horários do Excel sobre seleções datadas", () => {
     const nextLong = shift("next-dated-9h", [480, 750, 930, 1200]);
     const shortMarks: TurnoClockMarks = ["09:00", "13:00", "14:00", "18:00"];
     const longMarks: TurnoClockMarks = ["08:00", "12:30", "15:30", "20:00"];
-    const locked = "2026-12-18", importedDates = dateRange("2026-12-16", "2026-12-19");
+    const locked = "2026-12-18",
+      importedDates = dateRange("2026-12-16", "2026-12-19");
     input.policy = { ...input.policy, calendarMode: "MANUAL", closedDates: [], holidayDates: [] };
     input.mixed42Sectors = ["Caixa"];
     input.shifts = [ordinaryShort, ordinaryLong, previous, nextShort, nextLong];
-    input.employees = [withManualShiftOverride({
-      ...newEmployee(42, [ordinaryShort.id, ordinaryLong.id]), id: "p1", registration: "0001",
-      name: "Pessoa sintética", sector: "Caixa", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED",
-    }, { catalogCode: 1510, shiftId: previous.id, markings: ["07:00", "11:00", "12:00", "16:00"],
-      effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-21" })];
-    input.assignments = dateRange("2026-12-14", "2026-12-21").map((date): EscalaAssignment => ({
-      employeeId: "p1", date, kind: "WORK", shiftId: previous.id, locked: date === locked,
-    }));
-    const current = materializeManualShiftOverrides(input), original = structuredClone(current);
+    input.employees = [
+      withManualShiftOverride(
+        {
+          ...newEmployee(42, [ordinaryShort.id, ordinaryLong.id]),
+          id: "p1",
+          registration: "0001",
+          name: "Pessoa sintética",
+          sector: "Caixa",
+          role: "Operador",
+          activeFrom: "2026-12-01",
+          scheduleMode: "TIMED",
+        },
+        { catalogCode: 1510, shiftId: previous.id, markings: ["07:00", "11:00", "12:00", "16:00"], effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-21" },
+      ),
+    ];
+    input.assignments = dateRange("2026-12-14", "2026-12-21").map(
+      (date): EscalaAssignment => ({
+        employeeId: "p1",
+        date,
+        kind: "WORK",
+        shiftId: previous.id,
+        locked: date === locked,
+      }),
+    );
+    const current = materializeManualShiftOverrides(input),
+      original = structuredClone(current);
     const source = structuredClone(current);
     source.scheduleWorkbookDates = importedDates;
-    source.assignments = source.assignments.map(day => importedDates.includes(day.date)
-      ? { ...day, shiftId: day.date === "2026-12-17" ? nextLong.id : nextShort.id, locked: false } : day);
-    const workspace: EscalaWorkspace = { id: "mixed-priority", revision: 1, status: "DRAFT", input: source,
-      canEdit: true, canPublish: false, updatedAt: "2026-12-01",
-      validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
-    const parts = unzipSync(exportEscalaXlsx(workspace, "both")), grid = "xl/worksheets/sheet1.xml";
-    const proposed = "Varia no mês: T1511 09:00-13:00 / 14:00-18:00 — Aplicado: 16/12/2026; 18/12/2026 a 19/12/2026"
-      + " | T1512 08:00-12:30 / 15:30-20:00 — Aplicado: 17/12/2026";
+    source.assignments = source.assignments.map(day =>
+      importedDates.includes(day.date) ? { ...day, shiftId: day.date === "2026-12-17" ? nextLong.id : nextShort.id, locked: false } : day,
+    );
+    const workspace: EscalaWorkspace = {
+      id: "mixed-priority",
+      revision: 1,
+      status: "DRAFT",
+      input: source,
+      canEdit: true,
+      canPublish: false,
+      updatedAt: "2026-12-01",
+      validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
+    };
+    const parts = unzipSync(exportEscalaXlsx(workspace, "both")),
+      grid = "xl/worksheets/sheet1.xml";
+    const proposed =
+      "Varia no mês: T1511 09:00-13:00 / 14:00-18:00 — Aplicado: 16/12/2026; 18/12/2026 a 19/12/2026" +
+      " | T1512 08:00-12:30 / 15:30-20:00 — Aplicado: 17/12/2026";
     const xml = strFromU8(parts[grid]);
     const changed = xml
       .replace(/<c r="[A-Z]+5"[^>]*><is><t[^>]*>ESCALAS_CLOCK_V1:[^<]+<\/t><\/is><\/c>/u, "")
@@ -67,7 +99,8 @@ describe("prioridade dos horários do Excel sobre seleções datadas", () => {
     ]);
 
     const plan = planScheduleWorkbook(current, rows, catalog);
-    const result = escalaInputSchema.parse(plan.input), person = result.employees[0];
+    const result = escalaInputSchema.parse(plan.input),
+      person = result.employees[0];
     expect(plan.manualClockChoices).toEqual([]);
     expect(plan.stats).toMatchObject({ clockChanges: 3, restChanges: 0, preserved: 1 });
     expect(person.shiftIds).toEqual([ordinaryShort.id, ordinaryLong.id]);
@@ -77,7 +110,11 @@ describe("prioridade dos horários do Excel sobre seleções datadas", () => {
       expect.objectContaining({ shiftId: nextLong.id, markings: longMarks, effectiveFrom: "2026-12-17", effectiveUntil: "2026-12-17" }),
       expect.objectContaining({ shiftId: nextShort.id, markings: shortMarks, effectiveFrom: "2026-12-19", effectiveUntil: "2026-12-19" }),
     ]);
-    for (const [date, expected] of [["2026-12-16", nextShort.id], ["2026-12-17", nextLong.id], ["2026-12-19", nextShort.id]]) {
+    for (const [date, expected] of [
+      ["2026-12-16", nextShort.id],
+      ["2026-12-17", nextLong.id],
+      ["2026-12-19", nextShort.id],
+    ]) {
       expect(result.assignments.find(day => day.date === date)).toMatchObject({ kind: "WORK", shiftId: expected, locked: false });
       expect(person.manualShiftByDate?.[date]).toBe(expected);
     }

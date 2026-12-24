@@ -1,22 +1,23 @@
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 
-const { checkRateLimit, findFirst, resolvePresenceSession } = vi.hoisted(() => ({
+const { checkRateLimit, resolvePresenceSession } = vi.hoisted(() => ({
   checkRateLimit: vi.fn(),
-  findFirst: vi.fn(),
   resolvePresenceSession: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
+vi.mock("@/lib/api/rate-limit", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkRateLimit,
 }));
 vi.mock("@/lib/presence/session", () => ({ resolvePresenceSession }));
-vi.mock("@/lib/prisma", () => ({ prisma: { presenceEvent: { findFirst } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { GET } from "./route";
 
+const findFirst = dbFake.models.PresenceEvent.first;
 const id = "cqlwjwfj9000008l4koflatch";
 const params = Promise.resolve({ eventSlug: "formatura", guestSlug: "convidado" });
 const url = "http://localhost/api/presenca/formatura/convidado/capa";
@@ -24,6 +25,7 @@ const url = "http://localhost/api/presenca/formatura/convidado/capa";
 describe("guest invitation cover route", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    dbFake.reset();
     resolvePresenceSession.mockResolvedValue({ sessionId: "session-1", eventId: "event-1" });
     checkRateLimit.mockReturnValue({ limited: false });
   });
@@ -31,7 +33,9 @@ describe("guest invitation cover route", () => {
   it("serves the currently linked cover from the guest session event and tenant", async () => {
     const bytes = await sharp({
       create: { width: 10, height: 10, channels: 3, background: "#5276ab" },
-    }).webp().toBuffer();
+    })
+      .webp()
+      .toBuffer();
     findFirst.mockResolvedValue({ tenantId: "tenant-1", coverPhoto: { tenantId: "tenant-1", bytes } });
     const request = new Request(`${url}?id=${id}`);
 

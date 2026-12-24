@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  dateOnlySchema,
-  unimedCalculationInputSchema,
-  unimedCompetencySchema,
-  unimedConfigurationSchema,
-} from "@/lib/unimed/schema";
+import { dateOnlySchema, unimedCalculationInputSchema, unimedCompetencySchema, unimedConfigurationSchema } from "@/lib/unimed/schema";
 
 describe("Unimed input schemas", () => {
   it("rejects impossible calendar dates", () => {
@@ -13,12 +8,8 @@ describe("Unimed input schemas", () => {
   });
 
   it("accepts only valid competencies", () => {
-    expect(
-      unimedCompetencySchema.safeParse({ year: 2026, month: 8 }).success,
-    ).toBe(true);
-    expect(
-      unimedCompetencySchema.safeParse({ year: 2026, month: 13 }).success,
-    ).toBe(false);
+    expect(unimedCompetencySchema.safeParse({ year: 2026, month: 8 }).success).toBe(true);
+    expect(unimedCompetencySchema.safeParse({ year: 2026, month: 13 }).success).toBe(false);
   });
 
   it("limits the calculation to six dependents", () => {

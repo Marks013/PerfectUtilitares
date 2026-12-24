@@ -12,18 +12,9 @@ export const ConfigFieldContext = createContext<{
   clear: (fieldId: string) => void;
 }>({ errors: {}, clear: () => undefined });
 
-export function FieldLabel({
-  htmlFor,
-  children,
-}: {
-  htmlFor: string;
-  children: React.ReactNode;
-}) {
+export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
   return (
-    <label
-      htmlFor={htmlFor}
-      className="mb-2 block text-xs font-black text-app-fg"
-    >
+    <label htmlFor={htmlFor} className="mb-2 block text-xs font-black text-app-fg">
       {children}
     </label>
   );
@@ -59,18 +50,14 @@ export function TextInput({
         disabled={disabled}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(event) => {
+        onChange={event => {
           validation.clear(id);
           onChange(event.target.value);
         }}
         className={`min-h-11 w-full rounded-xl border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg disabled:cursor-not-allowed disabled:opacity-70 ${error ? "border-app-coral ring-2 ring-app-danger-soft" : "border-app-border focus:border-app-teal"}`}
       />
       {error ? (
-        <p
-          id={`${id}-error`}
-          className="mt-1.5 text-xs font-bold text-app-danger-text"
-          role="alert"
-        >
+        <p id={`${id}-error`} className="mt-1.5 text-xs font-bold text-app-danger-text" role="alert">
           {error}
         </p>
       ) : null}
@@ -78,26 +65,13 @@ export function TextInput({
   );
 }
 
-export function DecimalInput({
-  id,
-  value,
-  onChange,
-  prefix = "R$",
-}: {
-  id: string;
-  value: string;
-  onChange: (value: string) => void;
-  prefix?: string;
-}) {
+export function DecimalInput({ id, value, onChange, prefix = "R$" }: { id: string; value: string; onChange: (value: string) => void; prefix?: string }) {
   const validation = useContext(ConfigFieldContext);
   const error = validation.errors[id];
   return (
     <>
       <div className="relative">
-        <span
-          className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-black text-app-fg"
-          aria-hidden="true"
-        >
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-black text-app-fg" aria-hidden="true">
           {prefix}
         </span>
         <input
@@ -108,7 +82,7 @@ export function DecimalInput({
           placeholder="0,00"
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${id}-error` : undefined}
-          onChange={(event) => {
+          onChange={event => {
             validation.clear(id);
             onChange(normalizeDecimalInput(event.target.value));
           }}
@@ -120,11 +94,7 @@ export function DecimalInput({
         />
       </div>
       {error ? (
-        <p
-          id={`${id}-error`}
-          className="mt-1.5 text-xs font-bold text-app-danger-text"
-          role="alert"
-        >
+        <p id={`${id}-error`} className="mt-1.5 text-xs font-bold text-app-danger-text" role="alert">
           {error}
         </p>
       ) : null}
@@ -132,27 +102,15 @@ export function DecimalInput({
   );
 }
 
-export function SectionHeading({
-  icon: Icon,
-  title,
-  description,
-}: {
-  icon: typeof Settings2;
-  title: string;
-  description: string;
-}) {
+function SectionHeading({ icon: Icon, title, description }: { icon: typeof Settings2; title: string; description: string }) {
   return (
     <div className="mb-5 flex items-start gap-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-surface-strong text-app-teal">
         <Icon className="size-5" aria-hidden="true" />
       </span>
       <div>
-        <h2 className="text-lg font-black text-app-fg">
-          {title}
-        </h2>
-        <p className="mt-1 text-sm text-app-muted">
-          {description}
-        </p>
+        <h2 className="text-lg font-black text-app-fg">{title}</h2>
+        <p className="mt-1 text-sm text-app-muted">{description}</p>
       </div>
     </div>
   );
@@ -184,14 +142,9 @@ export function ConfigSection({
     >
       <summary className="flex min-h-11 cursor-pointer list-none items-start justify-between gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-teal [&::-webkit-details-marker]:hidden">
         <SectionHeading icon={icon} title={title} description={description} />
-        <ChevronDown
-          className="mt-2 size-5 shrink-0 text-app-fg transition-transform group-open:rotate-180"
-          aria-hidden="true"
-        />
+        <ChevronDown className="mt-2 size-5 shrink-0 text-app-fg transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
-      <div className="min-w-0 border-t border-app-border pt-5">
-        {children}
-      </div>
+      <div className="min-w-0 border-t border-app-border pt-5">{children}</div>
     </details>
   );
 }

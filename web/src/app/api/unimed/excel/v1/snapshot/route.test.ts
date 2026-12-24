@@ -5,11 +5,10 @@ const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(),
   createSnapshot: vi.fn(),
   version: vi.fn(),
-  transaction: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/unimed/excel-device", () => ({
   authenticateUnimedExcelDevice: mocks.authenticate,
@@ -21,6 +20,7 @@ vi.mock("@/lib/unimed/excel-snapshot", () => ({
 }));
 
 import { GET, POST } from "@/app/api/unimed/excel/v1/snapshot/route";
+import { dbFake } from "@/test/db-fake";
 
 const snapshot = {
   schemaVersion: 1,
@@ -32,6 +32,7 @@ const snapshot = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   mocks.authenticate.mockResolvedValue({
     ok: true,
     deviceId: "device-1",
@@ -41,7 +42,6 @@ beforeEach(() => {
   });
   mocks.createSnapshot.mockResolvedValue(snapshot);
   mocks.version.mockResolvedValue(snapshot.snapshotVersion);
-  mocks.transaction.mockImplementation((callback) => callback({ transaction: true }));
 });
 
 describe("Unimed Excel snapshot API", () => {
@@ -57,13 +57,15 @@ describe("Unimed Excel snapshot API", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("etag")).toBe('"abc123"');
-    expect(response.headers.get("cache-control")).toBe(
-      "private, max-age=0, must-revalidate",
-    );
+    expect(response.headers.get("cache-control")).toBe("private, max-age=0, must-revalidate");
     await expect(response.json()).resolves.toEqual(snapshot);
     expect(mocks.createSnapshot).toHaveBeenCalledWith("tenant-1", {
-      db: { transaction: true }, scope: "CALCULATION", asOf: expect.any(Date), version: "abc123",
+      executor: expect.objectContaining({ orm: dbFake.db.orm }),
+      scope: "CALCULATION",
+      asOf: expect.any(Date),
+      version: "abc123",
     });
+    expect(dbFake.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead", timeout: 30_000 });
   });
 
   it("returns 304 when the local cache is current", async () => {

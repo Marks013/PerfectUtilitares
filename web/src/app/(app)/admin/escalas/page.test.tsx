@@ -4,8 +4,12 @@ import EscalasAdminPage from "./[[...secao]]/page";
 
 const state = vi.hoisted(() => ({ account: vi.fn(), context: vi.fn() }));
 vi.mock("next/navigation", () => ({
-  redirect: (to: string) => { throw new Error(`redirect:${to}`); },
-  notFound: () => { throw new Error("not-found"); },
+  redirect: (to: string) => {
+    throw new Error(`redirect:${to}`);
+  },
+  notFound: () => {
+    throw new Error("not-found");
+  },
 }));
 vi.mock("@/lib/escalas/access/account-precedence.server", () => ({ requireEscalaAccountSession: state.account }));
 vi.mock("@/lib/escalas/access/account-access-view.server", () => ({ getEscalaAccountClientAccess: state.context }));
@@ -20,11 +24,15 @@ describe("/admin/escalas", () => {
   });
 
   it("entrega ao administrador a seção pedida, com o acesso da conta", async () => {
-    for (const [path, section] of [[[], "equipe"], [["turnos"], "turnos"], [["operadores"], "operadores"]] as const) {
-      const page = await open(...path) as ReactElement<{ initialContext: unknown; children: ReactElement<{ section: string }> }>;
+    for (const [path, section] of [
+      [[], "equipe"],
+      [["turnos"], "turnos"],
+      [["operadores"], "operadores"],
+    ] as const) {
+      const page = (await open(...path)) as ReactElement<{ initialContext: unknown; children: ReactElement<{ children: ReactElement<{ section: string }> }> }>;
       expect(isValidElement(page)).toBe(true);
       expect(page.props.initialContext).toBe(administrator);
-      expect(page.props.children.props.section).toBe(section);
+      expect(page.props.children.props.children.props.section).toBe(section);
     }
   });
 

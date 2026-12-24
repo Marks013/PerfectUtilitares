@@ -1,22 +1,30 @@
 import { describe, expect, it } from "vitest";
-import {
-  decideEscalaPermission, ESCALA_CAPABILITIES, ESCALA_OPERATOR_CAPABILITIES,
-  type EscalaPermissionContext, type EscalaPrincipal,
-} from "./permissions";
+import { decideEscalaPermission, ESCALA_CAPABILITIES, ESCALA_OPERATOR_CAPABILITIES, type EscalaPermissionContext, type EscalaPrincipal } from "./permissions";
 
 type Account = Extract<EscalaPrincipal, { kind: "account" }>;
 type Operator = Extract<EscalaPrincipal, { kind: "operator" }>;
 const account = (role = "VIEWER", branchCode = "01"): Account => ({
-  kind: "account", id: "account-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR",
+  kind: "account",
+  id: "account-a",
+  tenantId: "tenant-a",
+  status: "ACTIVE",
+  role: "OPERATOR",
   branchGrants: [{ tenantId: "tenant-a", userId: "account-a", branchCode, role }],
 });
 const operator = (capabilities: readonly string[] = ESCALA_OPERATOR_CAPABILITIES): Operator => ({
-  kind: "operator", id: "operator-a", tenantId: "tenant-a", active: true,
+  kind: "operator",
+  id: "operator-a",
+  tenantId: "tenant-a",
+  active: true,
   branchGrants: [{ tenantId: "tenant-a", operatorId: "operator-a", branchCode: "01", active: true, capabilities }],
 });
 const admin = (): Account => ({ ...account(), role: "ADMIN", branchGrants: [] });
 const context = (principal: EscalaPrincipal | null, overrides: Partial<EscalaPermissionContext> = {}): EscalaPermissionContext => ({
-  mode: "SCOPED", tenantId: "tenant-a", branchCode: "01", principal, ...overrides,
+  mode: "SCOPED",
+  tenantId: "tenant-a",
+  branchCode: "01",
+  principal,
+  ...overrides,
 });
 const allowed = (principal: EscalaPrincipal | null, capability: string, overrides: Partial<EscalaPermissionContext> = {}) =>
   decideEscalaPermission(context(principal, overrides), capability).allowed;
@@ -38,10 +46,14 @@ describe("Escalas permission foundation", () => {
   it("requires an active server-resolved identity", () => {
     expect(decideEscalaPermission(context(null), "workspace.read").allowed).toBe(false);
     for (const principal of [
-      { ...admin(), status: "BLOCKED" }, { ...admin(), status: "BANNED" },
-      { ...admin(), status: "unknown" }, { ...operator(), active: false },
-      { ...operator(), id: "" }, { ...account(), role: "UNKNOWN" },
-    ]) expect(allowed(principal, "workspace.read")).toBe(false);
+      { ...admin(), status: "BLOCKED" },
+      { ...admin(), status: "BANNED" },
+      { ...admin(), status: "unknown" },
+      { ...operator(), active: false },
+      { ...operator(), id: "" },
+      { ...account(), role: "UNKNOWN" },
+    ])
+      expect(allowed(principal, "workspace.read")).toBe(false);
   });
 
   it("keeps ADMIN_ONLY closed for every non-administrative channel and legacy role", () => {
@@ -78,7 +90,16 @@ describe("Escalas permission foundation", () => {
 
   it("rejects privileged capabilities injected into an operator grant", () => {
     const principal = operator(ESCALA_CAPABILITIES);
-    for (const capability of ["workspace.unlock", "workspace.reopen", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"]) {
+    for (const capability of [
+      "workspace.unlock",
+      "workspace.reopen",
+      "workspace.delete",
+      "import.manage",
+      "export.integration",
+      "report.analytics",
+      "settings.manage",
+      "access.manage",
+    ]) {
       expect(allowed(principal, capability)).toBe(false);
     }
     expect(allowed({ ...principal, role: "ADMIN" } as Operator, "access.manage")).toBe(false);
@@ -87,23 +108,29 @@ describe("Escalas permission foundation", () => {
   it("does not union grants from other people, tenants or branches", () => {
     const principal = operator([]);
     const grant = operator().branchGrants[0];
-    const polluted: Operator = { ...principal, branchGrants: [
-      ...principal.branchGrants, { ...grant, operatorId: "someone-else" },
-      { ...grant, tenantId: "tenant-b" }, { ...grant, branchCode: "02" },
-    ] };
+    const polluted: Operator = {
+      ...principal,
+      branchGrants: [...principal.branchGrants, { ...grant, operatorId: "someone-else" }, { ...grant, tenantId: "tenant-b" }, { ...grant, branchCode: "02" }],
+    };
     expect(allowed(polluted, "workspace.save")).toBe(false);
     const viewer = account();
     const elevated = { ...viewer.branchGrants[0], role: "APPROVER" };
-    expect(allowed({ ...viewer, branchGrants: [
-      ...viewer.branchGrants, { ...elevated, userId: "someone-else" }, { ...elevated, tenantId: "tenant-b" },
-    ] }, "workspace.publish")).toBe(false);
+    expect(
+      allowed(
+        { ...viewer, branchGrants: [...viewer.branchGrants, { ...elevated, userId: "someone-else" }, { ...elevated, tenantId: "tenant-b" }] },
+        "workspace.publish",
+      ),
+    ).toBe(false);
   });
 
   it("rejects ambiguous canonical grants instead of choosing the most privileged one", () => {
     const principal = account();
-    expect(decideEscalaPermission(context({ ...principal, branchGrants: [
-      ...principal.branchGrants, { ...principal.branchGrants[0], branchCode: "001", role: "APPROVER" },
-    ] }), "workspace.publish")).toEqual({ allowed: false, reason: "AMBIGUOUS_GRANT" });
+    expect(
+      decideEscalaPermission(
+        context({ ...principal, branchGrants: [...principal.branchGrants, { ...principal.branchGrants[0], branchCode: "001", role: "APPROVER" }] }),
+        "workspace.publish",
+      ),
+    ).toEqual({ allowed: false, reason: "AMBIGUOUS_GRANT" });
     const op = operator();
     expect(allowed({ ...op, branchGrants: [...op.branchGrants, { ...op.branchGrants[0], active: false }] }, "workspace.save")).toBe(false);
   });
@@ -126,7 +153,16 @@ describe("Escalas permission foundation", () => {
   it("maps PLANNER operational actions without legacy administrative privileges", () => {
     const planner = account("PLANNER");
     for (const capability of ESCALA_OPERATOR_CAPABILITIES) expect(allowed(planner, capability)).toBe(true);
-    for (const capability of ["workspace.unlock", "workspace.reopen", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"]) {
+    for (const capability of [
+      "workspace.unlock",
+      "workspace.reopen",
+      "workspace.delete",
+      "import.manage",
+      "export.integration",
+      "report.analytics",
+      "settings.manage",
+      "access.manage",
+    ]) {
       expect(allowed(planner, capability)).toBe(false);
     }
   });

@@ -1,14 +1,7 @@
 import { compare } from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  readJsonBody,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforcePersistentRateLimit, jsonError, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import {
   createReajusteModuleSession,
   getReajusteModuleSession,
@@ -17,9 +10,7 @@ import {
   revokeReajusteModuleSessionCookie,
 } from "@/lib/reajuste-salarial/access-session";
 
-const unlockSchema = z
-  .object({ password: z.string().min(1).max(72) })
-  .strict();
+const unlockSchema = z.object({ password: z.string().min(1).max(72) }).strict();
 const bcryptHash = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 
 function configuredStandardPasswordHash() {
@@ -30,11 +21,7 @@ function configuredStandardPasswordHash() {
 export async function GET() {
   const session = await getReajusteModuleSession();
   if (!session) {
-    return jsonError(
-      401,
-      "REAJUSTE_ACCESS_REQUIRED",
-      "Digite a senha padrão do módulo para continuar.",
-    );
+    return jsonError(401, "REAJUSTE_ACCESS_REQUIRED", "Digite a senha padrão do módulo para continuar.");
   }
   const response = NextResponse.json({
     access: {
@@ -67,27 +54,15 @@ export async function POST(request: Request) {
   if (!body.ok) return body.response;
   const parsed = unlockSchema.safeParse(body.data);
   if (!parsed.success || Buffer.byteLength(parsed.data.password, "utf8") > 72) {
-    return jsonError(
-      400,
-      "REAJUSTE_PASSWORD_INVALID",
-      "Informe uma senha válida.",
-    );
+    return jsonError(400, "REAJUSTE_PASSWORD_INVALID", "Informe uma senha válida.");
   }
 
   const hash = configuredStandardPasswordHash();
   if (!hash) {
-    return jsonError(
-      503,
-      "REAJUSTE_ACCESS_NOT_CONFIGURED",
-      "O acesso ao módulo ainda não foi configurado.",
-    );
+    return jsonError(503, "REAJUSTE_ACCESS_NOT_CONFIGURED", "O acesso ao módulo ainda não foi configurado.");
   }
   if (!(await compare(parsed.data.password, hash))) {
-    return jsonError(
-      401,
-      "REAJUSTE_PASSWORD_INCORRECT",
-      "Senha incorreta. Use a senha padrão do módulo Reajuste.",
-    );
+    return jsonError(401, "REAJUSTE_PASSWORD_INCORRECT", "Senha incorreta. Use a senha padrão do módulo Reajuste.");
   }
 
   try {
@@ -99,19 +74,11 @@ export async function POST(request: Request) {
         expiresAt: session.expiresAt,
       },
     });
-    response.cookies.set(
-      REAJUSTE_ACCESS_COOKIE,
-      session.value,
-      reajusteSessionCookieOptions(session.maxAgeSeconds),
-    );
+    response.cookies.set(REAJUSTE_ACCESS_COOKIE, session.value, reajusteSessionCookieOptions(session.maxAgeSeconds));
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch {
-    return jsonError(
-      503,
-      "REAJUSTE_ACCESS_UNAVAILABLE",
-      "Não foi possível liberar o módulo agora. Tente novamente.",
-    );
+    return jsonError(503, "REAJUSTE_ACCESS_UNAVAILABLE", "Não foi possível liberar o módulo agora. Tente novamente.");
   }
 }
 
@@ -122,17 +89,13 @@ export async function DELETE(request: Request) {
   const cookieValue = request.headers
     .get("cookie")
     ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${REAJUSTE_ACCESS_COOKIE}=`))
+    .map(part => part.trim())
+    .find(part => part.startsWith(`${REAJUSTE_ACCESS_COOKIE}=`))
     ?.slice(REAJUSTE_ACCESS_COOKIE.length + 1);
   await revokeReajusteModuleSessionCookie(cookieValue);
 
   const response = NextResponse.json({ revoked: true });
-  response.cookies.set(
-    REAJUSTE_ACCESS_COOKIE,
-    "",
-    reajusteSessionCookieOptions(0),
-  );
+  response.cookies.set(REAJUSTE_ACCESS_COOKIE, "", reajusteSessionCookieOptions(0));
   response.headers.set("Cache-Control", "no-store");
   return response;
 }

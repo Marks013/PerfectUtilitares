@@ -10,9 +10,7 @@ async function hasCurrentSiteCookie() {
 
   // Match Auth.js's session-cookie namespace using the same public URL/protocol.
   const authUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
-  const protocol = authUrl
-    ? new URL(authUrl).protocol
-    : requestHeaders.get("x-forwarded-proto") ?? "https";
+  const protocol = authUrl ? new URL(authUrl).protocol : (requestHeaders.get("x-forwarded-proto") ?? "https");
   const account = await getToken({
     // Only a genuine site cookie is evidence. Do not consider Authorization headers.
     req: { headers: new Headers({ cookie }) },
@@ -24,7 +22,7 @@ async function hasCurrentSiteCookie() {
 
 export async function requireEscalaAccountSession() {
   const account = await requireSession();
-  if (!account.ok && account.response.status === 401 && await hasCurrentSiteCookie()) {
+  if (!account.ok && account.response.status === 401 && (await hasCurrentSiteCookie())) {
     return {
       ok: false as const,
       response: jsonError(

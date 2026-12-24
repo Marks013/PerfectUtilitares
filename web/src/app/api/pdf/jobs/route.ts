@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@/generated/prisma/client";
 import {
   enforceSharedRateLimit,
   jsonError,
@@ -9,11 +8,9 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import type { ModelFields } from "@/lib/db";
 import { getPdfOwnerContext, getPdfPrincipal, refreshPdfGuestAccess } from "@/lib/pdf/access";
-import {
-  createPdfDraftWithCapacity,
-  PdfPublicCapacityError,
-} from "@/lib/pdf/capacity";
+import { createPdfDraftWithCapacity, PdfPublicCapacityError } from "@/lib/pdf/capacity";
 import { getPdfJobExpiry } from "@/lib/pdf/constants";
 import { PDF_COMPRESSION_PROTOCOL_REVISION } from "@/lib/pdf/compression-types";
 import { pdfJobCreateSchema } from "@/lib/pdf/schema";
@@ -53,12 +50,7 @@ export async function POST(request: Request) {
 
   const parsed = pdfJobCreateSchema.safeParse(body.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "INVALID_PDF_JOB",
-      "Revise a ferramenta e as opções selecionadas.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "INVALID_PDF_JOB", "Revise a ferramenta e as opções selecionadas.", zodIssueDetails(parsed.error));
   }
 
   try {
@@ -74,12 +66,9 @@ export async function POST(request: Request) {
           ? ({
               ...(parsed.data.options ?? {}),
               sourceRevision:
-                process.env.SOURCE_REVISION &&
-                process.env.SOURCE_REVISION !== "unknown"
-                  ? process.env.SOURCE_REVISION
-                  : PDF_COMPRESSION_PROTOCOL_REVISION,
-            } as Prisma.InputJsonValue)
-          : (parsed.data.options as Prisma.InputJsonValue | undefined),
+                process.env.SOURCE_REVISION && process.env.SOURCE_REVISION !== "unknown" ? process.env.SOURCE_REVISION : PDF_COMPRESSION_PROTOCOL_REVISION,
+            } as ModelFields["PdfJob"]["options"])
+          : (parsed.data.options as ModelFields["PdfJob"]["options"] | undefined),
       expiresAt: getPdfJobExpiry(),
     });
 

@@ -4,14 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Area } from "react-easy-crop";
 import { getPendingFaceCropInitialization } from "@/lib/photos/editor-crop";
 import { createFaceCropArea } from "@/lib/photos/face-crop";
-import {
-  detectFaceInFrame,
-  loadImage,
-  PHOTO_ASPECT,
-  getEditorState,
-  getFileKey,
-  type EditorState,
-} from "./photo-3x4-workspace-model";
+import { detectFaceInFrame, loadImage, PHOTO_ASPECT, getEditorState, getFileKey, type EditorState } from "./photo-3x4-workspace-model";
 import type { Dispatch, SetStateAction } from "react";
 import { PhotoWorkspaceError, type WorkPreview, type WorkProgress } from "./photo-3x4-workspace-model";
 import type { usePhotoEditor } from "./use-photo-editor";
@@ -57,15 +50,12 @@ export function usePhotoFaceDetection({
     setIsDetectingBatchFaces(false);
   }
   function waitForPaint() {
-    return new Promise<void>((resolve) => {
+    return new Promise<void>(resolve => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     });
   }
 
-  async function createFaceDetectionCrop(
-    file: File,
-    previewUrlForFile?: string,
-  ) {
+  async function createFaceDetectionCrop(file: File, previewUrlForFile?: string) {
     const results = await detectFaceInFrame(file, 12_000);
     const detection = results.detections[0];
     if (!detection) {
@@ -86,29 +76,17 @@ export function usePhotoFaceDetection({
       throw new PhotoWorkspaceError("Não foi possível calcular o tamanho da foto detectada.");
     }
 
-    return createFaceCropArea(
-      detection.boundingBox,
-      imageWidth,
-      imageHeight,
-      PHOTO_ASPECT,
-    );
+    return createFaceCropArea(detection.boundingBox, imageWidth, imageHeight, PHOTO_ASPECT);
   }
 
-  function createDetectedEditorState(
-    key: string,
-    area: Area,
-  ): Partial<EditorState> {
+  function createDetectedEditorState(key: string, area: Area): Partial<EditorState> {
     const nextState: Partial<EditorState> = {
       cropMode: "manual",
       croppedArea: area,
       pendingFaceArea: area,
     };
 
-    if (
-      cropGeometry.key === key &&
-      cropGeometry.mediaSize &&
-      cropGeometry.cropSize
-    ) {
+    if (cropGeometry.key === key && cropGeometry.mediaSize && cropGeometry.cropSize) {
       const initialCrop = getPendingFaceCropInitialization({
         selectedKey: key,
         cropMode: "manual",
@@ -127,9 +105,7 @@ export function usePhotoFaceDetection({
 
   async function detectFace() {
     if (!previewUrl || !selectedFile || !selectedKey) {
-      setFaceStatus(
-        "Selecione uma foto primeiro para usar a detecção de rosto.",
-      );
+      setFaceStatus("Selecione uma foto primeiro para usar a detecção de rosto.");
       return;
     }
     if (isDetectingFace) {
@@ -154,16 +130,10 @@ export function usePhotoFaceDetection({
     if (operationId !== operation.current) return;
 
     try {
-      const area = await createFaceDetectionCrop(
-        detectionFile,
-        detectionPreviewUrl,
-      );
+      const area = await createFaceDetectionCrop(detectionFile, detectionPreviewUrl);
       if (operationId !== operation.current) return;
       clearResults();
-      setEditorStateForKey(
-        detectionKey,
-        createDetectedEditorState(detectionKey, area),
-      );
+      setEditorStateForKey(detectionKey, createDetectedEditorState(detectionKey, area));
       setWorkProgress({
         kind: "detect",
         current: 1,
@@ -177,9 +147,7 @@ export function usePhotoFaceDetection({
       setWorkProgress(null);
       setWorkPreview(null);
       setFaceStatus(
-        error instanceof PhotoWorkspaceError
-          ? error.message
-          : "Não foi possível usar a detecção de rosto. Tente novamente ou ajuste o recorte manualmente.",
+        error instanceof PhotoWorkspaceError ? error.message : "Não foi possível usar a detecção de rosto. Tente novamente ou ajuste o recorte manualmente.",
       );
     } finally {
       if (operationId === operation.current) {
@@ -229,9 +197,7 @@ export function usePhotoFaceDetection({
           label: "Auto-detecção em lote",
           detail: file.name,
         });
-        setFaceStatus(
-          `Detectando rostos em lote: ${index + 1}/${files.length} - ${file.name}`,
-        );
+        setFaceStatus(`Detectando rostos em lote: ${index + 1}/${files.length} - ${file.name}`);
 
         try {
           const area = await createFaceDetectionCrop(file, previewForFile?.url);

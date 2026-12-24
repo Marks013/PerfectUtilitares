@@ -4,7 +4,7 @@ import { applyReplacement, downloadBytes, ensureSyntheticFpre136Clock, isImportR
 import type { ImportSyncPreviewResult } from "../src/lib/escalas/imports/import-sync-contracts";
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
@@ -55,7 +55,7 @@ test("opens the civil and payroll drafts for one closing month without duplicati
     await expect(createForm.getByText(periodMode === "PAYROLL_21_20" ? payrollDates : civilDates, { exact: true })).toBeVisible();
     const [response] = await Promise.all([
       page.waitForResponse(response => {
-        if (response.request().method() !== "POST" || new URL(response.url()).pathname !== "/api/escalas") return false;
+        if (response.request().method() !== "POST" || new URL(response.url()).pathname !== "/api/escalas/criacao") return false;
         const command = response.request().postDataJSON();
         return command?.action === "CREATE_MONTH" && command.branchCode === branch && command.month === month && command.periodMode === periodMode;
       }),
@@ -125,7 +125,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética E2E");
   await fillPlanningCreationMonth(page, "2026-11");
   const creating = page.waitForResponse(response => {
-    if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
+    if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas/criacao")) return false;
     const request = response.request().postDataJSON();
     return request?.action === "CREATE_MONTH" && request.branchCode === branch && request.month === "2026-11";
   });
@@ -155,7 +155,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     if (!ana || !bruno) throw new Error("Synthetic import did not preserve registrations");
     const origin = new URL(page.url()).origin;
     // A saved draft is seeded through the real API. No solver or authentication response is mocked.
-    const preparing = await page.request.post("/api/escalas", {
+    const preparing = await page.request.post("/api/escalas/rascunho", {
       headers: { origin }, data: { action: "SAVE", id: imported.id, expectedRevision: imported.revision,
         input: { ...imported.input,
           demands: [{ id: "e2e-required", date: "2026-11-03", sector: "Padaria", start: 480, end: 600, minimum: 1 }],
@@ -208,7 +208,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     await page.getByLabel("Data para a troca", { exact: true }).selectOption("2026-11-03");
     await page.getByRole("button", { name: "Conferir troca", exact: true }).click();
     const savingSwap = page.waitForResponse((response) => response.request().method() === "POST"
-      && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "SAVE"
+      && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "SAVE"
       && response.request().postDataJSON()?.id === imported.id);
     await page.getByRole("button", { name: /^(Confirmar alteração|Aplicar com conflitos ao rascunho)$/ }).click();
     await expect(anaCell.locator("span").first()).toHaveText("F");
@@ -270,7 +270,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Supermercado sintético E2E");
   await fillPlanningCreationMonth(page, "2026-11");
   const creating = page.waitForResponse(response => {
-    if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
+    if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas/criacao")) return false;
     const request = response.request().postDataJSON();
     return request?.action === "CREATE_MONTH" && request.branchCode === branch && request.month === "2026-11";
   });
@@ -327,7 +327,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   await openEscalasArea(page, "generate");
   await journey.selectOption("40");
   await expect(page.getByText("08:00", { exact: true })).toBeVisible();
-  const generating = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE" && response.request().postDataJSON()?.id === created.id, { timeout: 40_000 });
+  const generating = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE" && response.request().postDataJSON()?.id === created.id, { timeout: 40_000 });
   await page.getByRole("button", { name: "Gerar escala e horários", exact: true }).click();
   const generatedResponse = await generating;
   expect(generatedResponse.status()).toBe(200);
@@ -366,7 +366,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   };
   expectShortClockAndRest(generated.result.assignments);
   await expect(page.getByRole("heading", { name: "Proposta pronta para revisão", exact: true })).toBeVisible();
-  const saving = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === created.id);
+  const saving = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === created.id);
   await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
     .getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
@@ -432,7 +432,7 @@ test("the December upgrade limits the draft to the month and preserves its legac
     { employeeId: "synthetic-calendar-person", date: "2026-12-06", kind: "OFF", locked: true },
     { employeeId: "synthetic-calendar-person", date: "2027-01-03", kind: "ABSENCE" },
   ];
-  const createdResponse = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "CREATE", input: source } });
+  const createdResponse = await page.request.post("/api/escalas/criacao", { headers: { origin }, data: { action: "CREATE", input: source } });
   expect(createdResponse.status()).toBe(201);
   const original: EscalaWorkspace = await createdResponse.json();
   let upgraded: EscalaWorkspace | undefined;
@@ -442,7 +442,7 @@ test("the December upgrade limits the draft to the month and preserves its legac
     const action = page.getByRole("button", { name: "Criar rascunho só deste mês", exact: true });
     await expect(action).toBeEnabled();
     const responsePromise = page.waitForResponse(response => response.request().method() === "POST"
-      && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "UPGRADE_CALENDAR"
+      && response.url().endsWith("/api/escalas/criacao") && response.request().postDataJSON()?.action === "UPGRADE_CALENDAR"
       && response.request().postDataJSON()?.id === original.id && response.request().postDataJSON()?.expectedRevision === original.revision);
     await action.click();
     const response = await responsePromise;
@@ -466,14 +466,14 @@ test("the December upgrade limits the draft to the month and preserves its legac
     const client = structuredClone(upgraded.input); client.employees[0].planningFuture = [];
     // The server restores the legacy boundary. With no other changes this is an idempotent save.
     const request = { action: "SAVE", id: upgraded.id, expectedRevision: upgraded.revision, input: client };
-    const unchangedSave = await page.request.post("/api/escalas", { headers: { origin }, data: request });
+    const unchangedSave = await page.request.post("/api/escalas/rascunho", { headers: { origin }, data: request });
     expect(unchangedSave.status()).toBe(200);
     const preserved: EscalaWorkspace = await unchangedSave.json();
     expect(preserved.revision).toBe(upgraded.revision);
     expect(preserved.input).toEqual(upgraded.input);
 
     client.employees[0].name = "Pessoa sintética revisada";
-    const savedResponse = await page.request.post("/api/escalas", { headers: { origin }, data: request });
+    const savedResponse = await page.request.post("/api/escalas/rascunho", { headers: { origin }, data: request });
     expect(savedResponse.status()).toBe(200);
     const saved: EscalaWorkspace = await savedResponse.json();
     expect(saved.revision).toBe(upgraded.revision + 1);

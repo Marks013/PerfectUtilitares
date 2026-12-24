@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type {
-  ParsedAddress,
-  ParsedBeneficiary,
-  ParsedInvoiceItem,
-} from "@/lib/unimed/importer";
+import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem } from "@/lib/unimed/importer";
 import { reconcileUnimedSources } from "@/lib/unimed/reconcile";
 
 const emptyAddress = {
@@ -17,12 +13,7 @@ const emptyAddress = {
   pis: null,
 };
 
-function beneficiary(
-  sourceKey: string,
-  fullName: string,
-  category: "HOLDER" | "DEPENDENT",
-  cpf: string,
-): ParsedBeneficiary {
+function beneficiary(sourceKey: string, fullName: string, category: "HOLDER" | "DEPENDENT", cpf: string): ParsedBeneficiary {
   return {
     sourceKey,
     branchCode: "MATRIZ",
@@ -40,9 +31,7 @@ function beneficiary(
   };
 }
 
-function invoice(
-  overrides: Partial<ParsedInvoiceItem> = {},
-): ParsedInvoiceItem {
+function invoice(overrides: Partial<ParsedInvoiceItem> = {}): ParsedInvoiceItem {
   return {
     sourceKey: "MATRIZ.csv:2",
     branchCode: "MATRIZ",
@@ -65,10 +54,7 @@ function invoice(
 
 describe("Unimed source reconciliation", () => {
   it("links dependents, add-ons, invoice items and current addresses", () => {
-    const beneficiaries = [
-      beneficiary("H1", "Titular Exemplo", "HOLDER", "52998224725"),
-      beneficiary("D1", "Dependente Exemplo", "DEPENDENT", "11144477735"),
-    ];
+    const beneficiaries = [beneficiary("H1", "Titular Exemplo", "HOLDER", "52998224725"), beneficiary("D1", "Dependente Exemplo", "DEPENDENT", "11144477735")];
     const invoiceItems: ParsedInvoiceItem[] = [
       {
         sourceKey: "MATRIZ.csv:2",
@@ -110,15 +96,9 @@ describe("Unimed source reconciliation", () => {
       },
     ];
 
-    const result = reconcileUnimedSources(
-      beneficiaries,
-      invoiceItems,
-      addresses,
-    );
-    const dependent = result.beneficiaries.find(
-      (item) => item.sourceKey === "D1",
-    );
-    const holder = result.beneficiaries.find((item) => item.sourceKey === "H1");
+    const result = reconcileUnimedSources(beneficiaries, invoiceItems, addresses);
+    const dependent = result.beneficiaries.find(item => item.sourceKey === "D1");
+    const holder = result.beneficiaries.find(item => item.sourceKey === "H1");
 
     expect(dependent).toMatchObject({
       holderSourceKey: "H1",
@@ -141,12 +121,7 @@ describe("Unimed source reconciliation", () => {
   });
 
   it("uses a unique registration within the branch when CPF is absent", () => {
-    const person = beneficiary(
-      "H1",
-      "Pessoa Cadastrada",
-      "HOLDER",
-      "52998224725",
-    );
+    const person = beneficiary("H1", "Pessoa Cadastrada", "HOLDER", "52998224725");
     person.registration = "200";
 
     const result = reconcileUnimedSources(
@@ -165,12 +140,7 @@ describe("Unimed source reconciliation", () => {
 
   it("prioritizes CPF and never redirects a match through conflicting registration", () => {
     const first = beneficiary("H1", "Pessoa CPF", "HOLDER", "52998224725");
-    const second = beneficiary(
-      "H2",
-      "Pessoa Matrícula",
-      "HOLDER",
-      "11144477735",
-    );
+    const second = beneficiary("H2", "Pessoa Matrícula", "HOLDER", "11144477735");
     first.registration = "100";
     second.registration = "200";
 
@@ -227,9 +197,7 @@ describe("Unimed source reconciliation", () => {
 
     expect(result.invoiceItems[0].beneficiarySourceKey).toBeNull();
     expect(result.information.addressOnlyRows).toBe(1);
-    expect(result.beneficiaries[0].address.addressLine).not.toBe(
-      "Rua sem chave segura",
-    );
+    expect(result.beneficiaries[0].address.addressLine).not.toBe("Rua sem chave segura");
   });
 
   it("does not use an ambiguous registration or duplicated CPF", () => {
@@ -290,9 +258,7 @@ describe("Unimed source reconciliation", () => {
       [],
     );
 
-    expect(result.invoiceItems.map((item) => item.beneficiarySourceKey)).toEqual(
-      [null, "H3", null],
-    );
+    expect(result.invoiceItems.map(item => item.beneficiarySourceKey)).toEqual([null, "H3", null]);
     expect(result.warningDetails.unmatchedInvoiceItems).toMatchObject([
       { sourceKey: "missing", reason: "REGISTRATION_NOT_FOUND" },
       { sourceKey: "ambiguous", reason: "REGISTRATION_AMBIGUOUS" },
@@ -306,11 +272,7 @@ describe("Unimed source reconciliation", () => {
 
     const result = reconcileUnimedSources(
       [unnamed, unresolved, missing],
-      [
-        invoice({ cpf: unresolved.cpf, holderName: "Titular não cadastrado" }),
-        invoice({ cpf: unresolved.cpf }),
-        invoice({ cpf: unnamed.cpf }),
-      ],
+      [invoice({ cpf: unresolved.cpf, holderName: "Titular não cadastrado" }), invoice({ cpf: unresolved.cpf }), invoice({ cpf: unnamed.cpf })],
       [],
     );
 
@@ -370,18 +332,8 @@ describe("Unimed source reconciliation", () => {
   });
 
   it("does not attach an address when registration is duplicated", () => {
-    const first = beneficiary(
-      "H1",
-      "Pessoa da Matriz",
-      "HOLDER",
-      "52998224725",
-    );
-    const second = beneficiary(
-      "H2",
-      "Pessoa de Outra Loja",
-      "HOLDER",
-      "11144477735",
-    );
+    const first = beneficiary("H1", "Pessoa da Matriz", "HOLDER", "52998224725");
+    const second = beneficiary("H2", "Pessoa de Outra Loja", "HOLDER", "11144477735");
     first.registration = "100";
     second.registration = "100";
     second.branchCode = "ANCHIETA";
@@ -406,78 +358,52 @@ describe("Unimed source reconciliation", () => {
     );
 
     expect(result.information.addressOnlyRows).toBe(1);
-    expect(
-      result.beneficiaries.every(
-        (item) => item.address.addressLine !== "Rua Incorreta",
-      ),
-    ).toBe(true);
+    expect(result.beneficiaries.every(item => item.address.addressLine !== "Rua Incorreta")).toBe(true);
   });
 
   it("links a dependent by the holder registration when the invoice omits the holder", () => {
-    const holder = beneficiary(
-      "H1",
-      "Titular Exemplo",
-      "HOLDER",
-      "52998224725",
-    );
+    const holder = beneficiary("H1", "Titular Exemplo", "HOLDER", "52998224725");
     holder.registration = "4689";
-    const dependent = beneficiary(
-      "D1",
-      "Dependente Novo",
-      "DEPENDENT",
-      "11144477735",
-    );
+    const dependent = beneficiary("D1", "Dependente Novo", "DEPENDENT", "11144477735");
     dependent.registration = "4689";
 
     const result = reconcileUnimedSources([holder, dependent], [], []);
 
-    expect(
-      result.beneficiaries.find((item) => item.sourceKey === "D1"),
-    ).toMatchObject({ holderSourceKey: "H1" });
+    expect(result.beneficiaries.find(item => item.sourceKey === "D1")).toMatchObject({ holderSourceKey: "H1" });
     expect(result.warnings.unmatchedDependents).toBe(0);
     expect(result.information.dependentsLinkedByRegistration).toBe(1);
   });
 
   it("reuses the immediately previous competency link when the current invoice has no holder reference", () => {
-    const holder = beneficiary(
-      "H-CURRENT",
-      "Titular Exemplo",
-      "HOLDER",
-      "52998224725",
-    );
+    const holder = beneficiary("H-CURRENT", "Titular Exemplo", "HOLDER", "52998224725");
     holder.registration = "4689";
-    const dependent = beneficiary(
-      "D-CURRENT",
-      "Martina Evangelista da Costa",
-      "DEPENDENT",
-      "11144477735",
-    );
+    const dependent = beneficiary("D-CURRENT", "Martina Evangelista da Costa", "DEPENDENT", "11144477735");
     dependent.registration = "D-2026";
 
-    const result = reconcileUnimedSources([holder, dependent], [], [], [
-      {
-        dependent: {
-          branchCode: "MATRIZ",
-          registration: "D-2025",
-          cpf: "11144477735",
-          fullName: "Martina Evangelista da Costa",
+    const result = reconcileUnimedSources(
+      [holder, dependent],
+      [],
+      [],
+      [
+        {
+          dependent: {
+            branchCode: "MATRIZ",
+            registration: "D-2025",
+            cpf: "11144477735",
+            fullName: "Martina Evangelista da Costa",
+          },
+          holder: {
+            branchCode: "MATRIZ",
+            registration: "4689",
+            cpf: "52998224725",
+            fullName: "Titular Exemplo",
+          },
         },
-        holder: {
-          branchCode: "MATRIZ",
-          registration: "4689",
-          cpf: "52998224725",
-          fullName: "Titular Exemplo",
-        },
-      },
-    ]);
+      ],
+    );
 
-    expect(
-      result.beneficiaries.find((item) => item.sourceKey === "D-CURRENT"),
-    ).toMatchObject({ holderSourceKey: "H-CURRENT" });
+    expect(result.beneficiaries.find(item => item.sourceKey === "D-CURRENT")).toMatchObject({ holderSourceKey: "H-CURRENT" });
     expect(result.warnings.unmatchedDependents).toBe(0);
-    expect(
-      result.information.dependentsLinkedFromPreviousCompetency,
-    ).toBe(1);
+    expect(result.information.dependentsLinkedFromPreviousCompetency).toBe(1);
   });
-
 });

@@ -14,11 +14,7 @@ export const metadata = {
   title: "Entrar",
 };
 
-export default async function LoginPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ callbackUrl?: string; error?: string; code?: string }>;
-}) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string; error?: string; code?: string }> }) {
   const session = await auth();
   if (session?.user.status === "ACTIVE") {
     redirect("/dashboard");
@@ -30,35 +26,37 @@ export default async function LoginPage({
     missing: "Informe o e-mail e a senha para acessar o sistema.",
     email: "Informe um e-mail válido, como nome@empresa.com.",
     password: "Informe sua senha.",
-    rate:
-      "Muitas tentativas de acesso. Aguarde alguns minutos e tente novamente.",
-    unavailable:
-      "O acesso está temporariamente indisponível. Aguarde alguns instantes e tente novamente.",
-    "rate-unavailable":
-      "O controle de tentativas está temporariamente indisponível. Tente novamente em instantes.",
-    credentials:
-      "E-mail ou senha não conferem. Revise os dados ou use a recuperação de senha.",
+    rate: "Muitas tentativas de acesso. Aguarde alguns minutos e tente novamente.",
+    unavailable: "O acesso está temporariamente indisponível. Aguarde alguns instantes e tente novamente.",
+    "rate-unavailable": "O controle de tentativas está temporariamente indisponível. Tente novamente em instantes.",
+    credentials: "E-mail ou senha não conferem. Revise os dados ou use a recuperação de senha.",
   };
-  const retrySeconds = params.error === "CredentialsSignin" && typeof params.code === "string" && params.code.startsWith("rate-")
-    ? parseRetryAfterSeconds(params.code.slice(5))
-    : undefined;
-  const errorMessage = retrySeconds !== undefined
-    ? `Muitas tentativas de acesso. ${retryAfterInstruction(retrySeconds)}`
-    : params.error
-    ? errorMessageByCode[params.error] ?? errorMessageByCode.credentials
-    : null;
+  const retrySeconds =
+    params.error === "CredentialsSignin" && typeof params.code === "string" && params.code.startsWith("rate-")
+      ? parseRetryAfterSeconds(params.code.slice(5))
+      : undefined;
+  const errorMessage =
+    retrySeconds !== undefined
+      ? `Muitas tentativas de acesso. ${retryAfterInstruction(retrySeconds)}`
+      : params.error
+        ? (errorMessageByCode[params.error] ?? errorMessageByCode.credentials)
+        : null;
 
   return (
     <main className={styles.gateway}>
       <div className={styles.frame}>
         <div className={styles.intro}>
-          <Link className={styles.brand} href="/dashboard">PerfectUtilitares</Link>
+          <Link className={styles.brand} href="/dashboard">
+            PerfectUtilitares
+          </Link>
           <h1>Acesse sua conta</h1>
           <p>Consulte seu histórico de validações e use as ferramentas disponíveis para o seu perfil.</p>
         </div>
         <form action={loginAction} aria-labelledby="login-title" className={styles.card}>
           <div className={styles.formHead}>
-            <span className={styles.formIcon}><KeyRound size={20} aria-hidden="true" /></span>
+            <span className={styles.formIcon}>
+              <KeyRound size={20} aria-hidden="true" />
+            </span>
             <h2 id="login-title">Entrar</h2>
           </div>
           <input type="hidden" name="callbackUrl" value={callbackUrl} />
@@ -71,14 +69,7 @@ export default async function LoginPage({
 
           <label className={styles.field}>
             E-mail
-            <input
-              name="email"
-              type="email"
-              autoComplete="username"
-              maxLength={254}
-              required
-              placeholder="nome@empresa.com"
-            />
+            <input name="email" type="email" autoComplete="username" maxLength={254} required placeholder="nome@empresa.com" />
           </label>
 
           <label className={styles.field}>
@@ -93,9 +84,13 @@ export default async function LoginPage({
             />
           </label>
 
-          <Link href="/esqueci-senha" className={styles.recoveryLink}>Esqueci minha senha</Link>
+          <Link href="/esqueci-senha" className={styles.recoveryLink}>
+            Esqueci minha senha
+          </Link>
           <LoginSubmitButton />
-          <Link href="/dashboard" className={styles.link}>Continuar sem entrar</Link>
+          <Link href="/dashboard" className={styles.link}>
+            Continuar sem entrar
+          </Link>
         </form>
       </div>
     </main>

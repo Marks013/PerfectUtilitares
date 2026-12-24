@@ -1,13 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee } from "@/components/escalas/workspace-model";
+import { newEmployee } from "@/components/escalas/workspace/workspace-model";
 import { absoluteMinute, addDays, dateRange, dayOfWeek, isDate, weekStart } from "./dates";
-import { compareBranches, sortEmployees } from "./order";
+import { compareBranches, sortEmployees } from "./presentation/order";
 import { escalaInputSchema } from "./schema";
 
 const empty = () => ({
-  schemaVersion: 1, branchCode: "2", branchName: "Filial 2", startDate: "2026-10-26", endDate: "2026-11-01", defaultWeeklyHours: 42, timeZone: "America/Sao_Paulo",
-  policy: { source: "", validFrom: "2026-01-01", validUntil: "2027-01-01", reviewed: false, reviewedBy: "", weeklyLimit: 44, dailyLimitMinutes: 600, compensationAuthorized: false, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100, minMealMinutes: 60, maxConsecutiveWorkDays: 5, closedDates: [], holidayDates: [], authorizedHolidayDates: [], holidayRestAllowed: false, nightWorkReviewed: false },
-  employees: [], shifts: [], demands: [], assignments: [],
+  schemaVersion: 1,
+  branchCode: "2",
+  branchName: "Filial 2",
+  startDate: "2026-10-26",
+  endDate: "2026-11-01",
+  defaultWeeklyHours: 42,
+  timeZone: "America/Sao_Paulo",
+  policy: {
+    source: "",
+    validFrom: "2026-01-01",
+    validUntil: "2027-01-01",
+    reviewed: false,
+    reviewedBy: "",
+    weeklyLimit: 44,
+    dailyLimitMinutes: 600,
+    compensationAuthorized: false,
+    minInterShiftMinutes: 660,
+    minWeeklyRestMinutes: 2100,
+    minMealMinutes: 60,
+    maxConsecutiveWorkDays: 5,
+    closedDates: [],
+    holidayDates: [],
+    authorizedHolidayDates: [],
+    holidayRestAllowed: false,
+    nightWorkReviewed: false,
+  },
+  employees: [],
+  shifts: [],
+  demands: [],
+  assignments: [],
 });
 
 describe("Escalas boundary schema", () => {
@@ -25,7 +52,7 @@ describe("Escalas boundary schema", () => {
     expect(escalaInputSchema.safeParse(empty()).success).toBe(true);
     expect(escalaInputSchema.safeParse({ ...empty(), tenantId: "other-company" }).success).toBe(false);
   });
-  it.each(["2026-02-29", "2026-13-01", "2026-11-31", "26/10/2026"])("rejects impossible date %s", (date) => {
+  it.each(["2026-02-29", "2026-13-01", "2026-11-31", "26/10/2026"])("rejects impossible date %s", date => {
     expect(escalaInputSchema.safeParse({ ...empty(), startDate: date }).success).toBe(false);
   });
   it("requires complete weeks and caps the horizon", () => {
@@ -33,8 +60,14 @@ describe("Escalas boundary schema", () => {
     expect(escalaInputSchema.safeParse({ ...empty(), endDate: "2026-12-13" }).success).toBe(false);
   });
   it("limits the optional 6×1 history to a December 2026 workbook starting at the transition", () => {
-    const december = { ...empty(), startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY",
-      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31"), scheduleWorkbookLegacyPrefixOmitted: true };
+    const december = {
+      ...empty(),
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+      planningWeekStartsOn: "SUNDAY",
+      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31"),
+      scheduleWorkbookLegacyPrefixOmitted: true,
+    };
     expect(escalaInputSchema.safeParse(december).success).toBe(true);
     expect(escalaInputSchema.safeParse({ ...december, scheduleWorkbookDates: ["2026-12-12", "2026-12-13"] }).success).toBe(false);
     expect(escalaInputSchema.safeParse({ ...december, scheduleWorkbookDates: undefined }).success).toBe(false);
@@ -46,12 +79,15 @@ describe("Escalas boundary schema", () => {
     const policy = { ...base.policy, allowSingleRestDec2026Transition: true };
     const input = { ...base, policy, startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" };
     expect(escalaInputSchema.parse(input).policy.allowSingleRestDec2026Transition).toBe(true);
-    for (const candidate of [{ ...base, policy }, { ...input, planningWeekStartsOn: "MONDAY" },
+    for (const candidate of [
+      { ...base, policy },
+      { ...input, planningWeekStartsOn: "MONDAY" },
       { ...input, startDate: "2026-11-29", endDate: "2027-01-02" },
-      { ...input, startDate: "2026-12-21", endDate: "2027-01-20", periodMode: "PAYROLL_21_20" }]) {
-      expect(escalaInputSchema.safeParse(candidate).error?.issues).toEqual(expect.arrayContaining([
-        expect.objectContaining({ path: ["policy", "allowSingleRestDec2026Transition"] }),
-      ]));
+      { ...input, startDate: "2026-12-21", endDate: "2027-01-20", periodMode: "PAYROLL_21_20" },
+    ]) {
+      expect(escalaInputSchema.safeParse(candidate).error?.issues).toEqual(
+        expect.arrayContaining([expect.objectContaining({ path: ["policy", "allowSingleRestDec2026Transition"] })]),
+      );
     }
     expect(escalaInputSchema.safeParse({ ...base, policy: { ...policy, allowSingleRestDec2026Transition: false } }).success).toBe(true);
   });
@@ -59,11 +95,25 @@ describe("Escalas boundary schema", () => {
     const input = {
       ...empty(),
       shifts: [{ id: "s", name: "Turno", segments: [{ start: 480, end: 720, kind: "WORK" }] }],
-      employees: [{
-        id: "person-1", registration: "0001", name: "Ana Silva", sector: "Reposição", role: "Repositor",
-        weeklyHours: 42, shiftIds: ["s"], activeFrom: "1995-05-01", offMode: "VARIABLE", fixedOffDays: [],
-        offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [],
-      }],
+      employees: [
+        {
+          id: "person-1",
+          registration: "0001",
+          name: "Ana Silva",
+          sector: "Reposição",
+          role: "Repositor",
+          weeklyHours: 42,
+          shiftIds: ["s"],
+          activeFrom: "1995-05-01",
+          offMode: "VARIABLE",
+          fixedOffDays: [],
+          offPattern: "ANY",
+          maxConsecutiveSundays: 2,
+          preferredOffDays: [],
+          historyKnown: false,
+          history: [],
+        },
+      ],
     };
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
     expect(escalaInputSchema.safeParse({ ...input, startDate: "1995-05-01", endDate: "1995-05-07" }).success).toBe(false);
@@ -82,11 +132,17 @@ describe("Escalas boundary schema", () => {
     const shift = { id: "s", name: "Turno", segments: [{ start: 480, end: 720, kind: "WORK" }] };
     expect(escalaInputSchema.safeParse({ ...empty(), shifts: [shift, shift] }).success).toBe(false);
     expect(escalaInputSchema.safeParse({ ...empty(), shifts: [{ ...shift, segments: [{ start: 480, end: 479, kind: "WORK" }] }] }).success).toBe(false);
-    expect(escalaInputSchema.safeParse({ ...empty(), assignments: [{ employeeId: "missing", date: "2026-10-26", kind: "WORK", shiftId: "s" }] }).success).toBe(false);
+    expect(escalaInputSchema.safeParse({ ...empty(), assignments: [{ employeeId: "missing", date: "2026-10-26", kind: "WORK", shiftId: "s" }] }).success).toBe(
+      false,
+    );
   });
   it("rejects shift metadata on absences and overnight-only reference offsets", () => {
-    expect(escalaInputSchema.safeParse({ ...empty(), assignments: [{ employeeId: "missing", date: "2026-10-26", kind: "ABSENCE", shiftId: "s" }] }).success).toBe(false);
-    expect(escalaInputSchema.safeParse({ ...empty(), shifts: [{ id: "s", name: "Turno", segments: [{ start: 1440, end: 1500, kind: "WORK" }] }] }).success).toBe(false);
+    expect(
+      escalaInputSchema.safeParse({ ...empty(), assignments: [{ employeeId: "missing", date: "2026-10-26", kind: "ABSENCE", shiftId: "s" }] }).success,
+    ).toBe(false);
+    expect(
+      escalaInputSchema.safeParse({ ...empty(), shifts: [{ id: "s", name: "Turno", segments: [{ start: 1440, end: 1500, kind: "WORK" }] }] }).success,
+    ).toBe(false);
   });
 });
 
@@ -105,13 +161,13 @@ describe("calendar arithmetic and canonical presentation", () => {
   });
   it("sorts branches naturally and groups sector, role and names without merging homonyms", () => {
     const branches = [{ branchCode: "10" }, { branchCode: "2" }, { branchCode: "1" }];
-    expect(branches.sort(compareBranches).map((branch) => branch.branchCode)).toEqual(["1", "2", "10"]);
+    expect(branches.sort(compareBranches).map(branch => branch.branchCode)).toEqual(["1", "2", "10"]);
     const people = [
       { id: "3", sector: "Reposição", role: "Repositor", name: "Ána", registration: "0003" },
       { id: "2", sector: "Açougue", role: "Açougueiro", name: "Zé", registration: "0002" },
       { id: "1", sector: "Reposição", role: "Repositor", name: "ANA", registration: "0001" },
     ];
-    expect(sortEmployees(people).map((person) => person.id)).toEqual(["2", "1", "3"]);
+    expect(sortEmployees(people).map(person => person.id)).toEqual(["2", "1", "3"]);
     expect(people[0].id).toBe("3");
   });
 });

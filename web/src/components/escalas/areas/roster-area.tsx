@@ -1,21 +1,25 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, panelClass } from "../controls";
-import styles from "../escalas.module.css";
-import { hasHourReferences } from "../generation-mode-option";
-import { HoursReferencePreview } from "../hours-reference-preview";
-import type { EscalaRecoveryRequest } from "../recovery-navigation";
-import { Proposals } from "../results";
-import { Roster } from "../roster";
-import { TrainingRosterNotice } from "../training-roster-notice";
-import type { ReviewTarget } from "../validation-guidance";
-import { AreaContent } from "../view-activity";
-import type { WorkforceTrainingStatus } from "../workforce-training-preview";
+import { panelClass } from "../controls";
+import editorStyles from "../roster/roster-editor.module.css";
+import buttonsStyles from "@/components/ui/button.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { hasHourReferences } from "../rules/generation-mode-option";
+import { HoursReferencePreview } from "../roster/hours-reference-preview";
+import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
+import { Proposals } from "../review/results";
+import { Roster } from "../roster/roster";
+import { TrainingRosterNotice } from "../workforce/training-roster-notice";
+import type { ReviewTarget } from "../review/validation-guidance";
+import { AreaContent } from "../shared/view-activity";
+import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function RosterArea(props: {
   model: EscalasModel;
@@ -90,50 +94,33 @@ export function RosterArea(props: {
   const rosterMode = area === "hours" ? "hours" : "rest";
   const referencesOnly = isHoursReferenceOnly(input);
   return (
-    <section
-      hidden={!rosterActive}
-      inert={!rosterActive}
-      id="escala-area-roster"
-      className={styles.stackSmall}
-      aria-labelledby="escala-grade-title"
-    >
+    <section hidden={!rosterActive} inert={!rosterActive} id="escala-area-roster" className={layoutStyles.stackSmall} aria-labelledby="escala-grade-title">
       <AreaContent active={rosterActive}>
-        <header className={styles.areaHeading}>
-          <h2 id="escala-grade-title" className={styles.sectionTitle}>
+        <header className={layoutStyles.areaHeading}>
+          <h2 id="escala-grade-title" className={textStyles.sectionTitle}>
             Grade de folgas e horários
           </h2>
           {!referencesOnly && (
-            <fieldset className={styles.planningChoices}>
+            <fieldset className={buttonsStyles.planningChoices}>
               <legend className="sr-only">Visualização da grade</legend>
-              <button
-                type="button"
-                className={buttonClass}
-                aria-pressed={rosterMode === "rest"}
-                onClick={() => setArea("roster")}
-              >
+              <Button type="button" aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>
                 Folgas
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                aria-pressed={rosterMode === "hours"}
-                onClick={() => setArea("hours")}
-              >
+              </Button>
+              <Button type="button" aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>
                 Horários
-              </button>
+              </Button>
             </fieldset>
           )}
           {canImportWorkbook && (
-            <button type="button" className={buttonClass} onClick={onImportWorkbook}>
+            <Button type="button" onClick={onImportWorkbook}>
               Importar planilha
-            </button>
+            </Button>
           )}
         </header>
         {model.outdated && hasRoster && (
           <div role="status" className="app-radius-lg border border-app-border bg-app-warning-soft p-4 text-sm">
-            <strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última
-            proposta. A grade salva foi preservada e o PDF do rascunho serve para conferência. A planilha XLSX e a
-            aprovação interna são liberadas depois de gerar e aplicar uma nova proposta.
+            <strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva foi preservada e o
+            PDF do rascunho serve para conferência. A planilha XLSX e a aprovação interna são liberadas depois de gerar e aplicar uma nova proposta.
           </div>
         )}
         <Proposals
@@ -148,22 +135,20 @@ export function RosterArea(props: {
           key={`${workspace.id}:${workspace.revision}`}
           input={input}
           canManage={unrestricted && workspace.status === "DRAFT"}
-          disabled={Boolean(
-            catalogDisabled || model.conflict || model.pendingOpen || trainingStatus?.phase === "pending",
-          )}
-          onTrainingStatus={(status) => {
+          disabled={Boolean(catalogDisabled || model.conflict || model.pendingOpen || trainingStatus?.phase === "pending")}
+          onTrainingStatus={status => {
             onTrainingStatus(status);
           }}
         />
-        <div id="escala-roster" tabIndex={-1} className={styles.stackSmall}>
+        <div id="escala-roster" tabIndex={-1} className={layoutStyles.stackSmall}>
           {hasRoster && (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Grade atual · revisão salva {workspace.revision}
               {model.dirty ? " · alterações aguardando salvamento" : ""}
               {model.generated ? " · a candidata acima ainda não foi aplicada" : ""}.
             </p>
           )}
-          <div className={shiftEditor ? styles.editorColumns : styles.stackSmall}>
+          <div className={shiftEditor ? editorStyles.editorColumns : layoutStyles.stackSmall}>
             {referencesOnly && hasHourReferences(input) ? (
               <HoursReferencePreview input={input} />
             ) : hasRoster ? (
@@ -178,12 +163,12 @@ export function RosterArea(props: {
                 published={workspace.status === "PUBLISHED"}
                 openEndedAbsenceEmployeeIds={workspace.workforce?.openEndedAbsenceEmployeeIds}
                 review={reviewContext?.target === "roster" ? reviewContext : undefined}
-                onReviewEmployee={(employeeId) => resolve("team", { employeeId })}
+                onReviewEmployee={employeeId => resolve("team", { employeeId })}
                 validation={model.validation}
                 disabled={!editRoster}
                 workforceSyncRequired={needsWorkforceSync}
                 hoursDate={hoursConsultation?.workspaceId === workspace.id ? hoursConsultation.date : ""}
-                onHoursDateChange={(date) => setHoursConsultation({ workspaceId: workspace.id, date })}
+                onHoursDateChange={date => setHoursConsultation({ workspaceId: workspace.id, date })}
                 canSetFixedRest={editTeam}
                 canUnlock={can("workspace.unlock")}
                 onUndo={model.undoRoster}
@@ -195,25 +180,19 @@ export function RosterArea(props: {
                 workspaceId={workspace.id}
                 revision={workspace.revision}
                 changeClosedHolidayRest={model.changeClosedHolidayRest}
-                holidayHoursEditDisabled={Boolean(
-                  model.dirty || model.saveState !== "saved" || model.generated || model.conflict,
-                )}
-                absenceEditDisabled={Boolean(
-                  !model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict,
-                )}
+                holidayHoursEditDisabled={Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
+                absenceEditDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
                 onGlobalAbsenceChanged={onGlobalAbsenceChanged}
               />
             ) : (
               !model.generated && (
-                <div className={`${panelClass} ${styles.emptyState}`}>
-                  <h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2>
-                  <p className="mt-2 text-sm text-app-muted">
-                    {included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}
-                  </p>
+                <div className={`${panelClass} ${layoutStyles.emptyState}`}>
+                  <h2 className={textStyles.sectionTitle}>Seu resultado aparecerá aqui</h2>
+                  <p className="mt-2 text-sm text-app-muted">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>
                   {!included && (canImportTeam || canAddApprovedEmployee) && (
-                    <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>
+                    <Button type="button" className="mt-4" onClick={() => setArea("team")}>
                       {canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}
-                    </button>
+                    </Button>
                   )}
                 </div>
               )

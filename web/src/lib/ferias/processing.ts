@@ -24,24 +24,14 @@ type WorkbookInput =
     };
 
 type ParsedWorkbook = { rows: FeriasInputRow[]; competency: string };
-type WorkerReply =
-  | { ok: true; value: ParsedWorkbook | Uint8Array }
-  | { ok: false; code: string; message: string; status: number };
+type WorkerReply = { ok: true; value: ParsedWorkbook | Uint8Array } | { ok: false; code: string; message: string; status: number };
 
 function cancelled() {
-  return new FeriasError(
-    "FERIAS_CANCELLED",
-    "A solicitação foi cancelada. Seus arquivos não foram alterados.",
-    499,
-  );
+  return new FeriasError("FERIAS_CANCELLED", "A solicitação foi cancelada. Seus arquivos não foram alterados.", 499);
 }
 
 function timedOut() {
-  return new FeriasError(
-    "FERIAS_TIMEOUT",
-    "A planilha levou mais tempo que o permitido. Confira o arquivo e tente novamente.",
-    504,
-  );
+  return new FeriasError("FERIAS_TIMEOUT", "A planilha levou mais tempo que o permitido. Confira o arquivo e tente novamente.", 504);
 }
 
 export function assertFeriasActive(signal: AbortSignal) {
@@ -50,41 +40,21 @@ export function assertFeriasActive(signal: AbortSignal) {
   }
 }
 
-export async function withFeriasProcessing<T>(
-  requestSignal: AbortSignal,
-  operation: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
+export async function withFeriasProcessing<T>(requestSignal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
   return withWorkbookCapacity(requestSignal, operation, {
     owns: (error): error is FeriasError => error instanceof FeriasError,
-    create: (code) => {
+    create: code => {
       if (code === "CANCELLED") return cancelled();
       if (code === "TIMEOUT") return timedOut();
-      if (code === "BUSY") return new FeriasError(
-        "FERIAS_BUSY",
-        "Há duas planilhas em processamento. Aguarde alguns instantes e tente novamente.",
-        503,
-      );
-      return new FeriasError(
-        "FERIAS_CAPACITY_UNAVAILABLE",
-        "Não foi possível iniciar o processamento agora. Tente novamente em instantes.",
-        503,
-      );
+      if (code === "BUSY") return new FeriasError("FERIAS_BUSY", "Há duas planilhas em processamento. Aguarde alguns instantes e tente novamente.", 503);
+      return new FeriasError("FERIAS_CAPACITY_UNAVAILABLE", "Não foi possível iniciar o processamento agora. Tente novamente em instantes.", 503);
     },
   });
 }
 
-export function runFeriasWorkbook(
-  input: { action: "parse"; buffer: Buffer },
-  signal: AbortSignal,
-): Promise<ParsedWorkbook>;
-export function runFeriasWorkbook(
-  input: { action: "write"; buffer: Buffer; rows: FeriasWorkbookOutputRow[] },
-  signal: AbortSignal,
-): Promise<Buffer>;
-export async function runFeriasWorkbook(
-  input: WorkbookInput,
-  signal: AbortSignal,
-): Promise<ParsedWorkbook | Buffer> {
+export function runFeriasWorkbook(input: { action: "parse"; buffer: Buffer }, signal: AbortSignal): Promise<ParsedWorkbook>;
+export function runFeriasWorkbook(input: { action: "write"; buffer: Buffer; rows: FeriasWorkbookOutputRow[] }, signal: AbortSignal): Promise<Buffer>;
+export async function runFeriasWorkbook(input: WorkbookInput, signal: AbortSignal): Promise<ParsedWorkbook | Buffer> {
   assertFeriasActive(signal);
   const bytes = new Uint8Array(input.buffer);
   const worker = new Worker(join(process.cwd(), "dist/ferias-workbook-worker.cjs"), {
@@ -114,12 +84,8 @@ export async function runFeriasWorkbook(
       timer = setTimeout(() => reject(timedOut()), WORKER_TIMEOUT_MS);
       timer.unref();
       worker.once("message", resolve);
-      worker.once("error", () => reject(new FeriasError(
-        "FERIAS_WORKER_FAILED", "Não foi possível processar esta planilha com segurança.", 422,
-      )));
-      worker.once("exit", () => reject(new FeriasError(
-        "FERIAS_WORKER_EXITED", "O processamento da planilha foi interrompido. Tente novamente.", 422,
-      )));
+      worker.once("error", () => reject(new FeriasError("FERIAS_WORKER_FAILED", "Não foi possível processar esta planilha com segurança.", 422)));
+      worker.once("exit", () => reject(new FeriasError("FERIAS_WORKER_EXITED", "O processamento da planilha foi interrompido. Tente novamente.", 422)));
       if (signal.aborted) onAbort();
     });
     assertFeriasActive(signal);

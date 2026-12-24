@@ -3,10 +3,7 @@ import { SalaryAdjustmentError } from "./errors";
 import { MAX_ROWS_PER_FILE } from "./limits";
 import { parseMoneyCents } from "./money";
 import { readPayrollWorkbookSheets } from "./ooxml-reader";
-import type {
-  ParsedSalaryRevisionEmployee,
-  ParsedSalaryRevisionFile,
-} from "./salary-revision-types";
+import type { ParsedSalaryRevisionEmployee, ParsedSalaryRevisionFile } from "./salary-revision-types";
 
 type ParserContext = {
   sourceFile: string;
@@ -26,7 +23,7 @@ function comparable(value: unknown) {
 }
 
 function findLabel(row: unknown[], label: string) {
-  return row.findIndex((cell) => comparable(cell) === label);
+  return row.findIndex(cell => comparable(cell) === label);
 }
 
 function registration(value: unknown) {
@@ -41,7 +38,7 @@ function registration(value: unknown) {
 
 function sheetLooksCompatible(rows: unknown[][]) {
   return rows.some(
-    (row) =>
+    row =>
       findLabel(row, "CADASTRO") >= 0 &&
       findLabel(row, "NOME") >= 0 &&
       findLabel(row, "ADMISSAO") >= 0 &&
@@ -50,22 +47,13 @@ function sheetLooksCompatible(rows: unknown[][]) {
   );
 }
 
-function structureError(
-  context: ParserContext,
-  message: string,
-  row?: number,
-): never {
-  throw new SalaryAdjustmentError(
-    "REAJUSTE_STRUCTURE_INVALID",
-    `A estrutura de ${context.sourceFile} não corresponde ao relatório FPRE131 esperado.`,
-    [{ file: context.sourceFile, sheet: context.sourceSheet, row, message }],
-  );
+function structureError(context: ParserContext, message: string, row?: number): never {
+  throw new SalaryAdjustmentError("REAJUSTE_STRUCTURE_INVALID", `A estrutura de ${context.sourceFile} não corresponde ao relatório FPRE131 esperado.`, [
+    { file: context.sourceFile, sheet: context.sourceSheet, row, message },
+  ]);
 }
 
-export function parseFpre131SheetRows(
-  rows: unknown[][],
-  context: ParserContext,
-): ParsedSalaryRevisionEmployee[] {
+export function parseFpre131SheetRows(rows: unknown[][], context: ParserContext): ParsedSalaryRevisionEmployee[] {
   if (rows.length > MAX_ROWS_PER_FILE) {
     throw new SalaryAdjustmentError(
       "REAJUSTE_ROW_LIMIT_EXCEEDED",
@@ -97,20 +85,8 @@ export function parseFpre131SheetRows(
     const admissionColumn = findLabel(row, "ADMISSAO");
     const rowRoleColumn = findLabel(row, "CARGO");
     const rowSalaryColumn = findLabel(row, "SALARIO");
-    if (
-      rowRegistrationColumn >= 0 ||
-      rowNameColumn >= 0 ||
-      admissionColumn >= 0 ||
-      rowRoleColumn >= 0 ||
-      rowSalaryColumn >= 0
-    ) {
-      if (
-        rowRegistrationColumn < 0 ||
-        rowNameColumn < 0 ||
-        admissionColumn < 0 ||
-        rowRoleColumn < 0 ||
-        rowSalaryColumn < 0
-      ) {
+    if (rowRegistrationColumn >= 0 || rowNameColumn >= 0 || admissionColumn >= 0 || rowRoleColumn >= 0 || rowSalaryColumn >= 0) {
+      if (rowRegistrationColumn < 0 || rowNameColumn < 0 || admissionColumn < 0 || rowRoleColumn < 0 || rowSalaryColumn < 0) {
         structureError(context, "Cabeçalho FPRE131 incompleto.", sourceRow);
       }
       registrationColumn = rowRegistrationColumn;
@@ -120,13 +96,7 @@ export function parseFpre131SheetRows(
       continue;
     }
 
-    if (
-      !branchAlias ||
-      registrationColumn < 0 ||
-      nameColumn < 0 ||
-      roleColumn < 0 ||
-      salaryColumn < 0
-    ) {
+    if (!branchAlias || registrationColumn < 0 || nameColumn < 0 || roleColumn < 0 || salaryColumn < 0) {
       continue;
     }
     const rowLabel = comparable(row[registrationColumn]);
@@ -138,11 +108,7 @@ export function parseFpre131SheetRows(
     const parsedRegistration = registration(row[registrationColumn]);
     if (!parsedRegistration) {
       if (employeeName || role) {
-        structureError(
-          context,
-          "Colaborador com cadastro vazio ou inválido.",
-          sourceRow,
-        );
+        structureError(context, "Colaborador com cadastro vazio ou inválido.", sourceRow);
       }
       continue;
     }
@@ -151,16 +117,14 @@ export function parseFpre131SheetRows(
       structureError(context, "Colaborador com nome, cargo ou salário incompleto.", sourceRow);
     }
     if (registrations.has(parsedRegistration)) {
-      throw new SalaryAdjustmentError(
-        "REAJUSTE_REGISTRATION_DUPLICATE",
-        `O cadastro ${parsedRegistration} aparece mais de uma vez em ${context.sourceFile}.`,
-        [{
+      throw new SalaryAdjustmentError("REAJUSTE_REGISTRATION_DUPLICATE", `O cadastro ${parsedRegistration} aparece mais de uma vez em ${context.sourceFile}.`, [
+        {
           file: context.sourceFile,
           sheet: context.sourceSheet,
           row: sourceRow,
           message: "Cadastro duplicado no relatório FPRE131.",
-        }],
-      );
+        },
+      ]);
     }
     let currentSalaryCents: bigint;
     try {
@@ -186,31 +150,18 @@ export function parseFpre131SheetRows(
   return employees;
 }
 
-export async function parseFpre131Workbook(
-  bytes: Buffer,
-  sourceFile: string,
-): Promise<ParsedSalaryRevisionFile> {
+export async function parseFpre131Workbook(bytes: Buffer, sourceFile: string): Promise<ParsedSalaryRevisionFile> {
   let workbook: ReturnType<typeof readPayrollWorkbookSheets>;
   try {
     workbook = readPayrollWorkbookSheets(bytes);
   } catch (error) {
     if (error instanceof SalaryAdjustmentError) throw error;
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_WORKBOOK_INVALID",
-      `${sourceFile} não pôde ser lido como uma planilha XLSX válida.`,
-    );
+    throw new SalaryAdjustmentError("REAJUSTE_WORKBOOK_INVALID", `${sourceFile} não pôde ser lido como uma planilha XLSX válida.`);
   }
 
-  const plan1 = workbook.find((sheet) => comparable(sheet.sheet) === "PLAN1");
-  const compatible = workbook.filter((sheet) =>
-    sheetLooksCompatible(sheet.data as unknown[][]),
-  );
-  const selected =
-    plan1 && sheetLooksCompatible(plan1.data as unknown[][])
-      ? plan1
-      : compatible.length === 1
-        ? compatible[0]
-        : null;
+  const plan1 = workbook.find(sheet => comparable(sheet.sheet) === "PLAN1");
+  const compatible = workbook.filter(sheet => sheetLooksCompatible(sheet.data as unknown[][]));
+  const selected = plan1 && sheetLooksCompatible(plan1.data as unknown[][]) ? plan1 : compatible.length === 1 ? compatible[0] : null;
   if (!selected || (!plan1 && compatible.length > 1)) {
     throw new SalaryAdjustmentError(
       "REAJUSTE_WORKBOOK_INVALID",

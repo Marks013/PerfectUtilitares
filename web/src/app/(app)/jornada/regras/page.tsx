@@ -2,8 +2,10 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { JornadaExceptionsManager } from "@/components/jornada-exceptions-manager";
 import { JornadaRulesManager } from "@/components/jornada-rules-manager";
+import { db } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
+import { fromDbList } from "@/lib/db-values";
 import type { JornadaRuleFormValues } from "@/lib/jornada/rule-schema";
-import { prisma } from "@/lib/prisma";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -13,73 +15,64 @@ export const metadata = {
 const diasValidos = ["util", "sabado", "domingo", "feriado"] as const;
 
 function normalizeDiasValidos(dias: string[]) {
-  return dias.filter(
-    (dia): dia is JornadaRuleFormValues["diasValidos"][number] =>
-      diasValidos.includes(dia as (typeof diasValidos)[number]),
-  );
+  return dias.filter((dia): dia is JornadaRuleFormValues["diasValidos"][number] => diasValidos.includes(dia as (typeof diasValidos)[number]));
 }
 
 export default async function RegrasPage() {
   const session = await auth();
 
-  if (
-    session?.user.status !== "ACTIVE" ||
-    session.user.role !== "ADMIN"
-  ) {
+  if (session?.user.status !== "ACTIVE" || session.user.role !== "ADMIN") {
     redirect("/dashboard");
   }
 
   const [rules, users, exceptions] = await Promise.all([
-    prisma.jornadaRule.findMany({
-      orderBy: [{ active: "desc" }, { duracaoMinutos: "asc" }],
-    }),
-    prisma.user.findMany({
-      where: { status: "ACTIVE" },
-      select: { id: true, name: true, email: true },
-      orderBy: [{ name: "asc" }, { email: "asc" }],
-      take: 200,
-    }),
-    prisma.jornadaException.findMany({
-      select: {
-        id: true,
-        userId: true,
-        user: { select: { name: true, email: true } },
-        nome: true,
-        horariosOriginal: true,
-        horariosNormalizado: true,
-        sabadoOriginal: true,
-        sabadoNormalizado: true,
-        active: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-      orderBy: [{ active: "desc" }, { updatedAt: "desc" }],
-      take: 200,
-    }),
+    // Coluna booleana não tem `desc()` no Prisma 8.
+    db.orm.public.JornadaRule.orderBy([(rule, { fns }) => fns.raw`${rule.active}`.returns("pg/bool@1").desc(), rule => rule.duracaoMinutos.asc()]).all(),
+    db.orm.public.User.where({ status: "ACTIVE" })
+      .select("id", "name", "email")
+      .orderBy([user => user.name.asc(), user => user.email.asc()])
+      .limit(200)
+      .all(),
+    db.orm.public.JornadaException.select(
+      "id",
+      "userId",
+      "nome",
+      "horariosOriginal",
+      "horariosNormalizado",
+      "sabadoOriginal",
+      "sabadoNormalizado",
+      "active",
+      "createdAt",
+      "updatedAt",
+    )
+      .include("user", user => user.select("name", "email"))
+      .orderBy([(exception, { fns }) => fns.raw`${exception.active}`.returns("pg/bool@1").desc(), exception => exception.updatedAt.desc()])
+      .limit(200)
+      .all(),
   ]);
 
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold app-text">Regras</h1>
-        <p className="mt-1 text-sm app-text-muted">
-          Jornadas usadas na validação manual.
-        </p>
+        <p className="mt-1 text-sm app-text-muted">Jornadas usadas na validação manual.</p>
       </div>
 
       <JornadaRulesManager
         canManage
-        initialRules={rules.map((rule) => ({
+        initialRules={rules.map(rule => ({
           ...rule,
-          diasValidos: normalizeDiasValidos(rule.diasValidos),
+          diasValidos: normalizeDiasValidos(fromDbList(rule.diasValidos)),
           createdAt: rule.createdAt.toISOString(),
           updatedAt: rule.updatedAt.toISOString(),
         }))}
       />
       <JornadaExceptionsManager
         users={users}
-        initialExceptions={exceptions.map((exception) => ({
+        initialExceptions={exceptions.map(exception => ({
           ...exception,
+          // `userId` é obrigatório; o tipo da relação é que admite nulo.
+          user: requireRecord(exception.user),
           createdAt: exception.createdAt.toISOString(),
           updatedAt: exception.updatedAt.toISOString(),
         }))}

@@ -1,14 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import DashboardPage from "./page";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), findFirst: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { unimedUserAccess: { findFirst: mocks.findFirst } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+const findFirst = dbFake.models.UnimedUserAccess.first;
 
 beforeEach(() => {
   vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", undefined);
-  mocks.findFirst.mockReset();
+  dbFake.reset();
   mocks.auth.mockResolvedValue({
     user: { id: "admin-id", tenantId: "tenant-id", role: "ADMIN", status: "ACTIVE" },
   });
@@ -44,19 +47,22 @@ describe("dashboard module discovery", () => {
     mocks.auth.mockResolvedValue({
       user: { id: "operator-id", tenantId: "tenant-id", role: "OPERATOR", status: "ACTIVE" },
     });
-    mocks.findFirst.mockResolvedValueOnce({ id: "grant" });
+    findFirst.mockResolvedValueOnce({ id: "grant" });
     expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/unimed"');
-    expect(mocks.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId: "operator-id", tenantId: "tenant-id", active: true },
-    }));
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: "operator-id", tenantId: "tenant-id", active: true },
+      }),
+    );
   });
 
   it("explains the restricted Escalas entry and preserves one link per public tool", async () => {
     mocks.auth.mockResolvedValue(null);
     const guest = renderToStaticMarkup(await DashboardPage());
-    const entries = [...guest.matchAll(/<a[^>]*aria-describedby="(dashboard-tool[^"]+)"[^>]*href="([^"]+)"/g)];
-    expect(entries.map(([, , href]) => href)).toEqual(["/fotos", "/pdf", "/jornada/validar", "/escala"]);
-    expect(guest).toMatch(/<span id="dashboard-tool-escala-description"[^>]*>[^<]+<span[^>]*>Acesso restrito<\/span>/);
-    for (const [, id] of entries) expect(guest).toContain(`id="${id}"`);
+    const entries = [...guest.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].filter(([, , content]) => content.includes("<strong>"));
+    expect(entries.map(([, href]) => href)).toEqual(["/fotos", "/pdf", "/jornada/validar", "/escala"]);
+    expect(entries.at(-1)?.[2]).toContain("Acesso restrito");
+    // Sem aria-label, o nome falado do cartão é o próprio texto visível.
+    for (const [link] of entries) expect(link).not.toMatch(/<a[^>]*aria-label/);
   });
 });

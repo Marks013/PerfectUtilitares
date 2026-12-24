@@ -6,20 +6,14 @@ import { getOptionalPageSession } from "@/lib/modules/access";
 import { buildPublicMetadata, buildWebApplicationJsonLd } from "@/lib/seo";
 
 const title = "Validador de Jornada Online | PerfectUtilitares";
-const description =
-  "Valide horários de jornada, intervalos, períodos e descanso entre dias com identificação do código de horário correspondente.";
+const description = "Valide horários de jornada, intervalos, períodos e descanso entre dias com identificação do código de horário correspondente.";
 const path = "/jornada/validar";
 
 export const metadata: Metadata = buildPublicMetadata({
   title,
   description,
   path,
-  keywords: [
-    "validador de jornada online",
-    "cálculo de jornada de trabalho",
-    "intervalo intrajornada",
-    "interjornada",
-  ],
+  keywords: ["validador de jornada online", "cálculo de jornada de trabalho", "intervalo intrajornada", "interjornada"],
 });
 
 export default async function ValidarJornadaPage() {

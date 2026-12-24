@@ -26,7 +26,11 @@ describe("PDF-to-Office subprocess boundary", () => {
     mocks.stat.mockResolvedValue({ size: 4 });
     mocks.readFile.mockResolvedValue(Buffer.from("PKok"));
   });
-  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
 
   it("runs the configured isolated runtime, parses fragmented progress and removes scratch output", async () => {
     vi.stubEnv("PDF_OFFICE_PYTHON", "/runtime/python3");
@@ -118,7 +122,8 @@ describe("PDF-to-Office subprocess boundary", () => {
   });
 
   it.each([
-    ["EAGAIN", "EAGAIN"], ["EMFILE", "EMFILE"],
+    ["EAGAIN", "EAGAIN"],
+    ["EMFILE", "EMFILE"],
     [undefined, "PDF_OFFICE_CONVERSION_FAILED"],
   ])("preserves transient spawn code %s without exposing paths", async (code, expected) => {
     const child = childProcess();
@@ -127,7 +132,8 @@ describe("PDF-to-Office subprocess boundary", () => {
       return child;
     });
     await expect(convertPdfToOffice(input)).rejects.toMatchObject({
-      code: expected, message: expect.not.stringMatching(/PRIVATE|private/),
+      code: expected,
+      message: expect.not.stringMatching(/PRIVATE|private/),
     });
     expect(mocks.readFile).not.toHaveBeenCalled();
     expect(mocks.rm).toHaveBeenCalledOnce();
@@ -151,10 +157,13 @@ describe("PDF-to-Office subprocess boundary", () => {
     expect(mocks.rm).toHaveBeenCalledOnce();
   });
 
-  it.each([0, 100 * 1024 * 1024 + 1])("rejects an invalid output size of %s bytes", async (size) => {
+  it.each([0, 100 * 1024 * 1024 + 1])("rejects an invalid output size of %s bytes", async size => {
     mocks.stat.mockResolvedValue({ size });
     const child = childProcess();
-    mocks.spawn.mockImplementation(() => { queueMicrotask(() => child.emit("close", 0)); return child; });
+    mocks.spawn.mockImplementation(() => {
+      queueMicrotask(() => child.emit("close", 0));
+      return child;
+    });
     await expect(convertPdfToOffice(input)).rejects.toMatchObject({ code: "PDF_OFFICE_OUTPUT_TOO_LARGE" });
     expect(mocks.readFile).not.toHaveBeenCalled();
     expect(mocks.rm).toHaveBeenCalledOnce();
@@ -180,17 +189,25 @@ describe("PDF-to-Office subprocess boundary", () => {
   it("does not fail a valid document because a progress notification failed", async () => {
     const child = childProcess();
     mocks.spawn.mockImplementation(() => {
-      queueMicrotask(() => { child.stdout.emit("data", '{"progress":50}\n'); child.emit("close", 0); });
+      queueMicrotask(() => {
+        child.stdout.emit("data", '{"progress":50}\n');
+        child.emit("close", 0);
+      });
       return child;
     });
-    await expect(convertPdfToOffice({ ...input, onProgress: vi.fn().mockRejectedValue(new Error("progress unavailable")) })).resolves.toEqual(new Uint8Array(Buffer.from("PKok")));
+    await expect(convertPdfToOffice({ ...input, onProgress: vi.fn().mockRejectedValue(new Error("progress unavailable")) })).resolves.toEqual(
+      new Uint8Array(Buffer.from("PKok")),
+    );
     expect(mocks.rm).toHaveBeenCalledOnce();
   });
 
   it("maps missing output without exposing internal filesystem paths", async () => {
     mocks.stat.mockRejectedValueOnce(new Error("ENOENT /private/work/converted.docx"));
     const child = childProcess();
-    mocks.spawn.mockImplementation(() => { queueMicrotask(() => child.emit("close", 0)); return child; });
+    mocks.spawn.mockImplementation(() => {
+      queueMicrotask(() => child.emit("close", 0));
+      return child;
+    });
     await expect(convertPdfToOffice(input)).rejects.toMatchObject({ code: "OFFICE_OUTPUT_MISSING", message: expect.not.stringContaining("/private/") });
     expect(mocks.rm).toHaveBeenCalledOnce();
   });

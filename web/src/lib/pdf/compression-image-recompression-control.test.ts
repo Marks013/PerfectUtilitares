@@ -39,7 +39,9 @@ vi.mock("node:child_process", async () => {
     spawn: vi.fn((executable: string, args: string[]) => {
       const listeners = new Map<string, (...values: never[]) => void>();
       const child = {
-        kill: vi.fn(() => { if (executable === "ocrmypdf") processMock.optimizerKills += 1; }),
+        kill: vi.fn(() => {
+          if (executable === "ocrmypdf") processMock.optimizerKills += 1;
+        }),
         stderr: {
           setEncoding: vi.fn(),
           on: vi.fn(),
@@ -53,29 +55,18 @@ vi.mock("node:child_process", async () => {
                 return;
               }
               if (processMock.mode === "error") {
-                listeners.get("error")?.(
-                  Object.assign(new Error("missing"), { code: "ENOENT" }) as never,
-                );
+                listeners.get("error")?.(Object.assign(new Error("missing"), { code: "ENOENT" }) as never);
                 return;
               }
               if (processMock.mode === "success" || processMock.mode === "hangOptimizer") {
-                if (
-                  executable === "python3" &&
-                  args[0]?.endsWith("jpeg-xobject-resample.py") &&
-                  processMock.jpegBytes > 0
-                ) {
+                if (executable === "python3" && args[0]?.endsWith("jpeg-xobject-resample.py") && processMock.jpegBytes > 0) {
                   writeFileSync(args[2], Buffer.alloc(processMock.jpegBytes));
-                } else if (executable === "python3" &&
-                  args[0]?.endsWith("mono-xobject-resample.py") && processMock.monoBytes > 0
-                ) {
+                } else if (executable === "python3" && args[0]?.endsWith("mono-xobject-resample.py") && processMock.monoBytes > 0) {
                   writeFileSync(args[2], Buffer.alloc(processMock.monoBytes));
                 } else {
-                  const output = args
-                    .find((argument) => argument.startsWith("-sOutputFile="))
-                    ?.slice("-sOutputFile=".length);
+                  const output = args.find(argument => argument.startsWith("-sOutputFile="))?.slice("-sOutputFile=".length);
                   const candidatePath = output ?? (executable === "qpdf" || executable === "ocrmypdf" ? args.at(-1) : undefined);
-                  const size = executable === "gs" ? processMock.gsBytes :
-                    executable === "ocrmypdf" ? processMock.optimizerBytes : 0;
+                  const size = executable === "gs" ? processMock.gsBytes : executable === "ocrmypdf" ? processMock.optimizerBytes : 0;
                   if (candidatePath) writeFileSync(candidatePath, size > 0 ? Buffer.alloc(size) : Buffer.from("%PDF-1.7\n"));
                 }
               }
@@ -90,9 +81,7 @@ vi.mock("node:child_process", async () => {
   };
 });
 
-function options(
-  overrides: Partial<PdfCompressionEffectiveOptions> = {},
-): PdfCompressionEffectiveOptions {
+function options(overrides: Partial<PdfCompressionEffectiveOptions> = {}): PdfCompressionEffectiveOptions {
   return {
     quality: "BALANCED",
     method: "AUTO",
@@ -113,9 +102,7 @@ function options(
   };
 }
 
-function profile(
-  overrides: Partial<PdfCompressionProfile> = {},
-): PdfCompressionProfile {
+function profile(overrides: Partial<PdfCompressionProfile> = {}): PdfCompressionProfile {
   return {
     pageCount: 1,
     sampledPages: [1],
@@ -170,53 +157,38 @@ describe("PDF image recompression process control", () => {
   it.each([
     { colorMode: "COLOR", sourceDpi: 300, mode: "preserve" },
     { colorMode: "GRAYSCALE", sourceDpi: 150, mode: "grayscale" },
-  ] as const)(
-    "stops after a validated JPEG XObject candidate in $mode mode",
-    async ({ colorMode, sourceDpi, mode }) => {
-      const inputPath = join(directory, "input.pdf");
-      await writeFile(inputPath, await inputPdf());
-      processMock.jpegBytes = 750;
+  ] as const)("stops after a validated JPEG XObject candidate in $mode mode", async ({ colorMode, sourceDpi, mode }) => {
+    const inputPath = join(directory, "input.pdf");
+    await writeFile(inputPath, await inputPdf());
+    processMock.jpegBytes = 750;
 
-      const candidates = await buildPreservingImageCandidates({
-        inputPath,
-        baseOutputPath: join(directory, "candidate"),
-        options: options({ colorMode }),
-        profile: profile({
-          contentKind: "SCANNED_OCR",
-          hasOcrLayer: true,
-          hasSelectableText: true,
-          sourceDpi,
-        }),
-      });
+    const candidates = await buildPreservingImageCandidates({
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      options: options({ colorMode }),
+      profile: profile({
+        contentKind: "SCANNED_OCR",
+        hasOcrLayer: true,
+        hasSelectableText: true,
+        sourceDpi,
+      }),
+    });
 
-      expect(candidates).toEqual([
-        expect.objectContaining({
-          kind: "JPEG_XOBJECT_RECOMPRESSION",
-          visualTransform: true,
-          lossy: true,
-        }),
-      ]);
-      const [fastCandidate] = candidates;
-      expect(spawn).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(spawn).mock.calls[0]?.slice(0, 2)).toEqual([
-        "python3",
-        [
-          expect.stringMatching(/jpeg-xobject-resample\.py$/),
-          inputPath,
-          fastCandidate?.path,
-          "--target-dpi",
-          "150",
-          "--quality",
-          "76",
-          "--mode",
-          mode,
-        ],
-      ]);
-      expect(
-        vi.mocked(validateSemanticCandidate).mock.calls[0]?.slice(0, 2),
-      ).toEqual([inputPath, fastCandidate?.path]);
-    },
-  );
+    expect(candidates).toEqual([
+      expect.objectContaining({
+        kind: "JPEG_XOBJECT_RECOMPRESSION",
+        visualTransform: true,
+        lossy: true,
+      }),
+    ]);
+    const [fastCandidate] = candidates;
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(spawn).mock.calls[0]?.slice(0, 2)).toEqual([
+      "python3",
+      [expect.stringMatching(/jpeg-xobject-resample\.py$/), inputPath, fastCandidate?.path, "--target-dpi", "150", "--quality", "76", "--mode", mode],
+    ]);
+    expect(vi.mocked(validateSemanticCandidate).mock.calls[0]?.slice(0, 2)).toEqual([inputPath, fastCandidate?.path]);
+  });
 
   it.each([
     { pages: 100, enabled: "1", mixed: false, flags: ["--prioritize-savings"] },
@@ -239,11 +211,10 @@ describe("PDF image recompression process control", () => {
           ...(mixed ? { contentKind: "MIXED", optimizationClass: "MIXED_WITH_HEAVY_IMAGES" } : {}),
         }),
       });
-      expect(vi.mocked(spawn).mock.calls[0]?.[1].slice(9)).toEqual([
-        "--allow-partial", "--downsample-only", ...flags,
-      ]);
+      expect(vi.mocked(spawn).mock.calls[0]?.[1].slice(9)).toEqual(["--allow-partial", "--downsample-only", ...flags]);
       expect(candidates[0]).toMatchObject({
-        kind: "JPEG_XOBJECT_RECOMPRESSION", visualOptionsScopedToImages: true,
+        kind: "JPEG_XOBJECT_RECOMPRESSION",
+        visualOptionsScopedToImages: true,
       });
       expect(validateSemanticCandidate).toHaveBeenCalledWith(inputPath, candidates[0]?.path);
     } finally {
@@ -258,7 +229,9 @@ describe("PDF image recompression process control", () => {
     const request = options();
     request.userOverrides.imageQuality = true;
     await buildPreservingImageCandidates({
-      inputPath, baseOutputPath: join(directory, "candidate"), preserveDetectedColor: true,
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      preserveDetectedColor: true,
       options: request,
       profile: profile({ pageCount: 3, sourceDpi: 120, minimumDpi: 120, maximumDpi: 300 }),
     });
@@ -267,7 +240,7 @@ describe("PDF image recompression process control", () => {
     expect(args).not.toContain("--downsample-only");
   });
 
-  it.each([0, 800, 970])("restricts a high-DPI outlier to selective JPEG work (%i bytes)", async (jpegBytes) => {
+  it.each([0, 800, 970])("restricts a high-DPI outlier to selective JPEG work (%i bytes)", async jpegBytes => {
     const inputPath = join(directory, "input.pdf");
     await writeFile(inputPath, await inputPdf());
     processMock.jpegBytes = jpegBytes;
@@ -277,8 +250,13 @@ describe("PDF image recompression process control", () => {
       preserveDetectedColor: true,
       options: options(),
       profile: profile({
-        pageCount: 3, imageCount: 3, sourceDpi: 120, minimumDpi: 120, maximumDpi: 300,
-        alreadyOptimized: true, optimizationClass: "OPTIMIZED_JPEG",
+        pageCount: 3,
+        imageCount: 3,
+        sourceDpi: 120,
+        minimumDpi: 120,
+        maximumDpi: 300,
+        alreadyOptimized: true,
+        optimizationClass: "OPTIMIZED_JPEG",
       }),
     });
     expect(spawn).toHaveBeenCalledTimes(1);
@@ -287,60 +265,52 @@ describe("PDF image recompression process control", () => {
     expect(validateSemanticCandidate).toHaveBeenCalledTimes(candidates.length);
   });
 
-  it.each(["SCREEN", "BALANCED", "PRINT"] as const)(
-    "preserves individual tones in the Ghostscript fallback for %s",
-    async (quality) => {
-      const inputPath = join(directory, "input.pdf");
-      await writeFile(inputPath, await inputPdf());
-      processMock.gsBytes = 650;
-      const candidates = await buildPreservingImageCandidates({
-        inputPath,
-        baseOutputPath: join(directory, "candidate"),
-        preserveDetectedColor: true,
-        options: options({ quality, colorMode: "GRAYSCALE" }),
-        profile: profile({
-          colorMode: "GRAYSCALE", contentKind: "MIXED",
-          optimizationClass: "MIXED_WITH_HEAVY_IMAGES",
-          sourceDpi: 96, maximumDpi: 300,
-          predominantImageEncoding: "FLATE",
-        }),
-      });
-      const args = vi.mocked(spawn).mock.calls.find(([tool]) => tool === "gs")?.[1];
-      expect(args).toContain("-sColorConversionStrategy=LeaveColorUnchanged");
-      expect(args).not.toContain("-sColorConversionStrategy=Gray");
-      expect(args).not.toContain("-dProcessColorModel=/DeviceGray");
-      expect(candidates).toContainEqual(expect.objectContaining({ kind: "GS_IMAGE_RECOMPRESSION" }));
-    },
-  );
+  it.each(["SCREEN", "BALANCED", "PRINT"] as const)("preserves individual tones in the Ghostscript fallback for %s", async quality => {
+    const inputPath = join(directory, "input.pdf");
+    await writeFile(inputPath, await inputPdf());
+    processMock.gsBytes = 650;
+    const candidates = await buildPreservingImageCandidates({
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      preserveDetectedColor: true,
+      options: options({ quality, colorMode: "GRAYSCALE" }),
+      profile: profile({
+        colorMode: "GRAYSCALE",
+        contentKind: "MIXED",
+        optimizationClass: "MIXED_WITH_HEAVY_IMAGES",
+        sourceDpi: 96,
+        maximumDpi: 300,
+        predominantImageEncoding: "FLATE",
+      }),
+    });
+    const args = vi.mocked(spawn).mock.calls.find(([tool]) => tool === "gs")?.[1];
+    expect(args).toContain("-sColorConversionStrategy=LeaveColorUnchanged");
+    expect(args).not.toContain("-sColorConversionStrategy=Gray");
+    expect(args).not.toContain("-dProcessColorModel=/DeviceGray");
+    expect(candidates).toContainEqual(expect.objectContaining({ kind: "GS_IMAGE_RECOMPRESSION" }));
+  });
 
-  it.each(["integrity failure", "insufficient savings"] as const)(
-    "keeps the existing candidates after JPEG XObject %s",
-    async (reason) => {
-      const inputPath = join(directory, "input.pdf");
-      await writeFile(inputPath, await inputPdf());
-      processMock.jpegBytes = reason === "integrity failure" ? 800 : 980;
-      if (reason === "integrity failure") {
-        vi.mocked(validateSemanticCandidate).mockRejectedValueOnce(
-          new Error("Rejected test candidate"),
-        );
-      }
+  it.each(["integrity failure", "insufficient savings"] as const)("keeps the existing candidates after JPEG XObject %s", async reason => {
+    const inputPath = join(directory, "input.pdf");
+    await writeFile(inputPath, await inputPdf());
+    processMock.jpegBytes = reason === "integrity failure" ? 800 : 980;
+    if (reason === "integrity failure") {
+      vi.mocked(validateSemanticCandidate).mockRejectedValueOnce(new Error("Rejected test candidate"));
+    }
 
-      const candidates = await buildPreservingImageCandidates({
-        inputPath,
-        baseOutputPath: join(directory, "candidate"),
-        options: options({ colorMode: "GRAYSCALE" }),
-        profile: profile({ sourceDpi: 300 }),
-      });
+    const candidates = await buildPreservingImageCandidates({
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      options: options({ colorMode: "GRAYSCALE" }),
+      profile: profile({ sourceDpi: 300 }),
+    });
 
-      const tools = vi.mocked(spawn).mock.calls.map(([tool]) => tool);
-      expect(tools[0]).toBe("python3");
-      expect(tools).toContain("qpdf");
-      expect(tools).toContain("gs");
-      expect(candidates.map(({ kind }) => kind)).not.toContain(
-        "JPEG_XOBJECT_RECOMPRESSION",
-      );
-    },
-  );
+    const tools = vi.mocked(spawn).mock.calls.map(([tool]) => tool);
+    expect(tools[0]).toBe("python3");
+    expect(tools).toContain("qpdf");
+    expect(tools).toContain("gs");
+    expect(candidates.map(({ kind }) => kind)).not.toContain("JPEG_XOBJECT_RECOMPRESSION");
+  });
 
   it.each([
     { mode: "validated", size: 850, fallback: false },
@@ -356,21 +326,27 @@ describe("PDF image recompression process control", () => {
     const onInsufficientSavings = vi.fn();
     if (mode === "rejected") {
       const { PdfToolError } = await import("./compression-types");
-      vi.mocked(validateSemanticCandidate).mockRejectedValueOnce(
-        new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "Test candidate rejected"),
-      );
+      vi.mocked(validateSemanticCandidate).mockRejectedValueOnce(new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "Test candidate rejected"));
     }
 
     const candidates = await buildPreservingImageCandidates({
-      inputPath, baseOutputPath, options: options({ colorMode: "MONOCHROME" }),
-      profile: profile({ colorMode: "MONOCHROME", sourceDpi: 300, predominantImageEncoding: "JBIG2",
-        bitsPerComponent: 1, alreadyOptimized: true, optimizationClass: "OPTIMIZED_MONO" }),
-      onIntegrityRejection, onInsufficientSavings,
+      inputPath,
+      baseOutputPath,
+      options: options({ colorMode: "MONOCHROME" }),
+      profile: profile({
+        colorMode: "MONOCHROME",
+        sourceDpi: 300,
+        predominantImageEncoding: "JBIG2",
+        bitsPerComponent: 1,
+        alreadyOptimized: true,
+        optimizationClass: "OPTIMIZED_MONO",
+      }),
+      onIntegrityRejection,
+      onInsufficientSavings,
     });
 
     expect(vi.mocked(spawn).mock.calls.map(([tool]) => tool)).toEqual(fallback ? ["python3", "qpdf", "gs"] : ["python3"]);
-    expect(candidates.map(({ kind }) => kind)).toEqual(fallback
-      ? ["QPDF_IMAGE_OPTIMIZE", "GS_IMAGE_RECOMPRESSION"] : ["MONO_XOBJECT_JBIG2"]);
+    expect(candidates.map(({ kind }) => kind)).toEqual(fallback ? ["QPDF_IMAGE_OPTIMIZE", "GS_IMAGE_RECOMPRESSION"] : ["MONO_XOBJECT_JBIG2"]);
     expect(onIntegrityRejection).toHaveBeenCalledTimes(mode === "rejected" ? 1 : 0);
     expect(onInsufficientSavings).toHaveBeenCalledTimes(mode === "below minimum" ? 1 : 0);
     if (fallback) {
@@ -384,10 +360,14 @@ describe("PDF image recompression process control", () => {
     await writeFile(inputPath, await inputPdf());
     processMock.gsBytes = 950;
     processMock.mode = "hangOptimizer";
-    const started = new Promise<void>((resolve) => { processMock.optimizerStarted = resolve; });
+    const started = new Promise<void>(resolve => {
+      processMock.optimizerStarted = resolve;
+    });
     vi.useFakeTimers();
     const pending = buildPreservingImageCandidates({
-      inputPath, baseOutputPath: join(directory, "candidate"), options: options(),
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      options: options(),
       profile: profile({ sourceDpi: 300, predominantImageEncoding: "FLATE", hasSelectableText: true }),
     });
     await started;
@@ -407,14 +387,18 @@ describe("PDF image recompression process control", () => {
     processMock.gsBytes = 1_200;
     processMock.optimizerBytes = 500;
     const candidates = await buildPreservingImageCandidates({
-      inputPath, baseOutputPath: join(directory, "candidate"), options: options(),
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      options: options(),
       profile: profile({ sourceDpi: 300, predominantImageEncoding: "FLATE", hasSelectableText: true }),
     });
     const optimized = candidates.find(({ kind }) => kind === "GS_OCRMYPDF_DEEP");
     expect(optimized).toBeDefined();
-    expect(spawn).toHaveBeenCalledWith("ocrmypdf", expect.arrayContaining([
-      join(directory, "candidate.gs-images.pdf"), join(directory, "candidate.deep-opt.pdf"),
-    ]), expect.any(Object));
+    expect(spawn).toHaveBeenCalledWith(
+      "ocrmypdf",
+      expect.arrayContaining([join(directory, "candidate.gs-images.pdf"), join(directory, "candidate.deep-opt.pdf")]),
+      expect.any(Object),
+    );
     expect(validateSemanticCandidate).toHaveBeenCalledWith(inputPath, optimized?.path);
   });
 
@@ -423,7 +407,9 @@ describe("PDF image recompression process control", () => {
     await writeFile(inputPath, await inputPdf());
     processMock.gsBytes = 500;
     const candidates = await buildPreservingImageCandidates({
-      inputPath, baseOutputPath: join(directory, "candidate"), options: options(),
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      options: options(),
       profile: profile({ sourceDpi: 300, predominantImageEncoding: "FLATE", hasSelectableText: true }),
     });
     expect(candidates.some(({ kind }) => kind === "GS_IMAGE_RECOMPRESSION")).toBe(true);
@@ -434,8 +420,10 @@ describe("PDF image recompression process control", () => {
     const inputPath = join(directory, "input.pdf");
     await writeFile(inputPath, Buffer.from("%PDF-1.7\n"));
     const candidates = await buildPreservingImageCandidates({
-      inputPath, baseOutputPath: join(directory, "candidate"),
-      options: options(), profile: profile(),
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      options: options(),
+      profile: profile(),
     });
     expect(candidates).toEqual([]);
     expect(validateSemanticCandidate).not.toHaveBeenCalled();
@@ -446,13 +434,14 @@ describe("PDF image recompression process control", () => {
     const inputPath = join(directory, "input.pdf");
     await writeFile(inputPath, await inputPdf());
     const { PdfToolError } = await import("./compression-types");
-    vi.mocked(validateSemanticCandidate).mockRejectedValueOnce(
-      new PdfToolError("PDF_VISUAL_INTEGRITY_FAILED", "Visual content missing"),
-    );
+    vi.mocked(validateSemanticCandidate).mockRejectedValueOnce(new PdfToolError("PDF_VISUAL_INTEGRITY_FAILED", "Visual content missing"));
     const onIntegrityRejection = vi.fn();
     await buildPreservingImageCandidates({
-      inputPath, baseOutputPath: join(directory, "candidate"),
-      options: options(), profile: profile(), onIntegrityRejection,
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      options: options(),
+      profile: profile(),
+      onIntegrityRejection,
     });
     expect(onIntegrityRejection).toHaveBeenCalledOnce();
   });

@@ -18,10 +18,8 @@ vi.mock("@/lib/reajuste-salarial/access.server", () => ({
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: mocks.rateLimit,
-  jsonError: (status: number, code: string, message: string, details?: unknown) =>
-    Response.json({ error: { code, message, details } }, { status }),
-  methodNotAllowed: (allowed: string[]) =>
-    new Response(null, { status: 405, headers: { Allow: allowed.join(", ") } }),
+  jsonError: (status: number, code: string, message: string, details?: unknown) => Response.json({ error: { code, message, details } }, { status }),
+  methodNotAllowed: (allowed: string[]) => new Response(null, { status: 405, headers: { Allow: allowed.join(", ") } }),
   requireContentType: vi.fn(() => null),
   requireMaxContentLength: vi.fn(() => null),
   requireSameOrigin: mocks.requireOrigin,
@@ -29,7 +27,7 @@ vi.mock("@/lib/api/security", () => ({
 vi.mock("@/lib/api/resource-capacity", () => ({
   requireResourceCapacity: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("@/lib/spreadsheets/xlsx-security", async (importOriginal) => {
+vi.mock("@/lib/spreadsheets/xlsx-security", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/spreadsheets/xlsx-security")>();
   return { ...actual, prepareXlsxArchive: mocks.prepareArchive };
 });
@@ -44,6 +42,7 @@ vi.mock("@/lib/system/resource-capacity", () => ({
   getRequestContentLength: vi.fn(() => 100),
 }));
 
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "./route";
 
 beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
@@ -76,16 +75,18 @@ beforeEach(() => {
   mocks.parseWorkbook.mockResolvedValue({
     sourceFile: "FPRE131.xlsx",
     sourceSheet: "Plan1",
-    employees: [{
-      sourceFile: "FPRE131.xlsx",
-      sourceSheet: "Plan1",
-      sourceRow: 4,
-      branchAlias: "Matriz",
-      registration: "4",
-      employeeName: "ANA TESTE",
-      role: "CAIXA",
-      currentSalaryCents: 203_194n,
-    }],
+    employees: [
+      {
+        sourceFile: "FPRE131.xlsx",
+        sourceSheet: "Plan1",
+        sourceRow: 4,
+        branchAlias: "Matriz",
+        registration: "4",
+        employeeName: "ANA TESTE",
+        role: "CAIXA",
+        currentSalaryCents: 203_194n,
+      },
+    ],
   });
 });
 
@@ -113,8 +114,6 @@ describe("FPRE131 analysis API", () => {
     });
     expect(body.analysis.fileHash).toMatch(/^[a-f0-9]{64}$/);
     expect(body.analysis.employees[0].currentSalaryCents).toBe("203194");
-    expect(mocks.recordUsage).toHaveBeenCalledWith(
-      expect.objectContaining({ operation: "REAJUSTE_SALARIAL_ANALISE" }),
-    );
+    expect(mocks.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ operation: "REAJUSTE_SALARIAL_ANALISE" }));
   });
 });

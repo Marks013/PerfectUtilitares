@@ -1,15 +1,26 @@
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it } from "vitest";
 import { inheritStandingHolidayRest } from "./holiday-rest-standing";
 import type { EscalaEmployee, EscalaInput } from "../types";
 
 const person = (registration: string, extra: Partial<EscalaEmployee> = {}): EscalaEmployee => ({
-  ...newEmployee(42), id: `p-${registration}`, registration, name: "Pessoa sintética", sector: "Loja", role: "Operador",
-  activeFrom: "2026-01-01", scheduleMode: "UNTIMED", ...extra,
+  ...newEmployee(42),
+  id: `p-${registration}`,
+  registration,
+  name: "Pessoa sintética",
+  sector: "Loja",
+  role: "Operador",
+  activeFrom: "2026-01-01",
+  scheduleMode: "UNTIMED",
+  ...extra,
 });
 function month(value: string, people: EscalaEmployee[], closed: string[] = []): EscalaInput {
   const input = newInput("07", "Loja sintética", value, 42);
-  return { ...input, employees: people, policy: { ...input.policy, calendarMode: "MANUAL", holidayDates: closed, closedDates: closed, paidHolidayDates: closed } };
+  return {
+    ...input,
+    employees: people,
+    policy: { ...input.policy, calendarMode: "MANUAL", holidayDates: closed, closedDates: closed, paidHolidayDates: closed },
+  };
 }
 
 describe("folga permanente em feriado entre meses", () => {
@@ -40,8 +51,20 @@ describe("folga permanente em feriado entre meses", () => {
 
   it("não cobre pessoa realocada no feriado", () => {
     const target = month("2026-12", [person("1")], ["2026-12-25"]);
-    target.trainingTransfers = [{ id: "t", direction: "OUTBOUND", peerWorkspaceId: "x", peerBranchCode: "08", employeeId: "p-1", registration: "1",
-      employeeName: "Pessoa", startDate: "2026-12-24", endDate: "2026-12-26", days: [] }];
+    target.trainingTransfers = [
+      {
+        id: "t",
+        direction: "OUTBOUND",
+        peerWorkspaceId: "x",
+        peerBranchCode: "08",
+        employeeId: "p-1",
+        registration: "1",
+        employeeName: "Pessoa",
+        startDate: "2026-12-24",
+        endDate: "2026-12-26",
+        days: [],
+      },
+    ];
     expect(inheritStandingHolidayRest(target, source, "PUBLISHED").assignments).toEqual([]);
   });
 });

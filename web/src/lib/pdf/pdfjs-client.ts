@@ -34,9 +34,7 @@ export async function loadPdfPreviewDocument(source: File | string, signal?: Abo
   signal?.throwIfAborted();
   const pdfjs = await import("pdfjs-dist");
   signal?.throwIfAborted();
-  const options = typeof source === "string"
-    ? pdfJsClientUrlOptions(source)
-    : pdfJsClientDocumentOptions(new Uint8Array(await source.arrayBuffer()));
+  const options = typeof source === "string" ? pdfJsClientUrlOptions(source) : pdfJsClientDocumentOptions(new Uint8Array(await source.arrayBuffer()));
   signal?.throwIfAborted();
 
   configurePdfJsClient(pdfjs);

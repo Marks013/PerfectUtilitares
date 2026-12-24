@@ -42,8 +42,5 @@ export const presenceCoverOptions: Array<{
 ];
 
 export function presenceCover(value: PresenceCover) {
-  return (
-    presenceCoverOptions.find((option) => option.value === value) ??
-    presenceCoverOptions[0]
-  );
+  return presenceCoverOptions.find(option => option.value === value) ?? presenceCoverOptions[0];
 }

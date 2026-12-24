@@ -1,33 +1,12 @@
 import net from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  auditCreate: vi.fn(),
-  beneficiaryFind: vi.fn(),
-  eventCreate: vi.fn(),
-  eventUpdateMany: vi.fn(),
-  sequenceDelete: vi.fn(),
-  sequenceUpsert: vi.fn(),
-  settingFind: vi.fn(),
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    auditLog: { create: mocks.auditCreate },
-    unimedBeneficiary: { findFirst: mocks.beneficiaryFind },
-    unimedEmailDailySequence: {
-      deleteMany: mocks.sequenceDelete,
-      upsert: mocks.sequenceUpsert,
-    },
-    unimedEmailEvent: {
-      create: mocks.eventCreate,
-      updateMany: mocks.eventUpdateMany,
-    },
-    unimedEmailSetting: { findUnique: mocks.settingFind },
-  },
-}));
-
+import { dbFake } from "@/test/db-fake";
 import { sendUnimedExclusionEmail } from "./email";
+
+const { AuditLog, UnimedBeneficiary, UnimedEmailEvent, UnimedEmailSetting } = dbFake.models;
 
 const input = {
   accessLevel: "ADMIN" as const,
@@ -46,7 +25,7 @@ const sockets = new Set<net.Socket>();
 
 /** Local plaintext SMTP server that drops the connection at a chosen point. */
 async function fakeSmtp(drop: Drop) {
-  const listener = net.createServer((socket) => {
+  const listener = net.createServer(socket => {
     sockets.add(socket);
     socket.on("error", () => {});
     if (drop === "before-greeting-reply") {
@@ -56,7 +35,7 @@ async function fakeSmtp(drop: Drop) {
     socket.write("220 fake ESMTP\r\n");
     let data: string | null = null;
     let pending = "";
-    socket.on("data", (chunk) => {
+    socket.on("data", chunk => {
       pending += chunk.toString("utf8");
       for (;;) {
         const end = pending.indexOf("\r\n");
@@ -82,25 +61,26 @@ async function fakeSmtp(drop: Drop) {
     });
   });
   server = listener;
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
   return (listener.address() as net.AddressInfo).port;
 }
 
 async function freePort() {
   const probe = net.createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
   const { port } = probe.address() as net.AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
+  await new Promise(resolve => probe.close(resolve));
   return port;
 }
 
 function statusWrites() {
-  return mocks.eventUpdateMany.mock.calls.map(([args]) => args.data.status);
+  return UnimedEmailEvent.updateAndCount.mock.calls.map(([args]) => args.data.status);
 }
 
 describe("Unimed SMTP outcome against a local server", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
     bodies = [];
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("SMTP_HOST", "127.0.0.1");
@@ -108,13 +88,12 @@ describe("Unimed SMTP outcome against a local server", () => {
     vi.stubEnv("SMTP_USER", "sender@example.test");
     vi.stubEnv("SMTP_PASSWORD", "app password");
     vi.stubEnv("SMTP_FROM_EMAIL", "sender@example.test");
-    mocks.eventCreate.mockResolvedValue({ id: "event-1", subjectSequence: null, attempts: 1 });
-    mocks.settingFind.mockResolvedValue({ enabled: true, recipients: ["recipient@example.test"] });
-    mocks.beneficiaryFind.mockResolvedValue({ fullName: "Pessoa Teste", cpf: "12345678901" });
-    mocks.sequenceDelete.mockResolvedValue({ count: 0 });
-    mocks.sequenceUpsert.mockResolvedValue({ count: 1 });
-    mocks.eventUpdateMany.mockResolvedValue({ count: 1 });
-    mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
+    UnimedEmailEvent.create.mockResolvedValue({ id: "event-1", subjectSequence: null, attempts: 1 });
+    UnimedEmailSetting.first.mockResolvedValue({ enabled: true, recipients: ["recipient@example.test"] });
+    UnimedBeneficiary.first.mockResolvedValue({ fullName: "Pessoa Teste", cpf: "12345678901" });
+    dbFake.query.mockResolvedValue([{ count: 1 }]);
+    UnimedEmailEvent.updateAndCount.mockResolvedValue(1);
+    AuditLog.create.mockResolvedValue({ id: "audit-1" });
   });
 
   afterEach(async () => {
@@ -123,7 +102,7 @@ describe("Unimed SMTP outcome against a local server", () => {
     for (const socket of sockets) socket.destroy();
     sockets.clear();
     const listener = server;
-    if (listener) await new Promise((resolve) => listener.close(resolve));
+    if (listener) await new Promise(resolve => listener.close(resolve));
     server = null;
   });
 
@@ -137,7 +116,7 @@ describe("Unimed SMTP outcome against a local server", () => {
 
     expect(bodies).toHaveLength(1);
     expect(statusWrites()).toEqual(["SENDING"]);
-    expect(mocks.auditCreate).not.toHaveBeenCalled();
+    expect(AuditLog.create).not.toHaveBeenCalled();
   });
 
   it("records a certain failure when the server cannot be reached", async () => {

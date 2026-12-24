@@ -1,16 +1,8 @@
 import { NextResponse } from "next/server";
 import { boundedRequestBody, RequestBodyReadError } from "@/lib/api/bounded-body";
 import { verifyResendWebhook } from "@/lib/email/resend";
-import {
-  jsonError,
-  methodNotAllowed,
-  requireMaxContentLength,
-} from "@/lib/api/security";
-import {
-  recordPresenceResendEvent,
-  isResendEmailEvent,
-  type ResendEmailEvent,
-} from "@/lib/presence/webhook";
+import { jsonError, methodNotAllowed, requireMaxContentLength } from "@/lib/api/security";
+import { recordPresenceResendEvent, isResendEmailEvent, type ResendEmailEvent } from "@/lib/presence/webhook";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,9 +24,7 @@ async function readWebhookPayload(request: Request) {
 export async function POST(request: Request) {
   const contentLengthError = requireMaxContentLength(request, MAX_WEBHOOK_BYTES);
   if (contentLengthError) {
-    return contentLengthError.status === 413
-      ? jsonError(413, "PAYLOAD_TOO_LARGE", "Webhook muito grande.")
-      : contentLengthError;
+    return contentLengthError.status === 413 ? jsonError(413, "PAYLOAD_TOO_LARGE", "Webhook muito grande.") : contentLengthError;
   }
 
   const contentType = request.headers.get("content-type") ?? "";
@@ -65,24 +55,14 @@ export async function POST(request: Request) {
   try {
     verifiedEvent = verifyResendWebhook({ payload, id, timestamp, signature });
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message === "RESEND_WEBHOOK_NOT_CONFIGURED"
-    ) {
-      return jsonError(
-        503,
-        "WEBHOOK_NOT_CONFIGURED",
-        "Recebimento temporariamente indisponível.",
-      );
+    if (error instanceof Error && error.message === "RESEND_WEBHOOK_NOT_CONFIGURED") {
+      return jsonError(503, "WEBHOOK_NOT_CONFIGURED", "Recebimento temporariamente indisponível.");
     }
     return jsonError(400, "INVALID_WEBHOOK_SIGNATURE", "Webhook inválido.");
   }
 
   if (!isResendEmailEvent(verifiedEvent)) {
-    return NextResponse.json(
-      { received: true },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json({ received: true }, { headers: { "Cache-Control": "no-store" } });
   }
   const event: ResendEmailEvent = verifiedEvent;
 
@@ -90,10 +70,7 @@ export async function POST(request: Request) {
   if (result.kind === "INVALID_EVENT") {
     return jsonError(400, "INVALID_WEBHOOK_EVENT", "Evento inválido.");
   }
-  return NextResponse.json(
-    { received: true },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  return NextResponse.json({ received: true }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export function GET() {

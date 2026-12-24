@@ -30,7 +30,19 @@ Sucesso retorna o mesmo DTO de administração atualizado. Alterações de opera
 
 ## Workspace e alterações
 
-As rotas e ações existentes são preservadas para o administrador. As novas ações de `POST /api/escalas` são:
+As ações existentes são preservadas para o administrador. `GET` e `DELETE` continuam em `/api/escalas`; cada `POST` vai para a rota do seu domínio, com o mesmo corpo `{action,...}`, a mesma proteção e o mesmo balde de limite (o balde é da pessoa e sessão, não da rota):
+
+| Rota | Ações |
+| --- | --- |
+| `/api/escalas/criacao` | CREATE, CREATE_MONTH, CREATE_APPROVED, UPGRADE_CALENDAR |
+| `/api/escalas/rascunho` | SAVE, APPLY_PROPOSAL, VALIDATE, ADMIN_REBASE |
+| `/api/escalas/equipe` | ADD_EMPLOYEE, REMOVE_EMPLOYEE, ADD_ABSENCE, REMOVE_ABSENCE, UPDATE_ABSENCE |
+| `/api/escalas/folgas-feriado` | SET_CLOSED_HOLIDAY_REST, SET_STANDING_HOLIDAY_REST, SET_STANDING_HOLIDAY_REST_ALL |
+| `/api/escalas/geracao` | GENERATE, START_GENERATION, CANCEL_GENERATION, GENERATION_STATUS |
+| `/api/escalas/publicacao` | PUBLISH, REOPEN_PUBLICATION |
+| `/api/escalas/sincronizacao` | PREVIEW_WORKFORCE_SYNC, KEEP_WORKFORCE_DRAFT, SYNC_WORKFORCE |
+
+`POST /api/escalas` não executa ação: responde 410 `ESCALA_PAGE_OUTDATED` pedindo para recarregar, para quem deixou a aba aberta antes da publicação. As ações acrescentadas pelo acesso nominal são:
 
 | Ação | Campos além de action | Resultado |
 | --- | --- | --- |

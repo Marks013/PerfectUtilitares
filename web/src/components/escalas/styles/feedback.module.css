@@ -1,0 +1,43 @@
+/* Escalas: avisos, andamento de um trabalho e sua janela. */
+@layer components {
+  .feedback { min-inline-size: 0; display: grid; gap: .75rem; border: 1px solid var(--app-border); border-radius: .75rem; padding: 1rem; background: var(--app-surface); color: var(--app-fg); }
+  .feedbackHeader { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-weight: 700; line-height: 1.4; }
+  .feedbackText { min-inline-size: 0; color: var(--app-muted); font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
+  .feedbackActions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .feedbackConflicts { display: grid; gap: .625rem; list-style: decimal; padding-inline-start: 1.25rem; }
+  .feedbackConflict { border-block-start: 1px solid var(--app-border); padding-block-start: .625rem; }
+  .feedbackConflict > button { margin-block-start: .375rem; }
+  .diagnostic { border-block-start: 1px solid var(--app-border); padding-block-start: .375rem; }
+  .diagnostic dl { display: grid; gap: .45rem; font-size: .875rem; overflow-wrap: anywhere; }
+  .diagnostic dl > div { display: grid; grid-template-columns: minmax(7rem, .4fr) minmax(0, 1fr); gap: .5rem; }
+  .diagnostic dt { color: var(--app-muted); }
+  .feedbackError { border-color: var(--app-danger-border); background: var(--app-danger-soft); }
+  .feedbackSuccess { border-color: var(--app-success-border); background: var(--app-success-soft); }
+  .feedback[data-tone="warning"] { border-color: var(--app-warning-border); background: var(--app-warning-soft); }
+  /* Trabalho em andamento abre uma janela no centro da tela. Ela não bloqueia o resto: há ações que continuam disponíveis. */
+  .floatingStatus { position: fixed; z-index: 35; inset: 0; display: grid; place-items: center; padding: 1rem; pointer-events: none; }
+  .floatingCard { pointer-events: auto; inline-size: min(26rem, 100%); max-block-size: 100%; overflow-y: auto; display: grid; gap: 1rem; border: 1px solid var(--app-border-strong); border-radius: .875rem; padding: 1.25rem; background: var(--app-surface); color: var(--app-fg); box-shadow: 0 1rem 3rem rgb(0 0 0 / .45); }
+  .floatingCard .feedback { border: 0; padding: 0; gap: .875rem; }
+  .floatingCard :global(.ui-actions) { justify-content: flex-end; }
+  .loader { display: grid; gap: .875rem; }
+  .loaderWeek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .375rem; }
+  .loaderWeek span { display: grid; place-items: center; block-size: 2.75rem; border: 1px solid var(--app-border-strong); border-radius: .5rem; color: var(--app-muted); font-size: .8125rem; font-weight: 700; animation: week-fill 2.8s ease-in-out infinite; }
+  .loaderWeek span[data-kind="rest"] { border-style: dashed; animation-name: week-rest; }
+  .loaderWeek span:nth-child(2) { animation-delay: .18s; }
+  .loaderWeek span:nth-child(3) { animation-delay: .36s; }
+  .loaderWeek span:nth-child(4) { animation-delay: .54s; }
+  .loaderWeek span:nth-child(5) { animation-delay: .72s; }
+  .loaderWeek span:nth-child(6) { animation-delay: .9s; }
+  .loaderWeek span:nth-child(7) { animation-delay: 1.08s; }
+  .progressTrack { inline-size: 100%; block-size: .625rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-teal) 16%, var(--app-surface)); }
+  .progressFill { display: block; inline-size: 45%; block-size: 100%; border-radius: inherit; background: repeating-linear-gradient(115deg, transparent 0 .5rem, rgb(255 255 255 / .28) .5rem 1rem), linear-gradient(90deg, var(--app-action-blue), var(--app-teal)); box-shadow: 0 0 .75rem var(--app-teal); animation: progress-slide 1.6s cubic-bezier(.45, .05, .55, .95) infinite; }
+  .loaderTime { color: var(--app-muted); font-size: .8125rem; text-align: center; font-variant-numeric: tabular-nums; }
+  @keyframes progress-slide { from { transform: translateX(-110%); } to { transform: translateX(240%); } }
+  @keyframes week-fill { 0%, 8% { background: transparent; color: var(--app-muted); transform: none; } 24%, 62% { background: var(--app-teal); border-color: var(--app-teal); color: var(--app-surface); transform: translateY(-.25rem); } 80%, 100% { background: transparent; color: var(--app-muted); transform: none; } }
+  @keyframes week-rest { 0%, 8% { background: transparent; color: var(--app-muted); } 24%, 62% { background: color-mix(in srgb, var(--app-teal) 14%, transparent); border-color: var(--app-teal); color: var(--app-fg); } 80%, 100% { background: transparent; color: var(--app-muted); } }
+  @media (prefers-reduced-motion: reduce) {
+    .progressFill { animation: none; transform: translateX(60%); }
+    .loaderWeek span { animation: none; }
+  }
+}
+.feedbackFocus:focus { outline: 2px solid var(--app-action-blue); outline-offset: 3px; border-radius: .75rem; }

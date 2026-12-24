@@ -3,34 +3,18 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { readMultipartBody } from "@/lib/api/multipart";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  methodNotAllowed,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
+import { processingStageOf } from "@/lib/processing/task-errors";
+import { runInWorker } from "@/lib/processing/worker-runner";
 import { requireReajusteAccess } from "@/lib/reajuste-salarial/access.server";
 import { reajusteDisabledResponse } from "@/lib/reajuste-salarial/feature";
 import { SalaryAdjustmentError } from "@/lib/reajuste-salarial/errors";
-import { parseFpre131Workbook } from "@/lib/reajuste-salarial/fpre131-parser";
-import {
-  MAX_FILE_BYTES,
-  MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,
-  MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES,
-  RATE_LIMIT,
-  RATE_WINDOW_MS,
-} from "@/lib/reajuste-salarial/limits";
-import { buildSalaryRevisionAnalysis } from "@/lib/reajuste-salarial/salary-revision-rules";
+import { MAX_FILE_BYTES, RATE_LIMIT, RATE_WINDOW_MS } from "@/lib/reajuste-salarial/limits";
 import { validateSalaryRevisionFile } from "@/lib/reajuste-salarial/salary-revision-request";
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
 import { hasDeclaredReajusteContentLength } from "@/lib/reajuste-salarial/request-security";
-import {
-  prepareXlsxArchive,
-  XlsxSecurityError,
-} from "@/lib/spreadsheets/xlsx-security";
+import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 import { recordUserUsage } from "@/lib/usage/record";
 
@@ -57,11 +41,7 @@ export async function POST(request: Request) {
   const contentTypeError = requireContentType(request, ["multipart/form-data"]);
   if (contentTypeError) return contentTypeError;
   if (!hasDeclaredReajusteContentLength(request)) {
-    return jsonError(
-      411,
-      "CONTENT_LENGTH_REQUIRED",
-      "Não foi possível confirmar o tamanho do envio. Selecione o arquivo novamente e tente outra vez.",
-    );
+    return jsonError(411, "CONTENT_LENGTH_REQUIRED", "Não foi possível confirmar o tamanho do envio. Selecione o arquivo novamente e tente outra vez.");
   }
   const requestLimit = MAX_FILE_BYTES + 1024 * 1024;
   const lengthError = requireMaxContentLength(request, requestLimit);
@@ -72,34 +52,20 @@ export async function POST(request: Request) {
   });
   if (capacityError) return capacityError;
   async function processWorkbook() {
-    let stage = "upload";
     let inputBytes = 0;
     try {
       const multipart = await readMultipartBody(request, requestLimit);
       if (!multipart.ok) {
         if (multipart.response.status === 413) return multipart.response;
-        return jsonError(
-          400,
-          "REAJUSTE_WORKBOOK_INVALID",
-          "Não foi possível ler o arquivo enviado.",
-        );
+        return jsonError(400, "REAJUSTE_WORKBOOK_INVALID", "Não foi possível ler o arquivo enviado.");
       }
       const formData = multipart.data;
       const file = validateSalaryRevisionFile(formData.get("file"));
       inputBytes = file.size;
       const uploadedBytes = Buffer.from(await file.arrayBuffer());
       const fileHash = createHash("sha256").update(uploadedBytes).digest("hex");
-      stage = "security";
-      const bytes = prepareXlsxArchive(uploadedBytes, {
-        strict: true,
-        maxEntryUncompressedBytes: MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,
-        maxTotalUncompressedBytes: MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES,
-      });
-      stage = "parse";
-      const parsed = await parseFpre131Workbook(bytes, file.name);
-      const analysis = buildSalaryRevisionAnalysis(parsed, fileHash);
-      const payload = { analysis };
-      const outputBytes = Buffer.byteLength(JSON.stringify(payload), "utf8");
+      const payload = await runInWorker("salary-revision-analysis", { name: file.name, bytes: uploadedBytes, fileHash });
+      const outputBytes = payload.byteLength;
       await recordUserUsage({
         userId: authenticatedSession?.user.id,
         module: "PDF",
@@ -107,55 +73,34 @@ export async function POST(request: Request) {
         inputBytes,
         outputBytes,
       });
-      const response = NextResponse.json(payload);
+      const response = new NextResponse(new Uint8Array(payload), { headers: { "Content-Type": "application/json" } });
       response.headers.set("Cache-Control", "no-store");
       response.headers.set("X-Content-Type-Options", "nosniff");
       return response;
     } catch (error) {
       if (error instanceof SalaryAdjustmentError) {
-        return jsonError(
-          error.status,
-          error.code,
-          error.message,
-          error.diagnostics.length > 0 ? error.diagnostics : undefined,
-        );
+        return jsonError(error.status, error.code, error.message, error.diagnostics.length > 0 ? error.diagnostics : undefined);
       }
       if (error instanceof XlsxSecurityError) {
-        return jsonError(
-          400,
-          "REAJUSTE_WORKBOOK_INVALID",
-          `${error.message} Exporte novamente como .xlsx e tente outra vez.`,
-        );
+        return jsonError(400, "REAJUSTE_WORKBOOK_INVALID", `${error.message} Exporte novamente como .xlsx e tente outra vez.`);
       }
       const correlationId = randomUUID();
       Sentry.captureException(error, {
-        tags: { component: "salary-revision-analysis", stage },
+        tags: { component: "salary-revision-analysis", stage: processingStageOf(error) ?? "upload" },
         extra: { correlationId, inputBytes },
       });
-      return jsonError(
-        503,
-        "REAJUSTE_ANALYSIS_FAILED",
-        `Não foi possível analisar o arquivo. Código: ${correlationId}`,
-      );
+      return jsonError(503, "REAJUSTE_ANALYSIS_FAILED", `Não foi possível analisar o arquivo. Código: ${correlationId}`);
     }
   }
 
   const processing = await runWithReajusteProcessingSlot(processWorkbook);
   if (processing.status === "busy") {
-    const response = jsonError(
-      503,
-      "REAJUSTE_BUSY",
-      "Há dois relatórios sendo processados agora. Aguarde alguns segundos e tente novamente.",
-    );
+    const response = jsonError(503, "REAJUSTE_BUSY", "Há dois relatórios sendo processados agora. Aguarde alguns segundos e tente novamente.");
     response.headers.set("Retry-After", "5");
     return response;
   }
   if (processing.status === "unavailable") {
-    return jsonError(
-      503,
-      "REAJUSTE_CAPACITY_UNAVAILABLE",
-      "Não foi possível reservar capacidade de processamento agora. Tente novamente em instantes.",
-    );
+    return jsonError(503, "REAJUSTE_CAPACITY_UNAVAILABLE", "Não foi possível reservar capacidade de processamento agora. Tente novamente em instantes.");
   }
   return processing.value;
 }

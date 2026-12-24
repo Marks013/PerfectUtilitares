@@ -1,5 +1,5 @@
 import type { canDisplayEscalaAction } from "../access-context";
-import type { useEscalasWorkspace } from "../use-escalas-workspace";
+import type { useEscalasWorkspace } from "../workspace/use-escalas-workspace";
 
 export type EscalasModel = ReturnType<typeof useEscalasWorkspace>;
 export type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments";

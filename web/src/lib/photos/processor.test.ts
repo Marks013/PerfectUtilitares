@@ -1,11 +1,7 @@
-import JSZip from "jszip";
+import { strFromU8, unzipSync } from "fflate";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import {
-  buildPhotoZip,
-  PhotoProcessingError,
-  processPhoto,
-} from "@/lib/photos/processor";
+import { buildPhotoZip, PhotoProcessingError, processPhoto } from "@/lib/photos/processor";
 import type { PhotoSettings } from "@/lib/photos/schema";
 
 const settings: PhotoSettings = {
@@ -68,26 +64,23 @@ describe("photo processor", () => {
     ).rejects.toBeInstanceOf(PhotoProcessingError);
   });
 
-  it.each(["jpeg", "png", "webp"] as const)(
-    "processes a real %s image with a matching MIME type",
-    async (format) => {
-      const photo = await processPhoto(
-        {
-          name: `foto.${format}`,
-          type: `image/${format}`,
-          buffer: await makeImageBuffer(format),
-        },
-        settings,
-      );
+  it.each(["jpeg", "png", "webp"] as const)("processes a real %s image with a matching MIME type", async format => {
+    const photo = await processPhoto(
+      {
+        name: `foto.${format}`,
+        type: `image/${format}`,
+        buffer: await makeImageBuffer(format),
+      },
+      settings,
+    );
 
-      expect(photo.contentType).toBe(`image/${format}`);
-      await expect(sharp(photo.buffer).metadata()).resolves.toMatchObject({
-        format,
-        width: settings.width,
-        height: settings.height,
-      });
-    },
-  );
+    expect(photo.contentType).toBe(`image/${format}`);
+    await expect(sharp(photo.buffer).metadata()).resolves.toMatchObject({
+      format,
+      width: settings.width,
+      height: settings.height,
+    });
+  });
 
   it.each([
     { orientation: 2, cornerColors: ["green", "red", "yellow", "blue"] },
@@ -115,16 +108,18 @@ describe("photo processor", () => {
       .withMetadata({ orientation })
       .jpeg({ quality: 95 })
       .toBuffer();
-    const photo = await processPhoto(
-      { name: "foto.jpg", type: "image/jpeg", buffer: input },
-      { ...settings, width: 60, height: 80, format: "png" },
-    );
+    const photo = await processPhoto({ name: "foto.jpg", type: "image/jpeg", buffer: input }, { ...settings, width: 60, height: 80, format: "png" });
 
     const decoded = sharp(photo.buffer);
     expect((await decoded.metadata()).orientation).toBeUndefined();
     const { data, info } = await decoded.raw().toBuffer({ resolveWithObject: true });
     expect(info).toMatchObject({ width: 60, height: 80, channels: 3 });
-    const corners = [[8, 8], [51, 8], [8, 71], [51, 71]];
+    const corners = [
+      [8, 8],
+      [51, 8],
+      [8, 71],
+      [51, 71],
+    ];
     corners.forEach(([x, y], index) => {
       const start = (y * info.width + x) * info.channels;
       const expected = colors[cornerColors[index]];
@@ -134,25 +129,22 @@ describe("photo processor", () => {
     });
   });
 
-  it.each(["jpeg", "webp"] as const)(
-    "does not recompress a %s input before applying the manual crop",
-    async (format) => {
-      const noise = Buffer.alloc(120 * 160 * 3);
-      for (let index = 0; index < noise.length; index += 1) noise[index] = (index * 7919 + (index >> 3) * 104729) % 256;
-      const input = await sharp(noise, { raw: { width: 120, height: 160, channels: 3 } })
-        .toFormat(format, { quality: 100 })
-        .toBuffer();
+  it.each(["jpeg", "webp"] as const)("does not recompress a %s input before applying the manual crop", async format => {
+    const noise = Buffer.alloc(120 * 160 * 3);
+    for (let index = 0; index < noise.length; index += 1) noise[index] = (index * 7919 + (index >> 3) * 104729) % 256;
+    const input = await sharp(noise, { raw: { width: 120, height: 160, channels: 3 } })
+      .toFormat(format, { quality: 100 })
+      .toBuffer();
 
-      const photo = await processPhoto(
-        { name: `foto.${format}`, type: `image/${format}`, buffer: input },
-        { ...settings, width: 120, height: 160, format: "png" },
-        { x: 0, y: 0, width: 120, height: 160 },
-      );
+    const photo = await processPhoto(
+      { name: `foto.${format}`, type: `image/${format}`, buffer: input },
+      { ...settings, width: 120, height: 160, format: "png" },
+      { x: 0, y: 0, width: 120, height: 160 },
+    );
 
-      const pixels = (buffer: Buffer) => sharp(buffer).removeAlpha().raw().toBuffer();
-      expect((await pixels(photo.buffer)).equals(await pixels(input))).toBe(true);
-    },
-  );
+    const pixels = (buffer: Buffer) => sharp(buffer).removeAlpha().raw().toBuffer();
+    expect((await pixels(photo.buffer)).equals(await pixels(input))).toBe(true);
+  });
 
   it("reads the manual crop in the coordinates of the EXIF-oriented image", async () => {
     const source = Buffer.alloc(160 * 120 * 3);
@@ -172,7 +164,10 @@ describe("photo processor", () => {
     );
 
     const data = await sharp(photo.buffer).removeAlpha().raw().toBuffer();
-    for (const [x, y] of [[4, 4], [55, 75]]) {
+    for (const [x, y] of [
+      [4, 4],
+      [55, 75],
+    ]) {
       const start = (y * 60 + x) * 3;
       expect(data[start]).toBeGreaterThan(247);
       expect(data[start + 1] + data[start + 2]).toBeLessThan(16);
@@ -183,11 +178,12 @@ describe("photo processor", () => {
     const input = await makeImageBuffer("jpeg");
 
     await expect(
-      processPhoto(
-        { name: "foto.jpg", type: "image/jpeg", buffer: input.subarray(0, Math.floor(input.length / 2)) },
-        settings,
-        { x: 0, y: 0, width: 300, height: 400 },
-      ),
+      processPhoto({ name: "foto.jpg", type: "image/jpeg", buffer: input.subarray(0, Math.floor(input.length / 2)) }, settings, {
+        x: 0,
+        y: 0,
+        width: 300,
+        height: 400,
+      }),
     ).rejects.toMatchObject({ code: "INVALID_IMAGE" });
   });
 
@@ -199,11 +195,10 @@ describe("photo processor", () => {
         channels: 4,
         background: { r: 80, g: 160, b: 220, alpha: 0.5 },
       },
-    }).png().toBuffer();
-    const photo = await processPhoto(
-      { name: "foto.png", type: "image/png", buffer: input },
-      { ...settings, width: 60, height: 80 },
-    );
+    })
+      .png()
+      .toBuffer();
+    const photo = await processPhoto({ name: "foto.png", type: "image/png", buffer: input }, { ...settings, width: 60, height: 80 });
 
     const { data, info } = await sharp(photo.buffer).raw().toBuffer({ resolveWithObject: true });
     expect(info).toMatchObject({ width: 60, height: 80, channels: 4 });
@@ -225,12 +220,9 @@ describe("photo processor", () => {
 
   it("rejects SVG bytes disguised as a JPEG", async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><rect width="50" height="50" fill="blue"/></svg>';
-    await expect(
-      processPhoto(
-        { name: "foto.jpg", type: "image/jpeg", buffer: Buffer.from(svg) },
-        settings,
-      ),
-    ).rejects.toMatchObject({ code: "INVALID_IMAGE_TYPE" });
+    await expect(processPhoto({ name: "foto.jpg", type: "image/jpeg", buffer: Buffer.from(svg) }, settings)).rejects.toMatchObject({
+      code: "INVALID_IMAGE_TYPE",
+    });
   });
 
   it("rejects a corrupt image even when the signature matches", async () => {
@@ -257,9 +249,9 @@ describe("photo processor", () => {
     );
 
     const zipBuffer = await buildPhotoZip([photo]);
-    const zip = await JSZip.loadAsync(zipBuffer);
+    const zip = unzipSync(zipBuffer);
 
-    expect(Object.keys(zip.files)).toEqual(["foto_editado.jpg"]);
+    expect(Object.keys(zip)).toEqual(["foto_editado.jpg"]);
   });
 
   it("can force JPG output and replace the original file name", async () => {
@@ -309,29 +301,21 @@ describe("photo processor", () => {
     );
 
     const zipBuffer = await buildPhotoZip([photo, photo]);
-    const zip = await JSZip.loadAsync(zipBuffer);
+    const zip = unzipSync(zipBuffer);
 
-    expect(Object.keys(zip.files)).toEqual([
-      "foto_editado.jpg",
-      "foto_editado-2.jpg",
-    ]);
+    expect(Object.keys(zip)).toEqual(["foto_editado.jpg", "foto_editado-2.jpg"]);
   });
 
   it("avoids case-insensitive collisions with both original and suffixed ZIP entries", async () => {
     const image = await makeImageBuffer();
     const originals = ["foto.jpg", "FOTO-2.jpg", "FOTO.jpg", "foto.jpg"];
-    const photos = await Promise.all(originals.map((name) => processPhoto(
-      { name, type: "image/jpeg", buffer: image },
-      { ...settings, replaceOriginal: true },
-    )));
+    const photos = await Promise.all(originals.map(name => processPhoto({ name, type: "image/jpeg", buffer: image }, { ...settings, replaceOriginal: true })));
     const failureReport = "Uma imagem não pôde ser processada.";
-    const zip = await JSZip.loadAsync(await buildPhotoZip(photos, failureReport));
+    const zip = unzipSync(await buildPhotoZip(photos, failureReport));
 
-    expect(Object.keys(zip.files)).toEqual([
-      "foto.jpg", "FOTO-2.jpg", "FOTO-3.jpg", "foto-4.jpg", "falhas.txt",
-    ]);
-    await expect(zip.file("FOTO-3.jpg")?.async("nodebuffer")).resolves.toEqual(photos[2].buffer);
-    await expect(zip.file("falhas.txt")?.async("string")).resolves.toBe(failureReport);
+    expect(Object.keys(zip)).toEqual(["foto.jpg", "FOTO-2.jpg", "FOTO-3.jpg", "foto-4.jpg", "falhas.txt"]);
+    expect(Buffer.from(zip["FOTO-3.jpg"])).toEqual(photos[2].buffer);
+    expect(strFromU8(zip["falhas.txt"])).toBe(failureReport);
   });
 
   it("applies legacy-style brightness, contrast and border settings", async () => {
@@ -367,4 +351,14 @@ describe("photo processor", () => {
       expect(pixel(20, 5)).toEqual([128, 168, 216]);
     }
   });
+});
+
+it("preserva nomes com acentos no ZIP", async () => {
+  const photo = { fileName: "João Conceição.jpg", contentType: "image/jpeg", buffer: Buffer.from("abc"), width: 1, height: 1 };
+
+  const files = unzipSync(await buildPhotoZip([photo], "1. fotão: inválida"));
+
+  expect(Object.keys(files)).toEqual(["João Conceição.jpg", "falhas.txt"]);
+  expect(strFromU8(files["João Conceição.jpg"])).toBe("abc");
+  expect(strFromU8(files["falhas.txt"])).toBe("1. fotão: inválida");
 });

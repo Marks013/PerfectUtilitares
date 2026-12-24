@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import JSZip from "jszip";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 const ORIGINAL_SHA256 =
   "ab93d1bc9403250e11c10b876b146146698b85f261d60671ad3c8b5faa1733ab";
@@ -219,9 +219,10 @@ async function main() {
     );
   }
 
-  const zip = await JSZip.loadAsync(source, { checkCRC32: true });
-  const documentPart = zip.file("word/document.xml");
-  const footerPart = zip.file("word/footer1.xml");
+  // A integridade do modelo de origem já foi conferida pelo SHA-256 acima.
+  const files = unzipSync(source);
+  const documentPart = files["word/document.xml"];
+  const footerPart = files["word/footer1.xml"];
   if (!documentPart || !footerPart) {
     throw new Error("Modelo RN561 sem document.xml ou footer1.xml.");
   }
@@ -229,25 +230,16 @@ async function main() {
   const documentXml = fixDatePlaceholder(
     compactContinuation(
       unifyDocumentSections(
-        addDependentRows(await documentPart.async("string")),
+        addDependentRows(strFromU8(documentPart)),
       ),
     ),
   );
-  zip.file("word/document.xml", documentXml, { date: documentPart.date });
-  zip.file("word/footer1.xml", fixFooter(await footerPart.async("string")), {
-    date: footerPart.date,
-  });
+  files["word/document.xml"] = strToU8(documentXml);
+  files["word/footer1.xml"] = strToU8(fixFooter(strFromU8(footerPart)));
 
-  const stableTimestamp = new Date("2026-07-30T00:00:00.000Z");
-  for (const entry of Object.values(zip.files)) {
-    entry.date = stableTimestamp;
-  }
-
-  const output = await zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 9 },
-  });
+  // Hora local: o fflate grava o carimbo assim, e a saída não muda com o fuso.
+  const stableTimestamp = new Date(2026, 6, 30);
+  const output = zipSync(files, { level: 9, mtime: stableTimestamp });
   await mkdir(path.dirname(outputPath), { recursive: true });
   await writeFile(outputPath, output);
   process.stdout.write(

@@ -17,22 +17,16 @@ export type PdfBox = {
 export type NormalizedPoint = { x: number; y: number };
 
 export function normalizeQuarterTurn(angle: number): QuarterTurn {
-  const normalized = ((Math.round(angle / 90) * 90) % 360 + 360) % 360;
+  const normalized = (((Math.round(angle / 90) * 90) % 360) + 360) % 360;
   return normalized as QuarterTurn;
 }
 
-export function combinePageRotation(
-  sourceRotation: number,
-  userRotation: QuarterTurn,
-): QuarterTurn {
+export function combinePageRotation(sourceRotation: number, userRotation: QuarterTurn): QuarterTurn {
   return normalizeQuarterTurn(sourceRotation + userRotation);
 }
 
 /** Maps margins seen by the user back to the unrotated PDF coordinate space. */
-export function displayMarginsToSource(
-  rotation: QuarterTurn,
-  margins: CropMargins,
-): CropMargins {
+export function displayMarginsToSource(rotation: QuarterTurn, margins: CropMargins): CropMargins {
   if (rotation === 90) {
     return {
       bottom: margins.left,
@@ -60,10 +54,7 @@ export function displayMarginsToSource(
   return { ...margins };
 }
 
-export function sourceMarginsToDisplay(
-  rotation: QuarterTurn,
-  margins: CropMargins,
-): CropMargins {
+export function sourceMarginsToDisplay(rotation: QuarterTurn, margins: CropMargins): CropMargins {
   return displayMarginsToSource(normalizeQuarterTurn(360 - rotation), margins);
 }
 
@@ -71,11 +62,7 @@ export function sourceMarginsToDisplay(
  * Converts a normalized top-left display point into PDF user-space coordinates.
  * The box may be a pre-existing CropBox with a non-zero origin.
  */
-export function displayPointToPdf(
-  point: NormalizedPoint,
-  box: PdfBox,
-  rotation: QuarterTurn,
-): NormalizedPoint {
+export function displayPointToPdf(point: NormalizedPoint, box: PdfBox, rotation: QuarterTurn): NormalizedPoint {
   if (rotation === 90) {
     return {
       x: box.x + point.y * box.width,
@@ -100,31 +87,15 @@ export function displayPointToPdf(
   };
 }
 
-export function displayRectToPdf(
-  rect: { height: number; width: number; x: number; y: number },
-  box: PdfBox,
-  rotation: QuarterTurn,
-) {
+export function displayRectToPdf(rect: { height: number; width: number; x: number; y: number }, box: PdfBox, rotation: QuarterTurn) {
   const points = [
     displayPointToPdf({ x: rect.x, y: rect.y }, box, rotation),
-    displayPointToPdf(
-      { x: rect.x + rect.width, y: rect.y },
-      box,
-      rotation,
-    ),
-    displayPointToPdf(
-      { x: rect.x, y: rect.y + rect.height },
-      box,
-      rotation,
-    ),
-    displayPointToPdf(
-      { x: rect.x + rect.width, y: rect.y + rect.height },
-      box,
-      rotation,
-    ),
+    displayPointToPdf({ x: rect.x + rect.width, y: rect.y }, box, rotation),
+    displayPointToPdf({ x: rect.x, y: rect.y + rect.height }, box, rotation),
+    displayPointToPdf({ x: rect.x + rect.width, y: rect.y + rect.height }, box, rotation),
   ];
-  const xs = points.map((point) => point.x);
-  const ys = points.map((point) => point.y);
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
   const x = Math.min(...xs);
   const y = Math.min(...ys);
   return {
@@ -136,7 +107,5 @@ export function displayRectToPdf(
 }
 
 export function displaySize(box: PdfBox, rotation: QuarterTurn) {
-  return rotation === 90 || rotation === 270
-    ? { height: box.width, width: box.height }
-    : { height: box.height, width: box.width };
+  return rotation === 90 || rotation === 270 ? { height: box.width, width: box.height } : { height: box.height, width: box.width };
 }

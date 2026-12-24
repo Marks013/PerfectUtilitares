@@ -1,14 +1,11 @@
 import { parse as parseCsv } from "csv-parse/sync";
-import JSZip from "jszip";
 import { readSheet } from "read-excel-file/node";
 import { z } from "zod";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { firstXlsxWorksheet, parseXlsxXml, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
+import { openZip } from "@/lib/zip-archive";
 import { formatCodigoJornada, invalidCodigoJornada, numericCodigoJornada } from "./code-format";
-import {
-  normalizarHorarios,
-  validarHorariosNormalizados,
-} from "./horario-normalizer";
+import { normalizarHorarios, validarHorariosNormalizados } from "./horario-normalizer";
 
 type CodigoImportOrigem = "XLSX" | "CSV" | "JSON";
 
@@ -64,10 +61,7 @@ function isHeaderRow(codigo: string, horarios: string): boolean {
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
 
-  return (
-    (left === "horario" || left === "codigo") &&
-    (right === "descricao" || right === "horarios" || right === "jornada")
-  );
+  return (left === "horario" || left === "codigo") && (right === "descricao" || right === "horarios" || right === "jornada");
 }
 
 function toImportRow(
@@ -92,7 +86,7 @@ function toImportRow(
     return {
       error: {
         linha,
-        mensagem: parsed.error.issues.map((issue) => issue.message).join("; "),
+        mensagem: parsed.error.issues.map(issue => issue.message).join("; "),
         valor: [rawCodigo, rawHorarios],
       },
     };
@@ -125,11 +119,7 @@ function toImportRow(
   };
 }
 
-function collectRows(
-  rows: unknown[][],
-  origem: CodigoImportOrigem,
-  invalidCodes: ReadonlySet<number> = new Set(),
-): CodigoImportParseResult {
+function collectRows(rows: unknown[][], origem: CodigoImportOrigem, invalidCodes: ReadonlySet<number> = new Set()): CodigoImportParseResult {
   const result: CodigoImportParseResult = {
     totalLido: rows.length,
     importaveis: [],
@@ -157,23 +147,20 @@ function collectRows(
   return result;
 }
 
-export async function parseCodigoXlsxBuffer(
-  buffer: Buffer,
-): Promise<CodigoImportParseResult> {
+export async function parseCodigoXlsxBuffer(buffer: Buffer): Promise<CodigoImportParseResult> {
   const archive = prepareXlsxArchive(buffer, { maxEntryUncompressedBytes: 16 * 1024 * 1024, maxTotalUncompressedBytes: 64 * 1024 * 1024 });
-  const zip = await JSZip.loadAsync(archive);
-  const { entry } = await firstXlsxWorksheet(zip);
-  const [sheet, styles, rows] = await Promise.all([
-    readXlsxXml(entry),
-    readXlsxXml(zip.file("xl/styles.xml")),
-    readSheet(archive),
-  ]);
+  const zip = openZip(archive);
+  const { entry } = firstXlsxWorksheet(zip);
+  const sheet = readXlsxXml(entry);
+  const styles = readXlsxXml(zip.get("xl/styles.xml"));
+  const rows = await readSheet(archive);
   const styleXml = styles && parseXlsxXml(styles);
-  const customFormats = new Map(styleXml ? Array.from(styleXml.getElementsByTagNameNS("*", "numFmt"),
-    (element) => [element.getAttribute("numFmtId"), element.getAttribute("formatCode")] as const,
-  ) : []);
-  const cellStyles = styleXml ? styleXml.getElementsByTagNameNS("*", "cellXfs").item(0)
-    ?.getElementsByTagNameNS("*", "xf") : null;
+  const customFormats = new Map(
+    styleXml
+      ? Array.from(styleXml.getElementsByTagNameNS("*", "numFmt"), element => [element.getAttribute("numFmtId"), element.getAttribute("formatCode")] as const)
+      : [],
+  );
+  const cellStyles = styleXml ? styleXml.getElementsByTagNameNS("*", "cellXfs").item(0)?.getElementsByTagNameNS("*", "xf") : null;
 
   const invalidCodes = new Set<number>();
   for (const cell of Array.from(parseXlsxXml(sheet ?? "").getElementsByTagNameNS("*", "c"))) {
@@ -190,14 +177,13 @@ export async function parseCodigoXlsxBuffer(
     const formatId = style === null ? "0" : cellStyles?.item(Number(style))?.getAttribute("numFmtId");
     const format = formatId === "0" ? "General" : formatId === "1" ? "0" : customFormats.get(formatId ?? null);
     const value = Number(raw);
-    if (!Number.isInteger(value) || Math.abs(value) > 999_999_999_999_999 ||
-        !(format?.toLowerCase() === "general" || /^0{1,60}$/.test(format ?? ""))) {
+    if (!Number.isInteger(value) || Math.abs(value) > 999_999_999_999_999 || !(format?.toLowerCase() === "general" || /^0{1,60}$/.test(format ?? ""))) {
       invalidCodes.add(linha);
       continue;
     }
 
     const digits = String(Math.abs(value));
-    row[0] = `${value < 0 ? "-" : ""}${digits.padStart(format?.toLowerCase() === "general" ? 0 : format?.length ?? 0, "0")}`;
+    row[0] = `${value < 0 ? "-" : ""}${digits.padStart(format?.toLowerCase() === "general" ? 0 : (format?.length ?? 0), "0")}`;
   }
   return collectRows(rows, "XLSX", invalidCodes);
 }
@@ -223,7 +209,7 @@ export function parseCodigoJson(payload: unknown): CodigoImportParseResult {
   const rows: unknown[][] = [];
 
   if (Array.isArray(payload)) {
-    payload.forEach((item) => {
+    payload.forEach(item => {
       if (Array.isArray(item)) {
         rows.push([item[0], item[1]]);
         return;
@@ -231,27 +217,19 @@ export function parseCodigoJson(payload: unknown): CodigoImportParseResult {
 
       if (item && typeof item === "object") {
         const record = item as Record<string, unknown>;
-        rows.push([
-          record.codigo,
-          record.horariosOriginal ?? record.horarios ?? record.descricao,
-        ]);
+        rows.push([record.codigo, record.horariosOriginal ?? record.horarios ?? record.descricao]);
       }
     });
   } else if (payload && typeof payload === "object") {
-    Object.entries(payload as Record<string, unknown>).forEach(
-      ([horarios, codigo]) => {
-        rows.push([codigo, horarios]);
-      },
-    );
+    Object.entries(payload as Record<string, unknown>).forEach(([horarios, codigo]) => {
+      rows.push([codigo, horarios]);
+    });
   }
 
   return collectRows(rows, "JSON");
 }
 
-export async function parseCodigoImportBuffer(
-  buffer: Buffer,
-  fileName: string,
-): Promise<CodigoImportParseResult> {
+export async function parseCodigoImportBuffer(buffer: Buffer, fileName: string): Promise<CodigoImportParseResult> {
   const lowerName = fileName.toLowerCase();
 
   if (lowerName.endsWith(".xlsx")) {

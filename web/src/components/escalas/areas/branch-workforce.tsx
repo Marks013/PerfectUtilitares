@@ -2,9 +2,10 @@
 
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { Field, controlClass } from "../controls";
-import styles from "../escalas.module.css";
-import { EscalaWorkforcePanel } from "../workforce-panel";
-import type { WorkforceTrainingStatus } from "../workforce-training-preview";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
+import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 
 export function BranchWorkforce(props: {
   branches: readonly string[];
@@ -18,41 +19,20 @@ export function BranchWorkforce(props: {
   refreshKey: number;
   onChanged: () => void;
 }) {
-  const {
-    branches,
-    selected,
-    onBranchChange,
-    open,
-    onOpenChange,
-    hidden,
-    trainingStatus,
-    onTrainingStatus,
-    refreshKey,
-    onChanged,
-  } = props;
+  const { branches, selected, onBranchChange, open, onOpenChange, hidden, trainingStatus, onTrainingStatus, refreshKey, onChanged } = props;
   const access = useEscalaClientAccess();
   return (
-    <details
-      id="escala-workforce"
-      hidden={hidden}
-      className={styles.secondaryPanel}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
-    >
-      <summary className={styles.disclosureTrigger}>
+    <details id="escala-workforce" hidden={hidden} className={disclosureStyles.secondaryPanel} onToggle={event => onOpenChange(event.currentTarget.open)}>
+      <summary className={disclosureStyles.disclosureTrigger}>
         {branches.length === 1 ? `Base de pessoal da filial ${branches[0]}` : "Base de pessoal por filial"}
       </summary>
       {open && (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           {branches.length > 1 && (
             <Field label="Filial para consultar">
-              {(id) => (
-                <select
-                  id={id}
-                  className={controlClass}
-                  value={selected}
-                  onChange={(event) => onBranchChange(event.target.value)}
-                >
-                  {branches.map((code) => (
+              {id => (
+                <select id={id} className={controlClass} value={selected} onChange={event => onBranchChange(event.target.value)}>
+                  {branches.map(code => (
                     <option key={code} value={code}>
                       {code}
                     </option>

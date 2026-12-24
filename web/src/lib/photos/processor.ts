@@ -1,12 +1,7 @@
-import JSZip from "jszip";
+import { strToU8, type Zippable, zipSync } from "fflate";
 import sharp, { type Sharp } from "sharp";
 import { uniqueZipEntryName } from "@/lib/zip-entry-name";
-import {
-  PHOTO_CONTENT_TYPES,
-  type CropArea,
-  type PhotoOutputFormat,
-  type PhotoSettings,
-} from "@/lib/photos/schema";
+import { PHOTO_CONTENT_TYPES, type CropArea, type PhotoOutputFormat, type PhotoSettings } from "@/lib/photos/schema";
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_BATCH_BYTES = 40 * 1024 * 1024;
@@ -84,10 +79,7 @@ function resolvePhotoOutput(input: PhotoInput, settings: PhotoSettings) {
   if (settings.format === "original") {
     const format = MIME_OUTPUT_FORMATS[input.type];
     if (!format) {
-      throw new PhotoProcessingError(
-        "INVALID_IMAGE_TYPE",
-        "Formato de imagem não aceito. Envie uma foto em JPG, PNG ou WEBP.",
-      );
+      throw new PhotoProcessingError("INVALID_IMAGE_TYPE", "Formato de imagem não aceito. Envie uma foto em JPG, PNG ou WEBP.");
     }
 
     return { format, extension: getOriginalExtension(input.name, format) };
@@ -99,11 +91,7 @@ function resolvePhotoOutput(input: PhotoInput, settings: PhotoSettings) {
   };
 }
 
-function sanitizePhotoFileName(
-  name: string,
-  extension: string,
-  replaceOriginal = false,
-) {
+function sanitizePhotoFileName(name: string, extension: string, replaceOriginal = false) {
   const base = name
     .replace(/\.[^.]+$/, "")
     .normalize("NFD")
@@ -115,9 +103,7 @@ function sanitizePhotoFileName(
   const safeBase = base || "foto";
   const safeExtension = extension.replace(/^\./, "");
 
-  return replaceOriginal
-    ? `${safeBase}.${safeExtension}`
-    : `${safeBase}_editado.${safeExtension}`;
+  return replaceOriginal ? `${safeBase}.${safeExtension}` : `${safeBase}_editado.${safeExtension}`;
 }
 
 function matchesImageSignature({ type, buffer }: PhotoInput) {
@@ -127,10 +113,7 @@ function matchesImageSignature({ type, buffer }: PhotoInput) {
     case "image/png":
       return buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
     case "image/webp":
-      return (
-        buffer.subarray(0, 4).equals(RIFF_SIGNATURE) &&
-        buffer.subarray(8, 12).equals(WEBP_SIGNATURE)
-      );
+      return buffer.subarray(0, 4).equals(RIFF_SIGNATURE) && buffer.subarray(8, 12).equals(WEBP_SIGNATURE);
     default:
       return false;
   }
@@ -138,25 +121,17 @@ function matchesImageSignature({ type, buffer }: PhotoInput) {
 
 function validateInput(input: PhotoInput) {
   if (!isAcceptedImageType(input.type)) {
-    throw new PhotoProcessingError(
-      "INVALID_IMAGE_TYPE",
-      "Formato de imagem não aceito. Envie uma foto em JPG, PNG ou WEBP.",
-    );
+    throw new PhotoProcessingError("INVALID_IMAGE_TYPE", "Formato de imagem não aceito. Envie uma foto em JPG, PNG ou WEBP.");
   }
 
   if (input.buffer.byteLength === 0) {
-    throw new PhotoProcessingError(
-      "EMPTY_IMAGE",
-      "O arquivo enviado está vazio. Selecione uma foto válida.",
-    );
+    throw new PhotoProcessingError("EMPTY_IMAGE", "O arquivo enviado está vazio. Selecione uma foto válida.");
   }
 
   if (input.buffer.byteLength > MAX_IMAGE_BYTES) {
     throw new PhotoProcessingError(
       "IMAGE_TOO_LARGE",
-      `A imagem ultrapassa o limite de ${Math.floor(
-        MAX_IMAGE_BYTES / 1024 / 1024,
-      )}MB. Reduza o arquivo ou selecione outra foto.`,
+      `A imagem ultrapassa o limite de ${Math.floor(MAX_IMAGE_BYTES / 1024 / 1024)}MB. Reduza o arquivo ou selecione outra foto.`,
     );
   }
 
@@ -171,23 +146,14 @@ function validateInput(input: PhotoInput) {
 function clampCrop(crop: CropArea, width: number, height: number) {
   const left = Math.max(0, Math.min(Math.round(crop.x), width - 1));
   const top = Math.max(0, Math.min(Math.round(crop.y), height - 1));
-  const cropWidth = Math.max(
-    1,
-    Math.min(Math.round(crop.width), width - left),
-  );
-  const cropHeight = Math.max(
-    1,
-    Math.min(Math.round(crop.height), height - top),
-  );
+  const cropWidth = Math.max(1, Math.min(Math.round(crop.width), width - left));
+  const cropHeight = Math.max(1, Math.min(Math.round(crop.height), height - top));
 
   return { left, top, width: cropWidth, height: cropHeight };
 }
 
 function unreadableImageError() {
-  return new PhotoProcessingError(
-    "INVALID_IMAGE",
-    "Não foi possível ler a imagem. Verifique se o arquivo não está corrompido e está em JPG, PNG ou WEBP.",
-  );
+  return new PhotoProcessingError("INVALID_IMAGE", "Não foi possível ler a imagem. Verifique se o arquivo não está corrompido e está em JPG, PNG ou WEBP.");
 }
 
 async function orientedSize(input: PhotoInput) {
@@ -198,11 +164,7 @@ async function orientedSize(input: PhotoInput) {
   }
 }
 
-export async function processPhoto(
-  input: PhotoInput,
-  settings: PhotoSettings,
-  crop?: CropArea,
-): Promise<ProcessedPhoto> {
+export async function processPhoto(input: PhotoInput, settings: PhotoSettings, crop?: CropArea): Promise<ProcessedPhoto> {
   validateInput(input);
   const output = resolvePhotoOutput(input, settings);
 
@@ -227,10 +189,7 @@ export async function processPhoto(
   });
 
   if (settings.contrast !== 1 || settings.brightness !== 1) {
-    pipeline = pipeline.modulate({ brightness: settings.brightness }).linear(
-      settings.contrast,
-      128 * (1 - settings.contrast),
-    );
+    pipeline = pipeline.modulate({ brightness: settings.brightness }).linear(settings.contrast, 128 * (1 - settings.contrast));
   }
 
   if (borderWidth > 0) {
@@ -260,11 +219,7 @@ export async function processPhoto(
   });
 
   return {
-    fileName: sanitizePhotoFileName(
-      input.name,
-      output.extension,
-      settings.replaceOriginal,
-    ),
+    fileName: sanitizePhotoFileName(input.name, output.extension, settings.replaceOriginal),
     contentType: PHOTO_CONTENT_TYPES[output.format],
     buffer,
     width: settings.width,
@@ -273,18 +228,15 @@ export async function processPhoto(
 }
 
 export async function buildPhotoZip(photos: ProcessedPhoto[], failureReport?: string) {
-  const zip = new JSZip();
+  const files: Zippable = {};
   const usedNames = new Set<string>();
 
-  photos.forEach((photo) => {
+  photos.forEach(photo => {
     const uniqueName = uniqueZipEntryName(photo.fileName, usedNames);
-    zip.file(uniqueName, photo.buffer);
+    // JPG, PNG e WEBP já são compactados: recompactar não reduz e prenderia o servidor.
+    files[uniqueName] = [photo.buffer, { level: 0 }];
   });
-  if (failureReport) zip.file("falhas.txt", failureReport);
+  if (failureReport) files["falhas.txt"] = [strToU8(failureReport), { level: 6 }];
 
-  return zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
-  });
+  return Buffer.from(zipSync(files));
 }

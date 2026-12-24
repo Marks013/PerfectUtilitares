@@ -20,10 +20,8 @@ vi.mock("@/lib/reajuste-salarial/access.server", () => ({
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: mocks.rateLimit,
-  jsonError: (status: number, code: string, message: string, details?: unknown) =>
-    Response.json({ error: { code, message, details } }, { status }),
-  methodNotAllowed: (allowed: string[]) =>
-    new Response(null, { status: 405, headers: { Allow: allowed.join(", ") } }),
+  jsonError: (status: number, code: string, message: string, details?: unknown) => Response.json({ error: { code, message, details } }, { status }),
+  methodNotAllowed: (allowed: string[]) => new Response(null, { status: 405, headers: { Allow: allowed.join(", ") } }),
   requireContentType: vi.fn(() => null),
   requireMaxContentLength: vi.fn(() => null),
   requireSameOrigin: mocks.requireOrigin,
@@ -31,7 +29,7 @@ vi.mock("@/lib/api/security", () => ({
 vi.mock("@/lib/api/resource-capacity", () => ({
   requireResourceCapacity: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("@/lib/spreadsheets/xlsx-security", async (importOriginal) => {
+vi.mock("@/lib/spreadsheets/xlsx-security", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/spreadsheets/xlsx-security")>();
   return { ...actual, prepareXlsxArchive: mocks.prepareArchive };
 });
@@ -49,6 +47,7 @@ vi.mock("@/lib/system/resource-capacity", () => ({
   getRequestContentLength: vi.fn(() => 100),
 }));
 
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "./route";
 
 beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
@@ -56,12 +55,7 @@ beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
 const fileBytes = Buffer.from("xlsx");
 const fileHash = createHash("sha256").update(fileBytes).digest("hex");
 
-function request(
-  hash = fileHash,
-  scope: string | null = "all",
-  rules = "[]",
-  percentage?: string,
-) {
+function request(hash = fileHash, scope: string | null = "all", rules = "[]", percentage?: string) {
   const form = new FormData();
   form.set(
     "file",
@@ -128,8 +122,24 @@ describe("salary revision PDF API", () => {
 
   it("calculates selected general and own percentage rules on the server", async () => {
     const rules = JSON.stringify([
-      { id: "general", name: "Geral", minimumSalaryCents: "203194", maximumSalaryCents: "203194", selectedRegistrations: ["4"], calculation: "general_percentage", roleFilter: "cáixa" },
-      { id: "own", name: "Próprio", minimumSalaryCents: "174570", maximumSalaryCents: "174570", selectedRegistrations: ["5"], calculation: "percentage", percentageBasisPoints: "227" },
+      {
+        id: "general",
+        name: "Geral",
+        minimumSalaryCents: "203194",
+        maximumSalaryCents: "203194",
+        selectedRegistrations: ["4"],
+        calculation: "general_percentage",
+        roleFilter: "cáixa",
+      },
+      {
+        id: "own",
+        name: "Próprio",
+        minimumSalaryCents: "174570",
+        maximumSalaryCents: "174570",
+        selectedRegistrations: ["5"],
+        calculation: "percentage",
+        percentageBasisPoints: "227",
+      },
     ]);
     const response = await POST(request(fileHash, "rules_only", rules, "1,08"));
     expect(response.status).toBe(200);
@@ -141,13 +151,25 @@ describe("salary revision PDF API", () => {
   });
 
   it("accepts own percentages without a general value in selected scope", async () => {
-    const rules = JSON.stringify([{ id: "own", name: "Próprio", minimumSalaryCents: "0", maximumSalaryCents: "300000", selectedRegistrations: ["5"], calculation: "percentage", percentageBasisPoints: "227" }]);
+    const rules = JSON.stringify([
+      {
+        id: "own",
+        name: "Próprio",
+        minimumSalaryCents: "0",
+        maximumSalaryCents: "300000",
+        selectedRegistrations: ["5"],
+        calculation: "percentage",
+        percentageBasisPoints: "227",
+      },
+    ]);
     expect((await POST(request(fileHash, "rules_only", rules))).status).toBe(200);
     expect(mocks.generatePdf.mock.calls[0][0]).toMatchObject({ generalPercentageBasisPoints: null, employeeCount: 1, totalAdjustmentCents: 3963n });
   });
 
   it("rejects a selected general rule without its required percentage", async () => {
-    const rules = JSON.stringify([{ id: "general", name: "Geral", minimumSalaryCents: "0", maximumSalaryCents: "300000", selectedRegistrations: ["4"], calculation: "general_percentage" }]);
+    const rules = JSON.stringify([
+      { id: "general", name: "Geral", minimumSalaryCents: "0", maximumSalaryCents: "300000", selectedRegistrations: ["4"], calculation: "general_percentage" },
+    ]);
     expect((await POST(request(fileHash, "rules_only", rules))).status).toBe(400);
     expect(mocks.parseWorkbook).not.toHaveBeenCalled();
   });
@@ -162,9 +184,7 @@ describe("salary revision PDF API", () => {
     expect(response.headers.get("content-disposition")).toContain("reajuste-salarial.pdf");
     expect(mocks.parseWorkbook).toHaveBeenCalledOnce();
     expect(mocks.generatePdf).toHaveBeenCalledOnce();
-    expect(mocks.recordUsage).toHaveBeenCalledWith(
-      expect.objectContaining({ operation: "REAJUSTE_SALARIAL" }),
-    );
+    expect(mocks.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ operation: "REAJUSTE_SALARIAL" }));
   });
 
   it("rejects a file changed after analysis", async () => {

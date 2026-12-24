@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
+import { Providers } from "@/app/providers";
 import { EscalasAdmin, type EscalasAdminSection } from "@/components/escalas/admin/escalas-admin";
-import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
+import { EscalaAccessBoundary } from "@/components/escalas/workforce/operational-access";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
 import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
 
@@ -8,7 +9,11 @@ export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, title: "Administração do Escalas" };
 
 const sections = new Map<string, EscalasAdminSection>([
-  ["", "equipe"], ["turnos", "turnos"], ["feriados", "feriados"], ["operadores", "operadores"], ["relatorios", "relatorios"],
+  ["", "equipe"],
+  ["turnos", "turnos"],
+  ["feriados", "feriados"],
+  ["operadores", "operadores"],
+  ["relatorios", "relatorios"],
 ]);
 
 export default async function EscalasAdminPage({ params }: { params: Promise<{ secao?: string[] }> }) {
@@ -20,7 +25,9 @@ export default async function EscalasAdminPage({ params }: { params: Promise<{ s
   if (!context?.administrator) redirect("/escala");
   return (
     <EscalaAccessBoundary initialAccess="ACCOUNT" initialContext={context}>
-      <EscalasAdmin section={section} />
+      <Providers>
+        <EscalasAdmin section={section} />
+      </Providers>
     </EscalaAccessBoundary>
   );
 }

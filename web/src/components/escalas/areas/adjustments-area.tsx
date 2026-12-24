@@ -1,14 +1,16 @@
 "use client";
 
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { Rules, Shifts } from "../configuration";
-import { buttonClass } from "../controls";
-import { Coverage } from "../coverage-import";
-import styles from "../escalas.module.css";
-import { ApprovalAdministration } from "../lazy-panels";
-import type { EscalaRecoveryRequest } from "../recovery-navigation";
-import { AreaContent } from "../view-activity";
+import { Rules, Shifts } from "../rules/configuration";
+import { Coverage } from "../rules/coverage-import";
+import buttonsStyles from "@/components/ui/button.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { ApprovalAdministration } from "../shared/lazy-panels";
+import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
+import { AreaContent } from "../shared/view-activity";
 import type { Adjustment, Area, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function AdjustmentsArea(props: {
   model: EscalasModel;
@@ -23,43 +25,25 @@ export function AdjustmentsArea(props: {
   setAdjustment: (adjustment: Adjustment) => void;
   reviewContext: EscalaRecoveryRequest | null;
 }) {
-  const {
-    model,
-    input,
-    workspace,
-    area,
-    unrestricted,
-    canReadReports,
-    referencesOnly,
-    adjustments,
-    shownAdjustment,
-    setAdjustment,
-    reviewContext,
-  } = props;
+  const { model, input, workspace, area, unrestricted, canReadReports, referencesOnly, adjustments, shownAdjustment, setAdjustment, reviewContext } = props;
   return (
     <section
       hidden={area !== "adjustments"}
       inert={area !== "adjustments"}
       id="escala-area-adjustments"
-      className={styles.stack}
+      className={layoutStyles.stack}
       aria-labelledby="escala-adjustments-title"
     >
       <AreaContent active={area === "adjustments"}>
-        <h2 id="escala-adjustments-title" className={styles.sectionTitle}>
+        <h2 id="escala-adjustments-title" className={textStyles.sectionTitle}>
           Ajustes desta escala
         </h2>
-        <fieldset className={styles.planningChoices}>
+        <fieldset className={buttonsStyles.planningChoices}>
           <legend className="sr-only">Assunto dos ajustes</legend>
-          {adjustments.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={buttonClass}
-              aria-pressed={shownAdjustment === item.id}
-              onClick={() => setAdjustment(item.id)}
-            >
+          {adjustments.map(item => (
+            <Button key={item.id} type="button" aria-pressed={shownAdjustment === item.id} onClick={() => setAdjustment(item.id)}>
               {item.label}
-            </button>
+            </Button>
           ))}
         </fieldset>
         <div id="escala-rules" tabIndex={-1} hidden={shownAdjustment !== "rules"}>
@@ -95,18 +79,13 @@ export function AdjustmentsArea(props: {
             />
           </div>
         )}
-        <div className={styles.actions}>
-          <button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>
+        <div className={layoutStyles.actions}>
+          <Button type="button" disabled={!model.canEdit} onClick={model.validate}>
             Conferir dados atuais
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"}
-            onClick={model.discard}
-          >
+          </Button>
+          <Button type="button" disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>
             Descartar alterações locais
-          </button>
+          </Button>
         </div>
       </AreaContent>
     </section>

@@ -14,17 +14,7 @@ function isOutdatedPage(error: unknown) {
   return error instanceof Error && error.name === "ChunkLoadError";
 }
 
-export function RouteErrorPanel({
-  error,
-  retry,
-  title,
-  description,
-}: {
-  error: unknown;
-  retry: () => void;
-  title: string;
-  description: string;
-}) {
+export function RouteErrorPanel({ error, retry, title, description }: { error: unknown; retry: () => void; title: string; description: string }) {
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
@@ -37,12 +27,11 @@ export function RouteErrorPanel({
         role="alert"
         className="w-full max-w-lg rounded-(--app-radius-lg) border border-app-danger-border bg-app-danger-soft p-6 text-center shadow-[var(--app-shadow)]"
       >
-        <AlertTriangle
-          className="mx-auto size-9 text-app-danger-text"
-          aria-hidden="true"
-        />
+        <AlertTriangle className="mx-auto size-9 text-app-danger-text" aria-hidden="true" />
         <h1 className="mt-4 text-xl font-black text-app-fg">{outdated ? "O sistema foi atualizado" : title}</h1>
-        <p className="mt-2 text-sm leading-6 text-app-muted">{outdated ? "Esta aba está com uma versão anterior. Recarregue a página para continuar." : description}</p>
+        <p className="mt-2 text-sm leading-6 text-app-muted">
+          {outdated ? "Esta aba está com uma versão anterior. Recarregue a página para continuar." : description}
+        </p>
         {digest && (
           <p className="mt-2 text-xs text-app-muted">
             Se o erro continuar, informe ao administrador o código <code>{digest}</code>.

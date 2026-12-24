@@ -1,7 +1,7 @@
 import type { Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import { applyReplacement, importPanel, isImportResponse, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
 import { selectEscalasWorkspace } from "./escalas-selection";
 
@@ -17,13 +17,13 @@ test("team replacement recovers from an empty 401 without replay and preserves f
     offMode: "MIXED", fixedOffDays: [2], fixedRestSlots: [{ enabled: true, weekday: 2 }, { enabled: false, weekday: 6 }] }];
   input.assignments = [{ employeeId: "existing", date: "2026-12-01", kind: "OFF", locked: true }];
   const headers = { origin: new URL(page.url()).origin };
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   let importRequests = 0, legacySaves = 0;
   page.on("request", request => {
     if (request.method() !== "POST") return;
     const path = new URL(request.url()).pathname;
     if (path === "/api/escalas/import") importRequests++;
-    if (path === "/api/escalas" && request.postDataJSON()?.action === "SAVE") legacySaves++;
+    if (path === "/api/escalas/rascunho" && request.postDataJSON()?.action === "SAVE") legacySaves++;
   });
   async function openImport() {
     await page.goto("/escala");

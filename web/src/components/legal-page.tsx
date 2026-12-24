@@ -18,15 +18,9 @@ export function LegalPage({
     <article className={styles.document}>
       <header className={styles.heading}>
         <p className={styles.category}>{eyebrow}</p>
-        <h1 className={styles.title}>
-          {title}
-        </h1>
-        <p className={styles.summary}>
-          {summary}
-        </p>
-        <p className="mt-4 text-xs font-semibold text-app-muted">
-          Última atualização: {updatedAt}
-        </p>
+        <h1 className={styles.title}>{title}</h1>
+        <p className={styles.summary}>{summary}</p>
+        <p className="mt-4 text-xs font-semibold text-app-muted">Última atualização: {updatedAt}</p>
       </header>
       <div className={`legal-content ${styles.content}`}>{children}</div>
     </article>

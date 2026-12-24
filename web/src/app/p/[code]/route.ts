@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import { enforcePersistentRateLimit } from "@/lib/api/security";
+import { db } from "@/lib/db";
 import { createPresenceSessionForGuest } from "@/lib/presence/access";
-import {
-  getPresenceCookieOptions,
-  hashPresenceSecret,
-} from "@/lib/presence/tokens";
-import { prisma } from "@/lib/prisma";
+import { getPresenceCookieOptions, hashPresenceSecret } from "@/lib/presence/tokens";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,21 +28,11 @@ export async function GET(request: Request, context: RouteContext) {
   const { code } = await context.params;
   if (!/^p_[A-Za-z0-9_-]{16}$/.test(code)) return unavailable();
   const now = new Date();
-  const guest = await prisma.presenceGuest.findUnique({
-    where: { shortCodeHash: hashPresenceSecret(code) },
-    select: {
-      id: true,
-      guestSlug: true,
-      accessVersion: true,
-      accessExpiresAt: true,
-      tokenRevokedAt: true,
-      event: {
-        select: { eventSlug: true, status: true },
-      },
-    },
-  });
+  const guest = await db.orm.public.PresenceGuest.select("id", "guestSlug", "accessVersion", "accessExpiresAt", "tokenRevokedAt")
+    .include("event", event => event.select("eventSlug", "status"))
+    .first({ shortCodeHash: hashPresenceSecret(code) });
   if (
-    !guest ||
+    !guest?.event ||
     guest.tokenRevokedAt ||
     (guest.accessExpiresAt && guest.accessExpiresAt <= now) ||
     !["PUBLISHED", "CLOSED"].includes(guest.event.status)
@@ -53,23 +40,14 @@ export async function GET(request: Request, context: RouteContext) {
     return unavailable();
   }
 
-  const session = await createPresenceSessionForGuest(
-    guest,
-    guest.event.eventSlug,
-    guest.guestSlug,
-    now,
-  );
+  const session = await createPresenceSessionForGuest(guest, guest.event.eventSlug, guest.guestSlug, now);
   const response = new NextResponse(null, {
     status: 307,
     headers: {
       Location: `/presenca/${guest.event.eventSlug}/${guest.guestSlug}`,
     },
   });
-  response.cookies.set(
-    session.cookieName,
-    session.sessionToken,
-    getPresenceCookieOptions(session.expiresAt),
-  );
+  response.cookies.set(session.cookieName, session.sessionToken, getPresenceCookieOptions(session.expiresAt));
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;

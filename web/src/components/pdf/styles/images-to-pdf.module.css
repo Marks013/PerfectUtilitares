@@ -1,0 +1,162 @@
+/* JPG para PDF. */
+
+.imageSettings {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) minmax(14rem, 1fr);
+  gap: 1rem;
+  align-items: end;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  padding: 0.9rem;
+}
+
+.imageSettingsGroup,
+.imageSettings label {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.imageSettings strong,
+.imageSettings label > span {
+  color: var(--app-fg);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.imageSettings label > span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.imageSettings label b {
+  color: var(--app-action-blue);
+}
+
+.segmentedControl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  border-radius: 7px;
+  background: var(--app-canvas);
+  padding: 0.25rem;
+}
+
+.segmentedControl button {
+  min-height: 2.35rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--app-on-canvas);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.segmentedControl button[data-active="true"] {
+  border-color: var(--app-border);
+  background: var(--app-card);
+  color: var(--app-action-blue);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+}
+
+.imageActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.imageActions > span {
+  color: var(--app-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.imageActions .primaryButton {
+  display: inline-flex;
+  min-height: var(--app-control-height);
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: var(--app-control-radius);
+  background: var(--app-action-blue);
+  padding: 0 0.85rem;
+  color: var(--app-action-text);
+  font-size: 0.875rem;
+  font-weight: var(--app-control-weight);
+}
+
+.imageGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.imageCard {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-card);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.12);
+}
+
+.imageCard[data-dragging="true"] {
+  opacity: 0.4;
+}
+
+.imageCardToolbar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  padding: 0.35rem;
+  color: var(--app-muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.imageCardToolbar button {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border-radius: 5px;
+}
+
+.imageCardToolbar button:last-child:hover:not(:disabled) {
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
+}
+
+.imageCard img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--app-canvas);
+  object-fit: contain;
+}
+
+.imageCard footer {
+  overflow: hidden;
+  padding: 0.55rem;
+  color: var(--app-fg);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .imageSettings {
+    grid-template-columns: 1fr;
+  }
+
+  .imageActions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .imageActions .primaryButton {
+    width: 100%;
+  }
+}

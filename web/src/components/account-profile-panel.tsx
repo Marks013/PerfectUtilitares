@@ -7,17 +7,13 @@ import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
+import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
 import styles from "./account.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 
 const profileSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Informe seu nome.")
-    .min(2, "O nome deve ter pelo menos 2 caracteres.")
-    .max(80, "O nome deve ter no máximo 80 caracteres."),
+  name: z.string().trim().min(1, "Informe seu nome.").min(2, "O nome deve ter pelo menos 2 caracteres.").max(80, "O nome deve ter no máximo 80 caracteres."),
 });
 
 const passwordSchema = z
@@ -27,46 +23,24 @@ const passwordSchema = z
       .string()
       .min(1, "Digite a nova senha.")
       .min(8, "A nova senha deve ter pelo menos 8 caracteres.")
-      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres"),
+      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres")
+      .refine(fitsBcryptPassword, "A nova senha deve ter no máximo 72 bytes em UTF-8; acentos e emojis ocupam mais de um byte."),
     confirmPassword: z.string().min(1, "Confirme a nova senha."),
   })
-  .refine((value) => value.newPassword === value.confirmPassword, {
+  .refine(value => value.newPassword === value.confirmPassword, {
     path: ["confirmPassword"],
-    message: "As senhas não conferem. Digite a mesma senha nos dois campos.",
+    error: "As senhas não conferem. Digite a mesma senha nos dois campos.",
   });
 
 type ProfileValues = z.infer<typeof profileSchema>;
 type PasswordValues = z.infer<typeof passwordSchema>;
 
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
-
 async function getErrorMessage(response: Response) {
-  if (response.status >= 500) {
-    return "Não foi possível atualizar sua conta agora. Tente novamente em instantes.";
-  }
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return (
-      data.error?.message ??
-      "Não foi possível atualizar sua conta. Revise os dados e tente novamente."
-    );
-  } catch {
-    return "Não foi possível atualizar sua conta. Tente novamente em instantes.";
-  }
+  if (response.status >= 500) return "Não foi possível atualizar sua conta agora. Tente novamente em instantes.";
+  return readResponseErrorMessage(response, "Não foi possível atualizar sua conta. Revise os dados e tente novamente.");
 }
 
-export function AccountProfilePanel({
-  name,
-  email,
-  role,
-}: {
-  name: string;
-  email: string;
-  role: "ADMIN" | "OPERATOR";
-}) {
+export function AccountProfilePanel({ name, email, role }: { name: string; email: string; role: "ADMIN" | "OPERATOR" }) {
   const router = useRouter();
   const profileForm = useForm<ProfileValues>({
     resolver: zodResolver(profileSchema),
@@ -119,29 +93,23 @@ export function AccountProfilePanel({
     onSuccess() {
       passwordForm.reset();
       // A troca de senha encerra a sessão no servidor; sem isto, a próxima ação falharia sem explicação.
-      void signOut({ callbackUrl: "/login" });
+      void signOut({ redirectTo: "/login" });
     },
   });
 
   return (
     <div className={styles.panels}>
-      <form
-        onSubmit={profileForm.handleSubmit((values) =>
-          profileMutation.mutate(values),
-        )}
-        aria-labelledby="account-profile-title"
-        className={styles.panel}
-      >
+      <form onSubmit={profileForm.handleSubmit(values => profileMutation.mutate(values))} aria-labelledby="account-profile-title" className={styles.panel}>
         <div className={styles.panelHead}>
           <span className={styles.icon}>
             <UserRound className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 id="account-profile-title" className="text-base font-semibold app-text">Perfil</h2>
+            <h2 id="account-profile-title" className="text-base font-semibold app-text">
+              Perfil
+            </h2>
             <p className="mt-1 text-sm app-text-muted">{email}</p>
-            <p className="mt-1 text-xs font-medium uppercase app-text-muted">
-              {role === "ADMIN" ? "Administrador" : "Operador"}
-            </p>
+            <p className="mt-1 text-xs font-medium uppercase app-text-muted">{role === "ADMIN" ? "Administrador" : "Operador"}</p>
           </div>
         </div>
 
@@ -172,32 +140,22 @@ export function AccountProfilePanel({
           </p>
         ) : null}
 
-        <button
-          type="submit"
-          disabled={profileMutation.isPending}
-          className={styles.action}
-        >
+        <button type="submit" disabled={profileMutation.isPending} className={styles.action}>
           <Save className="size-4" aria-hidden="true" />
           {profileMutation.isPending ? "Salvando..." : "Salvar nome"}
         </button>
       </form>
 
-      <form
-        onSubmit={passwordForm.handleSubmit((values) =>
-          passwordMutation.mutate(values),
-        )}
-        aria-labelledby="account-password-title"
-        className={styles.panel}
-      >
+      <form onSubmit={passwordForm.handleSubmit(values => passwordMutation.mutate(values))} aria-labelledby="account-password-title" className={styles.panel}>
         <div className={styles.panelHead}>
           <span className={styles.icon}>
             <KeyRound className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 id="account-password-title" className="text-base font-semibold app-text">Senha</h2>
-            <p className="mt-1 text-sm app-text-muted">
-              Confirme sua senha atual antes de trocar.
-            </p>
+            <h2 id="account-password-title" className="text-base font-semibold app-text">
+              Senha
+            </h2>
+            <p className="mt-1 text-sm app-text-muted">Confirme sua senha atual antes de trocar.</p>
           </div>
         </div>
 
@@ -208,10 +166,12 @@ export function AccountProfilePanel({
             autoComplete="current-password"
             maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
             {...passwordForm.register("currentPassword")}
+            aria-invalid={Boolean(passwordForm.formState.errors.currentPassword)}
+            aria-describedby={passwordForm.formState.errors.currentPassword ? "account-current-password-error" : undefined}
           />
         </label>
         {passwordForm.formState.errors.currentPassword ? (
-          <p className="mt-1 text-xs app-text-danger">
+          <p id="account-current-password-error" role="alert" className="mt-1 text-xs app-text-danger">
             {passwordForm.formState.errors.currentPassword.message}
           </p>
         ) : null}
@@ -223,10 +183,12 @@ export function AccountProfilePanel({
             autoComplete="new-password"
             maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
             {...passwordForm.register("newPassword")}
+            aria-invalid={Boolean(passwordForm.formState.errors.newPassword)}
+            aria-describedby={passwordForm.formState.errors.newPassword ? "account-new-password-error" : undefined}
           />
         </label>
         {passwordForm.formState.errors.newPassword ? (
-          <p className="mt-1 text-xs app-text-danger">
+          <p id="account-new-password-error" role="alert" className="mt-1 text-xs app-text-danger">
             {passwordForm.formState.errors.newPassword.message}
           </p>
         ) : null}
@@ -238,10 +200,12 @@ export function AccountProfilePanel({
             autoComplete="new-password"
             maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
             {...passwordForm.register("confirmPassword")}
+            aria-invalid={Boolean(passwordForm.formState.errors.confirmPassword)}
+            aria-describedby={passwordForm.formState.errors.confirmPassword ? "account-confirm-password-error" : undefined}
           />
         </label>
         {passwordForm.formState.errors.confirmPassword ? (
-          <p className="mt-1 text-xs app-text-danger">
+          <p id="account-confirm-password-error" role="alert" className="mt-1 text-xs app-text-danger">
             {passwordForm.formState.errors.confirmPassword.message}
           </p>
         ) : null}
@@ -259,11 +223,7 @@ export function AccountProfilePanel({
           </p>
         ) : null}
 
-        <button
-          type="submit"
-          disabled={passwordMutation.isPending}
-          className={styles.action}
-        >
+        <button type="submit" disabled={passwordMutation.isPending} className={styles.action}>
           <KeyRound className="size-4" aria-hidden="true" />
           {passwordMutation.isPending ? "Atualizando..." : "Trocar senha"}
         </button>

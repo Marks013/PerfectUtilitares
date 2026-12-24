@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { downloadBytes, ownedAccountScope } from "./escalas-access-fixtures";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
 import type { TurnoCatalogOptionsDto } from "../src/lib/escalas/shift-catalog/flow-contracts";
@@ -129,7 +129,7 @@ catalogTest("catalog choices, schedule reports and a revision conflict use real 
   input.assignments = [{ employeeId: "person", date: "2026-12-05", kind: "ABSENCE", locked: true }];
   const origin = new URL(page.url()).origin;
   const headers = { origin };
-  const create = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+  const create = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(create.status()).toBe(201);
   const workspace = scope.trackWorkspace(await create.json() as EscalaWorkspace);
   expect(workspace.revision).toBe(1);
@@ -239,7 +239,7 @@ catalogTest("catalog choices, schedule reports and a revision conflict use real 
     await expect(team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true })).toBeEnabled();
     await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();
     expect((await chooseAndPreview(firstCode)).canApply).toBe(true);
-    const saved = await page.request.post("/api/escalas", { headers, data: { action: "SAVE", id: workspace.id, expectedRevision: afterSwap.revision, input: { ...afterSwap.input, branchName: "Catálogo sintético atualizado" } } });
+    const saved = await page.request.post("/api/escalas/rascunho", { headers, data: { action: "SAVE", id: workspace.id, expectedRevision: afterSwap.revision, input: { ...afterSwap.input, branchName: "Catálogo sintético atualizado" } } });
     expect(saved.status()).toBe(200);
     const conflicting = page.waitForResponse(response => response.request().method() === "POST" && response.request().postDataJSON()?.action === "APPLY_SWAP");
     await swap.getByRole("button", { name: "Salvar troca de turno", exact: true }).click();
@@ -278,7 +278,7 @@ test("global catalog adds references atomically and stale pagination cannot poll
           { kind: "BREAK" as const, start: firstEnd, end: secondStart }, { kind: "WORK" as const, start: secondStart, end }] };
       });
       input.employees = input.shifts.map((shift, i) => ({ ...newEmployee(40, [shift.id]), id: `person-${i}`, registration: `${branchIndex + 1}${String(i).padStart(4, "0")}`, name: `Pessoa ${i}`, sector: "Loja", role: "Repositor", activeFrom: "2020-01-01", scheduleMode: "TIMED", sourceSchedule: previousPayroll }));
-      const response = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+      const response = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
       expect(response.status()).toBe(201); workspaces.push(scope.trackWorkspace(await response.json() as EscalaWorkspace));
     }
     await page.goto("/escala"); await selectEscalasWorkspace(page, workspaces[0]);

@@ -4,16 +4,20 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { memo, useEffect, useRef, useState } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import { queuePdfThumbnail } from "./pdf-thumbnail-render-queue";
+import thumbnailStyles from "./styles/page-thumbnail.module.css";
 
 const visibilityListeners = new Map<Element, (visible: boolean) => void>();
 let thumbnailObserver: IntersectionObserver | undefined;
 
 function observeThumbnail(element: Element, listener: (visible: boolean) => void) {
-  thumbnailObserver ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      visibilityListeners.get(entry.target)?.(entry.isIntersecting);
-    }
-  }, { rootMargin: "200px" });
+  thumbnailObserver ??= new IntersectionObserver(
+    entries => {
+      for (const entry of entries) {
+        visibilityListeners.get(entry.target)?.(entry.isIntersecting);
+      }
+    },
+    { rootMargin: "200px" },
+  );
   thumbnailObserver.observe(element);
   visibilityListeners.set(element, listener);
   return () => {
@@ -36,14 +40,11 @@ type PdfPageThumbnailProps = {
     right: number;
     top: number;
   };
+  /** Classe extra do cartão que hospeda a miniatura. */
+  className?: string;
 };
 
-export const PdfPageThumbnail = memo(function PdfPageThumbnail({
-  document,
-  pageNumber,
-  rotation,
-  cropMargins,
-}: PdfPageThumbnailProps) {
+export const PdfPageThumbnail = memo(function PdfPageThumbnail({ document, pageNumber, rotation, cropMargins, className }: PdfPageThumbnailProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
@@ -63,9 +64,7 @@ export const PdfPageThumbnail = memo(function PdfPageThumbnail({
     const pdfDocument = document;
     setPreview("loading");
     let cancelled = false;
-    let renderTask:
-      | { cancel: () => void; promise: Promise<void> }
-      | undefined;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | undefined;
 
     const render = async () => {
       try {
@@ -77,11 +76,7 @@ export const PdfPageThumbnail = memo(function PdfPageThumbnail({
           scale: 1,
           rotation: displayRotation,
         });
-        const scale = Math.min(
-          window.devicePixelRatio || 1,
-          420 / baseViewport.width,
-          560 / baseViewport.height,
-        );
+        const scale = Math.min(window.devicePixelRatio || 1, 420 / baseViewport.width, 560 / baseViewport.height);
         const viewport = page.getViewport({ scale, rotation: displayRotation });
         const context = canvas.getContext("2d", { alpha: false });
         if (!context) throw new Error("Canvas indisponível");
@@ -98,10 +93,7 @@ export const PdfPageThumbnail = memo(function PdfPageThumbnail({
         await renderTask.promise;
         if (!cancelled) setPreview("ready");
       } catch (error) {
-        if (
-          !cancelled &&
-          !(error instanceof Error && error.name === "RenderingCancelledException")
-        ) {
+        if (!cancelled && !(error instanceof Error && error.name === "RenderingCancelledException")) {
           setPreview("failed");
         }
       }
@@ -119,21 +111,21 @@ export const PdfPageThumbnail = memo(function PdfPageThumbnail({
   }, [document, pageNumber, rotation, visible]);
 
   return (
-    <div ref={containerRef} className="pdf-page-thumbnail" data-preview={visible && document ? preview : "idle"}>
-      {visible && (!document || preview === "loading") ? (
-        <span className="pdf-page-thumbnail__loading">Carregando página</span>
-      ) : null}
-      {visible && preview === "failed" ? (
-        <span className="pdf-page-thumbnail__error">
-          Pré-visualização indisponível
-        </span>
-      ) : null}
+    <div
+      ref={containerRef}
+      className={className ? `${thumbnailStyles.pageThumbnail} ${className}` : thumbnailStyles.pageThumbnail}
+      data-testid="pdf-page-thumbnail"
+      data-preview={visible && document ? preview : "idle"}
+    >
+      {visible && (!document || preview === "loading") ? <span className={thumbnailStyles.pageThumbnailLoading}>Carregando página</span> : null}
+      {visible && preview === "failed" ? <span className={thumbnailStyles.pageThumbnailError}>Pré-visualização indisponível</span> : null}
       {visible && document ? (
-        <span className="pdf-page-thumbnail__page">
+        <span className={thumbnailStyles.pageThumbnailPage}>
           <canvas ref={canvasRef} aria-label={`Página ${pageNumber}`} width={0} height={0} />
           {cropMargins ? (
             <span
-              className="pdf-page-thumbnail__crop"
+              className={thumbnailStyles.pageThumbnailCrop}
+              data-testid="pdf-page-thumbnail__crop"
               aria-hidden="true"
               style={{
                 bottom: `${cropMargins.bottom}%`,

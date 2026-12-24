@@ -4,10 +4,7 @@ import path from "node:path";
 import { degrees, PDFDocument, PDFName, PDFNumber, PDFRawStream, rgb } from "pdf-lib";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  type PdfCompressionEffectiveOptions,
-  rasterizePdfForCompression,
-} from "@/lib/pdf/compression";
+import { type PdfCompressionEffectiveOptions, rasterizePdfForCompression } from "@/lib/pdf/compression";
 import { renderPdfPageToPng } from "@/lib/pdf/render";
 
 const temporaryDirectories: string[] = [];
@@ -33,9 +30,7 @@ async function createSourcePdf(filePath: string) {
   await writeFile(filePath, await document.save());
 }
 
-function options(
-  overrides: Partial<PdfCompressionEffectiveOptions> = {},
-): PdfCompressionEffectiveOptions {
+function options(overrides: Partial<PdfCompressionEffectiveOptions> = {}): PdfCompressionEffectiveOptions {
   return {
     quality: "BALANCED",
     method: "RASTER",
@@ -58,11 +53,7 @@ function options(
 
 afterEach(async () => {
   process.env.PDF_RENDERER = originalPdfRenderer;
-  await Promise.all(
-    temporaryDirectories.splice(0).map((directory) =>
-      rm(directory, { force: true, recursive: true }),
-    ),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map(directory => rm(directory, { force: true, recursive: true })));
 });
 
 // Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
@@ -76,9 +67,7 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
   });
 
   it("preserves page count and dimensions", async () => {
-    const directory = await mkdtemp(
-      path.join(tmpdir(), "perfect-pdf-compression-"),
-    );
+    const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-compression-"));
     temporaryDirectories.push(directory);
     const inputPath = path.join(directory, "input.pdf");
     const outputPath = path.join(directory, "output.pdf");
@@ -97,9 +86,7 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
   });
 
   it("creates valid grayscale and one-bit monochrome documents", async () => {
-    const directory = await mkdtemp(
-      path.join(tmpdir(), "perfect-pdf-compression-"),
-    );
+    const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-compression-"));
     temporaryDirectories.push(directory);
     const inputPath = path.join(directory, "input.pdf");
     await createSourcePdf(inputPath);
@@ -117,7 +104,7 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
     }
   });
 
-  it.each(["pdfjs", "poppler"])("preserves the visible area and physical scale with %s", async (renderer) => {
+  it.each(["pdfjs", "poppler"])("preserves the visible area and physical scale with %s", async renderer => {
     process.env.PDF_RENDERER = renderer;
     const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-compression-"));
     temporaryDirectories.push(directory);
@@ -135,17 +122,23 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
     await writeFile(inputPath, await document.save());
     await rasterizePdfForCompression({ inputPath, options: options({ dpi: 72 }), outputPath });
     const result = await PDFDocument.load(await readFile(outputPath));
-    const imageWidths = result.context.enumerateIndirectObjects().flatMap(([, obj]) =>
-      obj instanceof PDFRawStream && obj.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")
-        ? [obj.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()]
-        : []);
+    const imageWidths = result.context
+      .enumerateIndirectObjects()
+      .flatMap(([, obj]) =>
+        obj instanceof PDFRawStream && obj.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")
+          ? [obj.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()]
+          : [],
+      );
     expect(imageWidths).toEqual([120, 240]);
     process.env.PDF_RENDERER = "pdfjs";
     for (const pageNumber of [1, 2]) {
       const bytes = await renderPdfPageToPng({ inputPath: outputPath, pageNumber, dpi: 72 });
       const { data, info } = await sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
       expect([info.width, info.height]).toEqual([60 * pageNumber, 120 * pageNumber]);
-      for (const [x, y] of [[4, 4], [info.width - 5, info.height - 5]]) {
+      for (const [x, y] of [
+        [4, 4],
+        [info.width - 5, info.height - 5],
+      ]) {
         const offset = (y * info.width + x) * info.channels;
         expect(data[offset]).toBeGreaterThan(230);
         expect(data[offset + 2]).toBeLessThan(25);
@@ -154,9 +147,7 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
   });
 
   it("preserves page boxes and rotation", async () => {
-    const directory = await mkdtemp(
-      path.join(tmpdir(), "perfect-pdf-compression-"),
-    );
+    const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-compression-"));
     temporaryDirectories.push(directory);
     const inputPath = path.join(directory, "geometry.pdf");
     const outputPath = path.join(directory, "geometry-compressed.pdf");
@@ -189,16 +180,8 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
       renderPdfPageToPng({ dpi: 72, inputPath, pageNumber: 1 }),
       renderPdfPageToPng({ dpi: 72, inputPath: outputPath, pageNumber: 1 }),
     ]);
-    const decode = (bytes: Uint8Array) =>
-      sharp(bytes)
-        .flatten({ background: "#ffffff" })
-        .removeAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-    const [sourcePixels, resultPixels] = await Promise.all([
-      decode(sourceRender),
-      decode(resultRender),
-    ]);
+    const decode = (bytes: Uint8Array) => sharp(bytes).flatten({ background: "#ffffff" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const [sourcePixels, resultPixels] = await Promise.all([decode(sourceRender), decode(resultRender)]);
     expect(resultPixels.info.width).toBe(sourcePixels.info.width);
     expect(resultPixels.info.height).toBe(sourcePixels.info.height);
     let absoluteError = 0;
@@ -216,9 +199,7 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
   });
 
   it("keeps synthetic Form XObjects and soft-mask image content", async () => {
-    const directory = await mkdtemp(
-      path.join(tmpdir(), "perfect-pdf-compression-"),
-    );
+    const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-compression-"));
     temporaryDirectories.push(directory);
     const inputPath = path.join(directory, "form-mask.pdf");
     const outputPath = path.join(directory, "form-mask-compressed.pdf");
@@ -269,44 +250,35 @@ describe("PDF raster compression", { timeout: 30_000 }, () => {
     expect((await PDFDocument.load(await readFile(outputPath))).getPageCount()).toBe(1);
   });
 
-  it(
-    "substantially reduces a high-resolution scanned page",
-    async () => {
-      const directory = await mkdtemp(
-        path.join(tmpdir(), "perfect-pdf-compression-"),
-      );
-      temporaryDirectories.push(directory);
-      const inputPath = path.join(directory, "scan.pdf");
-      const outputPath = path.join(directory, "scan-compressed.pdf");
-      const pixels = Buffer.allocUnsafe(1_800 * 2_400 * 3);
-      let seed = 0x1a2b3c4d;
-      for (let index = 0; index < pixels.length; index += 1) {
-        seed = (seed * 1_664_525 + 1_013_904_223) >>> 0;
-        pixels[index] = seed >>> 24;
-      }
-      const scan = await sharp(pixels, {
-        raw: { width: 1_800, height: 2_400, channels: 3 },
-      })
-        .jpeg({ quality: 95, mozjpeg: true })
-        .toBuffer();
-      const document = await PDFDocument.create();
-      const page = document.addPage([595, 842]);
-      const image = await document.embedJpg(scan);
-      page.drawImage(image, { x: 0, y: 0, width: 595, height: 842 });
-      await writeFile(inputPath, await document.save());
+  it("substantially reduces a high-resolution scanned page", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-compression-"));
+    temporaryDirectories.push(directory);
+    const inputPath = path.join(directory, "scan.pdf");
+    const outputPath = path.join(directory, "scan-compressed.pdf");
+    const pixels = Buffer.allocUnsafe(1_800 * 2_400 * 3);
+    let seed = 0x1a2b3c4d;
+    for (let index = 0; index < pixels.length; index += 1) {
+      seed = (seed * 1_664_525 + 1_013_904_223) >>> 0;
+      pixels[index] = seed >>> 24;
+    }
+    const scan = await sharp(pixels, {
+      raw: { width: 1_800, height: 2_400, channels: 3 },
+    })
+      .jpeg({ quality: 95, mozjpeg: true })
+      .toBuffer();
+    const document = await PDFDocument.create();
+    const page = document.addPage([595, 842]);
+    const image = await document.embedJpg(scan);
+    page.drawImage(image, { x: 0, y: 0, width: 595, height: 842 });
+    await writeFile(inputPath, await document.save());
 
-      await rasterizePdfForCompression({
-        inputPath,
-        options: options({ dpi: 96, imageQuality: 55, quality: "SCREEN" }),
-        outputPath,
-      });
+    await rasterizePdfForCompression({
+      inputPath,
+      options: options({ dpi: 96, imageQuality: 55, quality: "SCREEN" }),
+      outputPath,
+    });
 
-      const [inputBytes, outputBytes] = await Promise.all([
-        readFile(inputPath),
-        readFile(outputPath),
-      ]);
-      expect(outputBytes.length).toBeLessThan(inputBytes.length * 0.6);
-    },
-    60_000,
-  );
+    const [inputBytes, outputBytes] = await Promise.all([readFile(inputPath), readFile(outputPath)]);
+    expect(outputBytes.length).toBeLessThan(inputBytes.length * 0.6);
+  }, 60_000);
 });

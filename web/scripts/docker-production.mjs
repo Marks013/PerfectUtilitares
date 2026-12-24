@@ -6,8 +6,11 @@ import { pathToFileURL } from "node:url";
 import { assertReleaseQuality } from "./release-quality.mjs";
 
 const officeService = "pdf-office-sandbox";
-const applicationServices = ["app", "pdf-worker", "escalas-solver"];
-const buildServices = ["migrate", ...applicationServices];
+// Same image as pdf-worker, without credentials or network: it opens the files.
+const processorService = "pdf-processor";
+const builtApplicationServices = ["app", "pdf-worker", "escalas-solver"];
+const applicationServices = ["app", processorService, "pdf-worker", "escalas-solver"];
+const buildServices = ["migrate", ...builtApplicationServices];
 const releaseImageVariables = {
   app: "RELEASE_APP_IMAGE",
   "pdf-worker": "RELEASE_PDF_WORKER_IMAGE",
@@ -128,13 +131,38 @@ function composeConfiguration(env, execute) {
   catch { throw new Error("Não foi possível validar a configuração do Docker Compose."); }
 }
 
+const empty = value => !value || Object.keys(value).length === 0;
+const credentialName = /DATABASE|POSTGRES|RESEND|SMTP|SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY/;
+
+function validateProcessorComposition(config) {
+  const service = config.services?.[processorService];
+  const worker = config.services?.["pdf-worker"];
+  const socket = service?.volumes?.find(volume => volume.target === "/run/pdf-processor");
+  const workerSocket = worker?.volumes?.find(volume => volume.target === "/run/pdf-processor");
+  const socketVolume = config.volumes?.["pdf-processor-socket"];
+  if (!service || service.network_mode !== "none" || service.read_only !== true || service.privileged
+    || !service.cap_drop?.includes("ALL") || !empty(service.cap_add)
+    || !service.security_opt?.includes("no-new-privileges:true")
+    || !empty(service.env_file) || !empty(service.secrets) || !empty(service.ports)
+    || !empty(service.volumes_from) || !empty(service.configs) || !empty(service.devices)
+    || Object.keys(service.environment ?? {}).some(name => credentialName.test(name))
+    || service.image !== worker?.image
+    || socket?.type !== "volume" || socket.source !== "pdf-processor-socket" || !socket.volume?.nocopy
+    || socketVolume?.external || socketVolume?.driver !== "local" || socketVolume.driver_opts?.type !== "tmpfs"
+    || socketVolume.driver_opts?.device !== "tmpfs"
+    || workerSocket?.source !== socket.source || workerSocket.read_only !== true
+    || service.environment?.PDF_PROCESSOR_SOCKET !== "/run/pdf-processor/process.sock"
+    || worker.environment?.PDF_PROCESSOR_SOCKET !== service.environment.PDF_PROCESSOR_SOCKET) {
+    throw new Error("Composição do processador de PDF insegura ou incompleta: ele não pode receber credenciais nem rede.");
+  }
+}
+
 function validateOfficeComposition(config, env) {
   const service = config.services?.[officeService];
-  const worker = config.services?.["pdf-worker"];
+  const processor = config.services?.[processorService];
   const socket = service?.volumes?.[0];
-  const workerSocket = worker?.volumes?.find(volume => volume.target === "/run/pdf-office");
+  const processorSocket = processor?.volumes?.find(volume => volume.target === "/run/pdf-office");
   const socketVolume = config.volumes?.["pdf-office-socket"];
-  const empty = value => !value || Object.keys(value).length === 0;
   if (!service || service.network_mode !== "none" || service.read_only !== true || service.pull_policy !== "never"
     || service.user !== "1001:1001" || !service.cap_drop?.includes("ALL") || !empty(service.cap_add)
     || !service.security_opt?.includes("no-new-privileges:true") || service.privileged
@@ -144,12 +172,16 @@ function validateOfficeComposition(config, env) {
     || socket.target !== "/run/pdf-office" || socket.read_only || !socket.volume?.nocopy
     || socketVolume?.external || socketVolume?.driver !== "local" || socketVolume.driver_opts?.type !== "tmpfs"
     || socketVolume.driver_opts?.device !== "tmpfs"
-    || workerSocket?.type !== "volume" || workerSocket.source !== socket.source
-    || workerSocket.read_only !== true || !workerSocket.volume?.nocopy
-    || worker.environment?.PDF_OFFICE_SOCKET !== "/run/pdf-office/convert.sock"
+    || processorSocket?.type !== "volume" || processorSocket.source !== socket.source
+    || processorSocket.read_only !== true || !processorSocket.volume?.nocopy
+    || processor.environment?.PDF_OFFICE_SOCKET !== "/run/pdf-office/convert.sock"
     || (env.PDF_OFFICE_RUNTIME_IMAGE && service.image !== env.PDF_OFFICE_RUNTIME_IMAGE)) {
     throw new Error("Composição Office insegura ou incompleta: o sandbox deve usar apenas o socket em volume temporário privado.");
   }
+}
+
+function builtName(service) {
+  return service === processorService ? "pdf-worker" : service;
 }
 
 function builtImageIds(services, config, revision, env, execute) {
@@ -258,6 +290,7 @@ export function releaseProduction(mode, { execute = run, environment = process.e
   const image = `web-pdf-office-sandbox:${imageId.slice("sha256:".length)}`;
   const env = { ...releaseEnvironment(environment, revision, execute), PDF_OFFICE_RUNTIME_IMAGE: image };
   const config = composeConfiguration(env, execute);
+  validateProcessorComposition(config);
   validateOfficeComposition(config, env);
   const dbImage = config.services?.db?.image ?? "";
   const localDatabase = imageIdPattern.test(dbImage);
@@ -313,11 +346,11 @@ export function releaseProduction(mode, { execute = run, environment = process.e
     verifySource();
     execute("docker", ["compose", "up", "-d", ...(localDatabase ? ["--no-deps"] : []),
       "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
-    for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[service]);
+    for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[builtName(service)]);
     assertMigratorImage(revision, images.migrate, pinned, execute);
     if (localDatabase) assertSameDatabase();
     checkOffice();
-    execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
+    execute("docker", ["compose", "exec", "-T", processorService, "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
     execute("docker", ["compose", "ps"], { env: pinned });
     record(revision, { environment });
   }
@@ -427,6 +460,7 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   assertCleanRevision(revision, execute);
   const env = releaseEnvironment(environment, revision, execute);
   const config = composeConfiguration(env, execute);
+  validateProcessorComposition(config);
   validateOfficeComposition(config, env);
   const database = healthyDatabase(env, execute);
   const deployed = runningAppRevision(env, execute);
@@ -436,7 +470,7 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
     throw new Error("A revisão em execução deve existir no checkout e ser ancestral da revisão emergencial.", { cause });
   }
   const databaseChanges = execute("git", [
-    "diff", "--name-only", "--no-ext-diff", deployed, revision, "--", ":(top)web/prisma", ":(top)web/prisma.config.ts",
+    "diff", "--name-only", "--no-ext-diff", deployed, revision, "--", ":(top)web/prisma", ":(top)web/prisma7.config.ts",
   ], { capture: true });
   if (databaseChanges) throw new Error("A implantação emergencial não aceita mudanças em Prisma; use o fluxo normal de migração.");
   const office = healthyOffice(env, execute);
@@ -458,8 +492,8 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   };
   assertCleanRevision(revision, execute);
   report(`Implantação emergencial: revisão=${revision}, anterior=${deployed}, motivo=${JSON.stringify(reason.trim())}. Sem suíte nem emissão de comprovante.`);
-  execute("docker", ["compose", "build", ...applicationServices], { env });
-  const images = builtImageIds(applicationServices, config, revision, env, execute);
+  execute("docker", ["compose", "build", ...builtApplicationServices], { env });
+  const images = builtImageIds(builtApplicationServices, config, revision, env, execute);
   execute("node", ["scripts/audit-container-images.mjs", ...new Set(Object.values(images))], { env });
   const pinned = pinReleaseImages(images, env, execute);
   if (healthyDatabase(env, execute) !== database || runningAppRevision(env, execute) !== deployed) {
@@ -468,10 +502,10 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   verifyOffice();
   assertCleanRevision(revision, execute);
   execute("docker", ["compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
-  for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[service]);
+  for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[builtName(service)]);
   if (healthyDatabase(pinned, execute) !== database) throw new Error("O contêiner do banco mudou durante a implantação emergencial.");
   verifyOffice();
-  execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
+  execute("docker", ["compose", "exec", "-T", processorService, "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
   execute("docker", ["compose", "ps"], { env: pinned });
   record(revision, { environment });
   report(`Implantação emergencial concluída: revisão=${revision}.`);

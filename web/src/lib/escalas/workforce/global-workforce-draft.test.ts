@@ -1,18 +1,35 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { db, type Transaction } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { describe, expect, it, vi } from "vitest";
 import { parseWorkforceDraftState, projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
 const person: EscalaEmployee = {
-  id: "local", name: "Pessoa sintética", registration: "0007", sector: "Caixa", role: "Atendente",
-  weeklyHours: 42, shiftIds: [], scheduleMode: "UNTIMED", activeFrom: "2026-12-01", preferredOffDays: [],
-  history: [], historyKnown: false, offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1,
+  id: "local",
+  name: "Pessoa sintética",
+  registration: "0007",
+  sector: "Caixa",
+  role: "Atendente",
+  weeklyHours: 42,
+  shiftIds: [],
+  scheduleMode: "UNTIMED",
+  activeFrom: "2026-12-01",
+  preferredOffDays: [],
+  history: [],
+  historyKnown: false,
+  offMode: "VARIABLE",
+  fixedOffDays: [],
+  offPattern: "ANY",
+  maxConsecutiveSundays: 1,
 };
 
 function base(revision = 1) {
   const snapshot = escalaWorkforceSnapshotSchema.parse({
-    version: 1, catalogs: [{ branchCode: "07", shifts: [] }],
+    version: 1,
+    catalogs: [{ branchCode: "07", shifts: [] }],
     people: [{ branchCode: "07", employee: { ...person, id: "global" }, dismissedFrom: null }],
     absences: [],
   });
@@ -21,13 +38,36 @@ function base(revision = 1) {
 
 function input(assignments: EscalaAssignment[] = [], startDate = "2026-12-01", endDate = "2026-12-31"): EscalaInput {
   return {
-    schemaVersion: 1, branchCode: "07", branchName: "Filial sintética", startDate, endDate, planningWeekStartsOn: "SUNDAY",
-    defaultWeeklyHours: 42, timeZone: "America/Sao_Paulo", assignments, shifts: [], demands: [], employees: [{ ...person }],
+    schemaVersion: 1,
+    branchCode: "07",
+    branchName: "Filial sintética",
+    startDate,
+    endDate,
+    planningWeekStartsOn: "SUNDAY",
+    defaultWeeklyHours: 42,
+    timeZone: "America/Sao_Paulo",
+    assignments,
+    shifts: [],
+    demands: [],
+    employees: [{ ...person }],
     policy: {
-      source: "Teste", reviewed: true, reviewedBy: "Teste", validFrom: "2026-12-01", validUntil: "2027-01-31",
-      weeklyLimit: 44, dailyLimitMinutes: 600, compensationAuthorized: true, minInterShiftMinutes: 660, minMealMinutes: 60,
-      maxConsecutiveWorkDays: 5, minWeeklyRestMinutes: 2100, closedDates: [], holidayDates: [], authorizedHolidayDates: [],
-      holidayRestAllowed: false, nightWorkReviewed: false,
+      source: "Teste",
+      reviewed: true,
+      reviewedBy: "Teste",
+      validFrom: "2026-12-01",
+      validUntil: "2027-01-31",
+      weeklyLimit: 44,
+      dailyLimitMinutes: 600,
+      compensationAuthorized: true,
+      minInterShiftMinutes: 660,
+      minMealMinutes: 60,
+      maxConsecutiveWorkDays: 5,
+      minWeeklyRestMinutes: 2100,
+      closedDates: [],
+      holidayDates: [],
+      authorizedHolidayDates: [],
+      holidayRestAllowed: false,
+      nightWorkReviewed: false,
     },
   };
 }
@@ -36,8 +76,9 @@ const absence = (date: string): EscalaAssignment => ({ date, employeeId: "local"
 
 describe("estado global revisionado do rascunho", () => {
   it("lê apenas a base da empresa e devolve null para uma filial sem catálogo conectado", async () => {
-    const findUnique = vi.fn().mockResolvedValue(base());
-    const tx = { escalaWorkforce: { findUnique } } as unknown as Prisma.TransactionClient;
+    dbFake.reset();
+    const findUnique = dbFake.models.EscalaWorkforce.first.mockResolvedValue(base());
+    const tx = db as unknown as Transaction;
     await expect(readWorkforceForDraft(tx, "tenant-a", "7")).resolves.toEqual(base());
     expect(findUnique).toHaveBeenCalledWith({ where: { tenantId: "tenant-a" }, select: { revision: true, snapshot: true } });
     await expect(readWorkforceForDraft(tx, "tenant-a", "08")).resolves.toBeNull();
@@ -100,8 +141,9 @@ describe("estado global revisionado do rascunho", () => {
     const unlocked = { date: "2026-12-03", employeeId: "local", kind: "OFF" as const, locked: false };
     expect(projectWorkforceForDraft(input([unlocked]), null, unlisted).input.employees).toEqual([]);
     expect(unlisted.snapshot.people[0].dismissedFrom).toBeNull();
-    expect(() => projectWorkforceForDraft(input([{ ...unlocked, locked: true }]), null, unlisted))
-      .toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_DRAFT_CONFLICT" }));
+    expect(() => projectWorkforceForDraft(input([{ ...unlocked, locked: true }]), null, unlisted)).toThrow(
+      expect.objectContaining({ code: "ESCALA_WORKFORCE_DRAFT_CONFLICT" }),
+    );
   });
 
   it("falha fechada com estado inválido, duplicado, adiantado ou pertencente a outro rascunho", () => {
@@ -111,8 +153,11 @@ describe("estado global revisionado do rascunho", () => {
     expect(parseWorkforceDraftState(valid)).toEqual(valid);
     expect(parseWorkforceDraftState({ ...valid, baseRevision: 2_147_483_647 })?.baseRevision).toBe(2_147_483_647);
     for (const tampered of [
-      { ...valid, extra: true }, { ...valid, baseRevision: 2 }, { ...valid, managedAbsenceKeys: [...valid.managedAbsenceKeys, ...valid.managedAbsenceKeys] },
-      { ...valid, managedAbsenceKeys: [["other", "2026-12-03"]] }, { ...valid, managedAbsenceKeys: [["local", "2027-01-03"]] },
+      { ...valid, extra: true },
+      { ...valid, baseRevision: 2 },
+      { ...valid, managedAbsenceKeys: [...valid.managedAbsenceKeys, ...valid.managedAbsenceKeys] },
+      { ...valid, managedAbsenceKeys: [["other", "2026-12-03"]] },
+      { ...valid, managedAbsenceKeys: [["local", "2027-01-03"]] },
       { ...valid, managedAbsenceKeys: ["local\0" + "2026-12-03"] },
     ]) {
       expect(() => projectWorkforceForDraft(input(), tampered, base())).toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_DRAFT_STATE_INVALID" }));

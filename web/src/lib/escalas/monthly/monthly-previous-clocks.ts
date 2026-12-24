@@ -2,10 +2,18 @@ import type { EscalaClockOrigin, EscalaNotInheritedClock } from "../access/acces
 import { visibleDates } from "../dates";
 import { EscalaError } from "../errors";
 import { importedShiftReference, planningWeeklyHours } from "../generation/preparation";
-import { planningWeeks } from "../planning-calendar";
-import { paidMinutes } from "../reduced-clock";
+import { planningWeeks } from "../calendar/planning-calendar";
+import { paidMinutes } from "../hours/reduced-clock";
 import { markingKey, markingsFromShift } from "../shift-catalog/domain";
-import { manualAssignmentIssues, manualCatalogShift, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "../shift-catalog/manual-override";
+import {
+  manualAssignmentIssues,
+  manualCatalogShift,
+  manualShiftAt,
+  manualShiftIssues,
+  materializeManualShiftOverrides,
+  resolveManualShiftWindow,
+  withManualShiftOverride,
+} from "../shift-catalog/manual-override";
 import { canAssignCatalogShift } from "../shift-catalog/reference-choices";
 import type { EscalaEmployee, EscalaInput, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { effectiveWeeklyMinutes } from "../validation/labor-rules";
@@ -17,8 +25,7 @@ const clockKey = (shift: EscalaShift | null | undefined) => {
   const marks = shift && markingsFromShift(shift);
   return marks?.ok ? markingKey(marks.markings) : undefined;
 };
-const ownClock = (person: EscalaEmployee, shifts: ReadonlyMap<string, EscalaShift>) =>
-  workforceClock(person, shifts) ?? importedShiftReference(person);
+const ownClock = (person: EscalaEmployee, shifts: ReadonlyMap<string, EscalaShift>) => workforceClock(person, shifts) ?? importedShiftReference(person);
 
 function fitsWeeklyHours(input: EscalaInput, person: EscalaEmployee, shift: EscalaShift) {
   const staff = { ...person, ...planningWeeklyHours(person, input.defaultWeeklyHours, input.defaultWeeklyHours) };
@@ -32,8 +39,13 @@ export function baseClockServes(input: EscalaInput, person: EscalaEmployee, shif
 }
 
 /** Apply a carried choice only if it holds on a hypothetical working day throughout the period. */
-export function carryClockChoice(target: EscalaInput, person: EscalaEmployee, selection: EscalaManualShiftOverride,
-  shifts: Shifts, commitments: EscalaInput["assignments"]): { person: EscalaEmployee; shifts: EscalaShift[] } | { reason: "SHIFT_LIMIT" | "RULES" } {
+export function carryClockChoice(
+  target: EscalaInput,
+  person: EscalaEmployee,
+  selection: EscalaManualShiftOverride,
+  shifts: Shifts,
+  commitments: EscalaInput["assignments"],
+): { person: EscalaEmployee; shifts: EscalaShift[] } | { reason: "SHIFT_LIMIT" | "RULES" } {
   const updated = withManualShiftOverride(person, selection);
   if (person.originalShiftIds === undefined) delete updated.originalShiftIds;
   let candidate: EscalaInput;
@@ -77,9 +89,15 @@ function uniqueByRegistration(input: EscalaInput) {
  * a hand-picked clock is kept, for those whose Base clock does not complete the week, so it is not asked again.
  * Choices already carried (or already listed for review) are left as they are.
  */
-export function adoptPreviousClocks(target: EscalaInput, source: EscalaInput, clockOrigin: EscalaClockOrigin | undefined,
-  canUse: (person: EscalaEmployee, shift: EscalaShift) => boolean, notInherited: EscalaNotInheritedClock[]): EscalaInput {
-  const end = visibleDates(source).at(-1), begin = visibleDates(target)[0];
+export function adoptPreviousClocks(
+  target: EscalaInput,
+  source: EscalaInput,
+  clockOrigin: EscalaClockOrigin | undefined,
+  canUse: (person: EscalaEmployee, shift: EscalaShift) => boolean,
+  notInherited: EscalaNotInheritedClock[],
+): EscalaInput {
+  const end = visibleDates(source).at(-1),
+    begin = visibleDates(target)[0];
   if (!clockOrigin || !begin || !end) return target;
   const previous = uniqueByRegistration(source);
   const reviewed = new Set(notInherited.map(item => item.registration));
@@ -88,26 +106,55 @@ export function adoptPreviousClocks(target: EscalaInput, source: EscalaInput, cl
   const planned = new Map<string, EscalaEmployee>();
   for (const [registration, person] of uniqueByRegistration(target)) {
     const old = previous.get(registration);
-    if (!person || !old || reviewed.has(registration) || !canAssignCatalogShift(person) || !canAssignCatalogShift(old)
-      || old.activeFrom !== person.activeFrom || old.activeUntil && old.activeUntil < begin || person.activeUntil && person.activeUntil < begin) continue;
+    if (
+      !person ||
+      !old ||
+      reviewed.has(registration) ||
+      !canAssignCatalogShift(person) ||
+      !canAssignCatalogShift(old) ||
+      old.activeFrom !== person.activeFrom ||
+      (old.activeUntil && old.activeUntil < begin) ||
+      (person.activeUntil && person.activeUntil < begin)
+    )
+      continue;
     const from = person.activeFrom > begin ? person.activeFrom : begin;
     if (from > target.endDate || manualShiftAt(person, from)) continue;
     const kept = clockOrigin === "BASE";
-    if (kept && (baseClockServes(target, person, shifts) || !old.manualShiftOverrides?.some(choice => choice.effectiveFrom <= end && choice.effectiveUntil >= end))) continue;
+    if (
+      kept &&
+      (baseClockServes(target, person, shifts) || !old.manualShiftOverrides?.some(choice => choice.effectiveFrom <= end && choice.effectiveUntil >= end))
+    )
+      continue;
     const clock = previousClock(source, old, end, previousShifts);
     const key = clockKey(clock);
     if (!clock || !key || key === clockKey(ownClock(person, shifts))) continue;
-    const leave = (reason: EscalaNotInheritedClock["reason"]) => { if (!kept) notInherited.push({ registration, name: person.name, reason }); };
-    if (!fitsWeeklyHours(target, person, clock)) { leave("RULES"); continue; }
-    if (!canUse(person, clock)) { leave("NOT_APPROVED"); continue; }
+    const leave = (reason: EscalaNotInheritedClock["reason"]) => {
+      if (!kept) notInherited.push({ registration, name: person.name, reason });
+    };
+    if (!fitsWeeklyHours(target, person, clock)) {
+      leave("RULES");
+      continue;
+    }
+    if (!canUse(person, clock)) {
+      leave("NOT_APPROVED");
+      continue;
+    }
     const marks = markingsFromShift(clock);
     if (!marks.ok) continue;
     const local = [...shifts.values()].find(shift => clockKey(shift) === key);
     const shiftId = local?.id ?? `previous-${marks.markings.join("").replaceAll(":", "")}`;
     const { effectiveFrom, effectiveUntil } = resolveManualShiftWindow(target, person, from);
-    const carried = carryClockChoice(target, person, { catalogCode: null, shiftId, markings: marks.markings, effectiveFrom, effectiveUntil },
-      shifts, target.assignments.filter(day => day.employeeId === person.id));
-    if ("reason" in carried) { leave(carried.reason); continue; }
+    const carried = carryClockChoice(
+      target,
+      person,
+      { catalogCode: null, shiftId, markings: marks.markings, effectiveFrom, effectiveUntil },
+      shifts,
+      target.assignments.filter(day => day.employeeId === person.id),
+    );
+    if ("reason" in carried) {
+      leave(carried.reason);
+      continue;
+    }
     for (const shift of carried.shifts) shifts.set(shift.id, shift);
     planned.set(person.id, carried.person);
   }

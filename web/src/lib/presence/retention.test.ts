@@ -1,37 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupPresenceData } from "@/lib/presence/retention";
+import { dbFake } from "@/test/db-fake";
 
-const mocks = vi.hoisted(() => ({
-  deleteSessions: vi.fn(),
-  deleteWebhooks: vi.fn(),
-  deleteEvents: vi.fn(),
-  deletePhotos: vi.fn(),
-  transaction: vi.fn(),
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    presenceGuestSession: { deleteMany: mocks.deleteSessions },
-    presenceWebhookEvent: { deleteMany: mocks.deleteWebhooks },
-    presenceEvent: { deleteMany: mocks.deleteEvents },
-    presenceCoverPhoto: { deleteMany: mocks.deletePhotos },
-    $transaction: mocks.transaction,
-  },
-}));
+const mocks = {
+  deleteSessions: dbFake.models.PresenceGuestSession.deleteAndCount,
+  deleteWebhooks: dbFake.models.PresenceWebhookEvent.deleteAndCount,
+  deleteEvents: dbFake.models.PresenceEvent.deleteAndCount,
+  deletePhotos: dbFake.models.PresenceCoverPhoto.deleteAndCount,
+  transaction: dbFake.transaction,
+};
 
 describe("presence retention", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.deleteSessions.mockReturnValue("sessions-query");
-    mocks.deleteWebhooks.mockReturnValue("webhooks-query");
-    mocks.deleteEvents.mockReturnValue("events-query");
-    mocks.deletePhotos.mockReturnValue("photos-query");
-    mocks.transaction.mockResolvedValue([
-      { count: 3 },
-      { count: 4 },
-      { count: 1 },
-      { count: 2 },
-    ]);
+    dbFake.reset();
+    mocks.deleteSessions.mockResolvedValue(3);
+    mocks.deleteWebhooks.mockResolvedValue(4);
+    mocks.deleteEvents.mockResolvedValue(1);
+    mocks.deletePhotos.mockResolvedValue(2);
   });
 
   it("deletes only expired sessions, old webhook events and archived events", async () => {
@@ -45,23 +33,30 @@ describe("presence retention", () => {
     expect(mocks.deletePhotos).toHaveBeenCalledWith({
       where: {
         createdAt: { lt: new Date("2026-08-12T12:00:00.000Z") },
-        events: { none: {} }, templates: { none: {} },
+        events: { none: {} },
+        templates: { none: {} },
       },
     });
     expect(mocks.deleteEvents).toHaveBeenCalledWith({
       where: { status: "ARCHIVED", retentionUntil: { lte: now } },
     });
     expect(mocks.deleteWebhooks).toHaveBeenCalledWith({
-      where: { OR: [
-        { createdAt: { lte: new Date(now.getTime() - 180 * 86_400_000) } },
-        { deliveryId: null, createdAt: { lte: new Date(now.getTime() - 86_400_000) } },
-      ] },
+      where: {
+        OR: [
+          { createdAt: { lte: new Date(now.getTime() - 180 * 86_400_000) } },
+          { deliveryId: null, createdAt: { lte: new Date(now.getTime() - 86_400_000) } },
+        ],
+      },
     });
-    expect(mocks.transaction).toHaveBeenCalledWith([
-      "sessions-query",
-      "webhooks-query",
-      "events-query",
-      "photos-query",
+    expect(mocks.deleteSessions).toHaveBeenCalledWith({
+      where: { OR: [{ expiresAt: { lte: now } }, { revokedAt: { not: null, lte: new Date(now.getTime() - 7 * 86_400_000) } }] },
+    });
+    expect(mocks.transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { timeout: 60_000 });
+    expect(dbFake.calls.map(call => [call.model, call.inTransaction])).toEqual([
+      ["PresenceGuestSession", true],
+      ["PresenceWebhookEvent", true],
+      ["PresenceEvent", true],
+      ["PresenceCoverPhoto", true],
     ]);
   });
 });

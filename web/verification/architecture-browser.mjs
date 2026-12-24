@@ -101,7 +101,7 @@ try {
       RESEND_FROM_EMAIL: "",
       NEXT_DIST_DIR: ".next-architecture",
     };
-    run("npx", ["prisma", "migrate", "deploy"], env);
+    run("npx", ["prisma7", "migrate", "deploy"], env);
     database = new Client({
       connectionString: env.DATABASE_URL,
       query_timeout: 15000,

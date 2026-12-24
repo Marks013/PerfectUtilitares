@@ -1,33 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { matchesRestOnlyReferences as publicMatchesRestOnlyReferences } from "./generation";
 import { matchesRestOnlyReferences, mealMinutes, nightWorkMinutes, paidMinutes, restOnlyReferences } from "./generation-references";
 import type { EscalaShift } from "../types";
 
-const early: EscalaShift = { id: "early", name: "Entrada 08:00", segments: [
-  { start: 480, end: 720, kind: "WORK" },
-  { start: 720, end: 780, kind: "BREAK" },
-  { start: 780, end: 1044, kind: "WORK" },
-] };
-const late: EscalaShift = { id: "late", name: "Entrada 09:00", segments: [
-  { start: 540, end: 780, kind: "WORK" },
-  { start: 780, end: 840, kind: "BREAK" },
-  { start: 840, end: 1104, kind: "WORK" },
-] };
+const early: EscalaShift = {
+  id: "early",
+  name: "Entrada 08:00",
+  segments: [
+    { start: 480, end: 720, kind: "WORK" },
+    { start: 720, end: 780, kind: "BREAK" },
+    { start: 780, end: 1044, kind: "WORK" },
+  ],
+};
+const late: EscalaShift = {
+  id: "late",
+  name: "Entrada 09:00",
+  segments: [
+    { start: 540, end: 780, kind: "WORK" },
+    { start: 780, end: 840, kind: "BREAK" },
+    { start: 840, end: 1104, kind: "WORK" },
+  ],
+};
 
 function scenario() {
   const input = newInput("08", "Unidade sintética", "2026-11", 42);
   input.generationMode = "REST_ONLY";
   input.shifts = [early, late];
-  input.employees = [{ ...newEmployee(42, ["early", "late"]), id: "p", name: "Pessoa sintética",
-    registration: "0001", sector: "Frente", role: "Caixa", activeFrom: "2025-01-01",
-    scheduleMode: "TIMED", planningEnabled: true }];
+  input.employees = [
+    {
+      ...newEmployee(42, ["early", "late"]),
+      id: "p",
+      name: "Pessoa sintética",
+      registration: "0001",
+      sector: "Frente",
+      role: "Caixa",
+      activeFrom: "2025-01-01",
+      scheduleMode: "TIMED",
+      planningEnabled: true,
+    },
+  ];
   input.assignments = [];
   return input;
 }
 
 const work = (shiftId: string, date = "2026-11-04") => ({
-  employeeId: "p", date, kind: "WORK" as const, shiftId,
+  employeeId: "p",
+  date,
+  kind: "WORK" as const,
+  shiftId,
 });
 
 describe("generation reference helpers: extracted without behavior changes", () => {
@@ -63,8 +84,13 @@ describe("generation reference helpers: extracted without behavior changes", () 
     input.shifts.push({ ...early, id: "alias" });
     input.employees[0].shiftIds.push("alias");
     input.employees[0].fixedImportedShiftId = "early";
-    input.employees[0].sourceSchedule = { report: "FPRE136", code: "42", description: "Horário oficial",
-      weekday: "08:00-12:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00" };
+    input.employees[0].sourceSchedule = {
+      report: "FPRE136",
+      code: "42",
+      description: "Horário oficial",
+      weekday: "08:00-12:00 / 13:00-17:24",
+      saturday: "00:00-00:00 / 00:00-00:00",
+    };
     expect(matchesRestOnlyReferences(input, [work("alias")])).toBe(false);
     expect(matchesRestOnlyReferences(input, [work("alias")], undefined, ["another"])).toBe(false);
     expect(matchesRestOnlyReferences(input, [work("alias")], undefined, ["p"])).toBe(true);
@@ -73,9 +99,17 @@ describe("generation reference helpers: extracted without behavior changes", () 
 
   it("ranks the source-nearest clock first, preserving manual alternatives and exclusions", () => {
     const input = scenario();
-    const person = { ...input.employees[0], shiftIds: ["late", "early"],
-      sourceSchedule: { report: "FPRE136" as const, code: "0026", description: "Importação sintética",
-        weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" } };
+    const person = {
+      ...input.employees[0],
+      shiftIds: ["late", "early"],
+      sourceSchedule: {
+        report: "FPRE136" as const,
+        code: "0026",
+        description: "Importação sintética",
+        weekday: "08:00-12:00 / 13:00-17:24",
+        saturday: "08:00-12:00",
+      },
+    };
     const original = structuredClone(person);
     const reordered = restOnlyReferences(person, new Map(input.shifts.map(shift => [shift.id, shift])));
     expect(reordered.shiftIds).toEqual(["early", "late"]);

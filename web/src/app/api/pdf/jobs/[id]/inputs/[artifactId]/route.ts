@@ -1,13 +1,9 @@
 import { Readable } from "node:stream";
-import {
-  enforceSharedRateLimit,
-  jsonError,
-  methodNotAllowed,
-} from "@/lib/api/security";
+import { enforceSharedRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
+import { and, db } from "@/lib/db";
 import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
 import { createAttachmentHeader } from "@/lib/pdf/downloads";
 import { openPdfStorageDownload } from "@/lib/pdf/storage";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -26,29 +22,18 @@ export async function GET(request: Request, context: RouteContext) {
   if (rateLimitError) return rateLimitError;
 
   const { artifactId, id } = await context.params;
-  const artifact = await prisma.pdfArtifact.findFirst({
-    where: {
-      id: artifactId,
-      job: { id, ...pdfJobAccessWhere(owner) },
-      kind: "INPUT",
-    },
-  });
+  const access = pdfJobAccessWhere(owner);
+  const artifact = await db.orm.public.PdfArtifact.where({ id: artifactId, kind: "INPUT" })
+    .where(row => row.job.some(job => and(job.id.eq(id), access(job))))
+    .first();
 
   if (!artifact) {
-    return jsonError(
-      404,
-      "PDF_INPUT_NOT_FOUND",
-      "O arquivo original não está disponível.",
-    );
+    return jsonError(404, "PDF_INPUT_NOT_FOUND", "O arquivo original não está disponível.");
   }
 
   const download = await openPdfStorageDownload(artifact.storageKey).catch(() => null);
   if (!download) {
-    return jsonError(
-      410,
-      "PDF_INPUT_EXPIRED",
-      "Este arquivo original não está mais disponível.",
-    );
+    return jsonError(410, "PDF_INPUT_EXPIRED", "Este arquivo original não está mais disponível.");
   }
 
   const stream = download.handle.createReadStream();

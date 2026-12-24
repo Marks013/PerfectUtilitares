@@ -31,6 +31,7 @@ const messages: Readonly<Record<string, string>> = {
   PDF_ANALYSIS_FAILED: invalid,
   PDF_ANALYSIS_TIMEOUT: timeout,
   PDF_ANALYZER_UNAVAILABLE: busy,
+  PDF_PROCESSOR_UNAVAILABLE: busy,
   PDF_COMPRESSION_FAILED: "Não foi possível gerar uma versão compactada. Tente novamente com o arquivo original.",
   PDF_COMPRESSION_NO_VALID_CANDIDATE: integrity,
   PDF_COMPRESSION_TIMEOUT: timeout,

@@ -1,30 +1,10 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  tenantFindUnique: vi.fn(),
-  sessionFindMany: vi.fn(),
-  sessionFindFirst: vi.fn(),
-  sessionDeleteMany: vi.fn(),
-  sessionCreate: vi.fn(),
-  sessionUpdateMany: vi.fn(),
-  auditCreate: vi.fn(),
-  transaction: vi.fn(),
-}));
-
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    tenant: { findUnique: mocks.tenantFindUnique },
-    reajusteSalarialSession: {
-      findMany: mocks.sessionFindMany,
-      findFirst: mocks.sessionFindFirst,
-      updateMany: mocks.sessionUpdateMany,
-    },
-    $transaction: mocks.transaction,
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
+import { dbFake } from "@/test/db-fake";
 import {
   createReajusteModuleSession,
   decodeReajusteSessionCookie,
@@ -33,52 +13,37 @@ import {
   verifyReajusteModuleSessionCookie,
 } from "./access-session";
 
+const sessions = dbFake.models.ReajusteSalarialSession;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   process.env.REAJUSTE_ACCESS_COOKIE_SECRET = "r".repeat(48);
   process.env.REAJUSTE_ACCESS_SESSION_TTL_MINUTES = "60";
   process.env.DEFAULT_TENANT_SLUG = "principal";
-  mocks.tenantFindUnique.mockResolvedValue({ id: "tenant-1" });
-  mocks.sessionFindMany.mockResolvedValue([]);
-  mocks.sessionDeleteMany.mockResolvedValue({ count: 0 });
-  mocks.sessionCreate.mockResolvedValue({ id: "session-1" });
-  mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
-  mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
-    callback({
-      reajusteSalarialSession: {
-        deleteMany: mocks.sessionDeleteMany,
-        create: mocks.sessionCreate,
-      },
-      auditLog: { create: mocks.auditCreate },
-    }),
-  );
+  dbFake.models.Tenant.first.mockResolvedValue({ id: "tenant-1" });
+  sessions.create.mockResolvedValue({ id: "session-1" });
 });
 
 describe("salary adjustment module session", () => {
   it("uses a module-bound signature that rejects an Unimed cookie", () => {
     const token = "a".repeat(43);
     const value = encodeReajusteSessionCookie(token);
-    const unimedSignature = createHmac(
-      "sha256",
-      process.env.REAJUSTE_ACCESS_COOKIE_SECRET ?? "",
-    )
+    const unimedSignature = createHmac("sha256", process.env.REAJUSTE_ACCESS_COOKIE_SECRET ?? "")
       .update(token)
       .digest("base64url");
 
     expect(decodeReajusteSessionCookie(value)).toBe(token);
-    expect(
-      decodeReajusteSessionCookie(`${token}.${unimedSignature}`),
-    ).toBeNull();
+    expect(decodeReajusteSessionCookie(`${token}.${unimedSignature}`)).toBeNull();
   });
 
   it("stores the session only in the dedicated Reajuste table", async () => {
     const created = await createReajusteModuleSession();
 
     expect(created.role).toBe("STANDARD");
-    expect(mocks.sessionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skip: 19, take: 1_000 }),
-    );
-    expect(mocks.sessionCreate).toHaveBeenCalledWith({
+    expect(dbFake.models.Tenant.first).toHaveBeenCalledWith({ where: { slug: "principal" }, select: { id: true } });
+    expect(sessions.all).toHaveBeenCalledWith(expect.objectContaining({ skip: 19, take: 1_000 }));
+    expect(sessions.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         tenantId: "tenant-1",
         operatorName: "Dp Planalto",
@@ -86,28 +51,31 @@ describe("salary adjustment module session", () => {
       }),
       select: { id: true },
     });
+    expect(dbFake.calls.filter(call => call.inTransaction).map(call => `${call.model}.${call.terminal}`)).toEqual([
+      "ReajusteSalarialSession.deleteAndCount",
+      "ReajusteSalarialSession.deleteAndCount",
+      "ReajusteSalarialSession.create",
+      "AuditLog.create",
+    ]);
   });
 
   it("accepts only an active dedicated database session", async () => {
-    mocks.sessionFindFirst.mockResolvedValue({
+    sessions.first.mockResolvedValue({
       id: "session-1",
       tenantId: "tenant-1",
       operatorName: "Dp Planalto",
       expiresAt: new Date(Date.now() + 60_000),
     });
 
-    await expect(
-      verifyReajusteModuleSessionCookie(
-        encodeReajusteSessionCookie("b".repeat(43)),
-      ),
-    ).resolves.toMatchObject({ role: "STANDARD", tenantId: "tenant-1" });
+    await expect(verifyReajusteModuleSessionCookie(encodeReajusteSessionCookie("b".repeat(43)))).resolves.toMatchObject({
+      role: "STANDARD",
+      tenantId: "tenant-1",
+    });
   });
 
   it("revokes only the matching dedicated session", async () => {
-    await revokeReajusteModuleSessionCookie(
-      encodeReajusteSessionCookie("c".repeat(43)),
-    );
-    expect(mocks.sessionUpdateMany).toHaveBeenCalledWith({
+    await revokeReajusteModuleSessionCookie(encodeReajusteSessionCookie("c".repeat(43)));
+    expect(sessions.updateAndCount).toHaveBeenCalledWith({
       where: {
         tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         revokedAt: null,

@@ -9,10 +9,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { exchangePresenceAccess } from "@/lib/presence/access";
-import {
-  presenceAccessSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { presenceAccessSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { getPresenceCookieOptions } from "@/lib/presence/tokens";
 
 export const runtime = "nodejs";
@@ -44,29 +41,16 @@ export async function POST(request: Request) {
 
   const parsed = presenceAccessSchema.safeParse(body.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise o link do convite.",
-      zodPresenceIssues(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise o link do convite.", zodPresenceIssues(parsed.error));
   }
 
   const access = await exchangePresenceAccess(parsed.data);
   if (!access) {
-    return jsonError(
-      404,
-      "INVITATION_NOT_FOUND",
-      "Este convite não está disponível. Solicite um novo link ao responsável pelo evento.",
-    );
+    return jsonError(404, "INVITATION_NOT_FOUND", "Este convite não está disponível. Solicite um novo link ao responsável pelo evento.");
   }
 
   const response = NextResponse.json({ ok: true });
   response.headers.set("Cache-Control", "no-store");
-  response.cookies.set(
-    access.cookieName,
-    access.sessionToken,
-    getPresenceCookieOptions(access.expiresAt),
-  );
+  response.cookies.set(access.cookieName, access.sessionToken, getPresenceCookieOptions(access.expiresAt));
   return response;
 }

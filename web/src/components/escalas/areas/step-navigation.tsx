@@ -1,7 +1,7 @@
 "use client";
 
 import { Field, controlClass } from "../controls";
-import styles from "../escalas.module.css";
+import navigationStyles from "./step-navigation.module.css";
 import type { Area } from "./types";
 
 export function StepNavigation({
@@ -16,10 +16,10 @@ export function StepNavigation({
   selectArea: (next: Area) => void;
 }) {
   return (
-    <div className={styles.navigationFrame}>
-      <div className={styles.desktopSectionPicker}>
-        <nav aria-label="Etapas do planejamento" className={styles.guidedNavigation}>
-          {steps.map((item) => {
+    <div className={navigationStyles.navigationFrame}>
+      <div className={navigationStyles.desktopSectionPicker}>
+        <nav aria-label="Etapas do planejamento" className={navigationStyles.guidedNavigation}>
+          {steps.map(item => {
             const panel =
               item.id === "roster"
                 ? visited.has("roster") || visited.has("hours")
@@ -34,7 +34,7 @@ export function StepNavigation({
                 type="button"
                 aria-current={selectedArea === item.id ? "step" : undefined}
                 aria-controls={panel && `escala-area-${panel}`}
-                className={styles.guidedStep}
+                className={navigationStyles.guidedStep}
                 onClick={() => selectArea(item.id)}
               >
                 {item.label}
@@ -43,19 +43,19 @@ export function StepNavigation({
           })}
         </nav>
       </div>
-      <div className={styles.mobileSectionPicker}>
+      <div className={navigationStyles.mobileSectionPicker}>
         <Field label="Área do planejamento">
-          {(id) => (
+          {id => (
             <select
               id={id}
               className={controlClass}
               value={selectedArea}
-              onChange={(event) => {
-                const next = steps.find((item) => item.id === event.target.value);
+              onChange={event => {
+                const next = steps.find(item => item.id === event.target.value);
                 if (next) selectArea(next.id);
               }}
             >
-              {steps.map((item) => (
+              {steps.map(item => (
                 <option key={item.id} value={item.id}>
                   {item.label}
                 </option>

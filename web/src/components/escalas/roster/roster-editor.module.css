@@ -1,0 +1,11 @@
+/* Escalas: edição dos dias selecionados na grade. */
+@layer components {
+  .editorColumns { min-inline-size: 0; display: grid; gap: 1rem; align-items: start; }
+  @media (min-width: 60rem) {
+    .editorColumns { grid-template-columns: minmax(0, 1.65fr) minmax(17rem, 1fr); }
+  }
+  .areaTab[aria-pressed="true"] { background: var(--app-input); border-color: var(--app-action-blue); box-shadow: inset 0 -2px 0 var(--app-action-blue); color: var(--app-fg); }
+  .editor { min-inline-size: 0; display: grid; gap: 1rem; border: 1px solid var(--app-action-blue); border-radius: .75rem; padding: 1rem; }
+  .editorImpact { display: grid; gap: .75rem; border-block-start: 1px solid var(--app-border); padding-block-start: 1rem; }
+  .editorIssues { max-block-size: 14rem; overflow: auto; display: grid; gap: .5rem; padding-inline-start: 1.25rem; list-style: disc; font-size: .875rem; line-height: 1.55; }
+}

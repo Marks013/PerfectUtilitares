@@ -19,14 +19,10 @@ describe("Unimed permissions", () => {
   });
 
   it("denies users without an explicit Unimed grant", () => {
-    expect(canUseUnimed({ role: "OPERATOR", accessLevel: null }, "VIEW")).toBe(
-      false,
-    );
+    expect(canUseUnimed({ role: "OPERATOR", accessLevel: null }, "VIEW")).toBe(false);
   });
 
   it("keeps system administrators as break-glass administrators", () => {
-    expect(
-      canUseUnimed({ role: "ADMIN", accessLevel: null }, "MANAGE_ACCESS"),
-    ).toBe(true);
+    expect(canUseUnimed({ role: "ADMIN", accessLevel: null }, "MANAGE_ACCESS")).toBe(true);
   });
 });

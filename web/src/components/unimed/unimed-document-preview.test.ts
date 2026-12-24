@@ -10,13 +10,11 @@ describe("Unimed document download names", () => {
   });
 
   it("normalizes whitespace and removes invalid filename characters", () => {
-    expect(unimedDocumentFileName("RN561", '  Ana / Silva\\Sousa: "Teste"\n  '))
-      .toBe("RN-561 - Ana Silva Sousa Teste.pdf");
+    expect(unimedDocumentFileName("RN561", '  Ana / Silva\\Sousa: "Teste"\n  ')).toBe("RN-561 - Ana Silva Sousa Teste.pdf");
   });
 
   it("keeps a usable filename when the holder name is empty", () => {
-    expect(unimedDocumentFileName("INACTIVE_TERM", " \n "))
-      .toBe("Termo de Inativo - Titular.pdf");
+    expect(unimedDocumentFileName("INACTIVE_TERM", " \n ")).toBe("Termo de Inativo - Titular.pdf");
   });
 
   it("replaces the loading screen with a named download of the same PDF", () => {

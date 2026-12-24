@@ -2,12 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   acquireJobLock: vi.fn(),
-  findFirst: vi.fn(),
   getOwner: vi.fn(),
   refreshAccess: vi.fn(),
   removeStorageKey: vi.fn(),
-  transaction: vi.fn(),
-  update: vi.fn(),
   writeUpload: vi.fn(),
 }));
 
@@ -15,8 +12,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 vi.mock("@/lib/api/security", () => ({
   enforceSharedRateLimit: vi.fn().mockResolvedValue(null),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
   methodNotAllowed: vi.fn(),
   requireContentType: vi.fn().mockReturnValue(null),
   requireMaxContentLength: vi.fn().mockReturnValue(null),
@@ -29,9 +25,7 @@ vi.mock("@/lib/api/resource-capacity", () => ({
 
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: mocks.getOwner,
-  pdfJobAccessWhere: vi
-    .fn()
-    .mockReturnValue({ ownerSessionHash: "owner-hash" }),
+  pdfJobAccessWhere: vi.fn().mockReturnValue(() => ({ ownerSessionHash: "owner-hash" })),
   refreshPdfGuestAccess: mocks.refreshAccess,
 }));
 
@@ -44,9 +38,7 @@ vi.mock("@/lib/pdf/serialization", () => ({
 }));
 
 vi.mock("@/lib/pdf/storage", async () => {
-  const { PdfStorageError, sanitizePdfFileName } = await import(
-    "@/lib/pdf/storage-core"
-  );
+  const { PdfStorageError, sanitizePdfFileName } = await import("@/lib/pdf/storage-core");
   return {
     PdfStorageError,
     removePdfStorageKey: mocks.removeStorageKey,
@@ -55,18 +47,16 @@ vi.mock("@/lib/pdf/storage", async () => {
   };
 });
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-    pdfJob: { findFirst: mocks.findFirst },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/system/resource-capacity", () => ({
   getRequestContentLength: vi.fn().mockReturnValue(10),
 }));
 
 import { POST } from "@/app/api/pdf/jobs/[id]/files/route";
+import { dbFake } from "@/test/db-fake";
+
+const { PdfJob: jobs } = dbFake.models;
 
 const context = { params: Promise.resolve({ id: "job-12345678" }) };
 const request = (fileName = encodeURIComponent("input.pdf")) =>
@@ -83,10 +73,11 @@ const request = (fileName = encodeURIComponent("input.pdf")) =>
 describe("POST /api/pdf/jobs/:id/files", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
     mocks.getOwner.mockResolvedValue({ session: null });
     mocks.removeStorageKey.mockResolvedValue(undefined);
-    mocks.findFirst.mockResolvedValue({
-      _count: { artifacts: 0 },
+    jobs.first.mockResolvedValue({
+      artifacts: 0,
       id: "job-12345678",
       inputBytes: 5n,
       operation: "COMPRESS",
@@ -98,36 +89,47 @@ describe("POST /api/pdf/jobs/:id/files", () => {
       sizeBytes: 10n,
       storageKey: "job-12345678/input/artifact-1.pdf",
     });
-    mocks.update.mockResolvedValue({ id: "job-12345678", artifacts: [] });
-    mocks.transaction.mockImplementation((callback) =>
-      callback({
-        pdfJob: { findFirst: mocks.findFirst, update: mocks.update },
-      }),
-    );
+    jobs.updateFirst.mockResolvedValue({ id: "job-12345678", artifacts: [] });
   });
 
   it("serializes upload and commits bytes while the job remains DRAFT", async () => {
     const response = await POST(request(), context);
 
     expect(response.status).toBe(201);
-    expect(mocks.acquireJobLock).toHaveBeenCalledWith(
-      expect.any(Object),
-      "job-12345678",
-    );
-    expect(mocks.update).toHaveBeenCalledWith(
+    expect(mocks.acquireJobLock).toHaveBeenCalledWith(expect.any(Object), "job-12345678");
+    expect(jobs.updateFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
+        where: { id: "job-12345678" },
+        data: {
           expiresAt: expect.any(Date),
           inputBytes: 15n,
-        }),
+          artifacts: {
+            create: [
+              {
+                id: "artifact-1",
+                kind: "INPUT",
+                mimeType: "application/pdf",
+                originalName: "input.pdf",
+                sha256: "digest",
+                sizeBytes: 10n,
+                storageKey: "job-12345678/input/artifact-1.pdf",
+              },
+            ],
+          },
+        },
       }),
     );
+    expect(dbFake.calls.map(call => [call.terminal, call.inTransaction])).toEqual([
+      ["first", false],
+      ["first", true],
+      ["updateFirst", true],
+    ]);
     expect(mocks.refreshAccess).toHaveBeenCalledWith({ session: null }, "DRAFT");
     expect(mocks.removeStorageKey).not.toHaveBeenCalled();
   });
 
   it("answers an unexpected failure with a JSON error instead of a bodyless 500", async () => {
-    mocks.findFirst.mockRejectedValueOnce(new Error("database offline"));
+    jobs.first.mockRejectedValueOnce(new Error("database offline"));
 
     const response = await POST(request(), context);
 
@@ -138,20 +140,19 @@ describe("POST /api/pdf/jobs/:id/files", () => {
   });
 
   it("accepts a long filename and persists the shortened PDF name", async () => {
-    const response = await POST(
-      request(encodeURIComponent(`${"Débitos ".repeat(30)}.pdf`)),
-      context,
-    );
+    const response = await POST(request(encodeURIComponent(`${"Débitos ".repeat(30)}.pdf`)), context);
 
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ artifactId: "artifact-1" });
-    expect(mocks.update).toHaveBeenCalledWith(
+    expect(jobs.updateFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           artifacts: {
-            create: expect.objectContaining({
-              originalName: `${"Débitos ".repeat(30).slice(0, 176)}.pdf`,
-            }),
+            create: [
+              expect.objectContaining({
+                originalName: `${"Débitos ".repeat(30).slice(0, 176)}.pdf`,
+              }),
+            ],
           },
         }),
       }),
@@ -160,14 +161,16 @@ describe("POST /api/pdf/jobs/:id/files", () => {
 
   it("stores the fifth PDF for an Office export and rejects a sixth before upload", async () => {
     const draft = {
-      _count: { artifacts: 4 },
+      artifacts: 4,
       id: "job-12345678",
       inputBytes: 5n,
       operation: "PDF_TO_WORD",
       status: "DRAFT",
     };
-    mocks.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce(draft)
-      .mockResolvedValueOnce({ ...draft, _count: { artifacts: 5 } });
+    jobs.first
+      .mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce({ ...draft, artifacts: 5 });
 
     const fifth = await POST(request(), context);
     const sixth = await POST(request(), context);
@@ -177,27 +180,24 @@ describe("POST /api/pdf/jobs/:id/files", () => {
     expect(sixth.status).toBe(409);
     expect(await sixth.json()).toMatchObject({ error: { code: "PDF_FILE_LIMIT" } });
     expect(mocks.writeUpload).toHaveBeenCalledOnce();
-    expect(mocks.update).toHaveBeenCalledOnce();
+    expect(jobs.updateFirst).toHaveBeenCalledOnce();
   });
 
   it("discards a staged PDF when another upload fills the Office batch", async () => {
     const draft = {
-      _count: { artifacts: 4 },
+      artifacts: 4,
       id: "job-12345678",
       inputBytes: 5n,
       operation: "PDF_TO_EXCEL",
       status: "DRAFT",
     };
-    mocks.findFirst.mockResolvedValueOnce(draft)
-      .mockResolvedValueOnce({ ...draft, _count: { artifacts: 5 } });
+    jobs.first.mockResolvedValueOnce(draft).mockResolvedValueOnce({ ...draft, artifacts: 5 });
 
     const response = await POST(request(), context);
 
     expect(response.status).toBe(409);
-    expect(mocks.removeStorageKey).toHaveBeenCalledExactlyOnceWith(
-      "job-12345678/input/artifact-1.pdf",
-    );
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.removeStorageKey).toHaveBeenCalledExactlyOnceWith("job-12345678/input/artifact-1.pdf");
+    expect(jobs.updateFirst).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -211,20 +211,20 @@ describe("POST /api/pdf/jobs/:id/files", () => {
       error: { code: "INVALID_FILE_NAME", message },
     });
     expect(mocks.writeUpload).not.toHaveBeenCalled();
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(jobs.updateFirst).not.toHaveBeenCalled();
   });
 
   it("removes the staged upload when queueing wins the commit lock", async () => {
-    mocks.findFirst
+    jobs.first
       .mockResolvedValueOnce({
-        _count: { artifacts: 0 },
+        artifacts: 0,
         id: "job-12345678",
         inputBytes: 5n,
         operation: "COMPRESS",
         status: "DRAFT",
       })
       .mockResolvedValueOnce({
-        _count: { artifacts: 0 },
+        artifacts: 0,
         id: "job-12345678",
         inputBytes: 5n,
         operation: "COMPRESS",
@@ -235,9 +235,7 @@ describe("POST /api/pdf/jobs/:id/files", () => {
 
     expect(response.status).toBe(409);
     expect(mocks.writeUpload).toHaveBeenCalledOnce();
-    expect(mocks.removeStorageKey).toHaveBeenCalledWith(
-      "job-12345678/input/artifact-1.pdf",
-    );
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.removeStorageKey).toHaveBeenCalledWith("job-12345678/input/artifact-1.pdf");
+    expect(jobs.updateFirst).not.toHaveBeenCalled();
   });
 });

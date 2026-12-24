@@ -15,14 +15,10 @@ const BASE_COLUMNS = [
   { key: "name", label: "Nome do Colaborador", kind: "name" as const, weight: 2.4 },
 ];
 
-export function allocateReportColumns(
-  usableWidth: number,
-  competencies: Competency[],
-  tableLeft = 0,
-) {
+export function allocateReportColumns(usableWidth: number, competencies: Competency[], tableLeft = 0) {
   const definitions = [
     ...BASE_COLUMNS,
-    ...competencies.flatMap((competency) => [
+    ...competencies.flatMap(competency => [
       {
         key: `base-${competency.key}`,
         label: `BASE\n${competency.key}`,
@@ -43,17 +39,14 @@ export function allocateReportColumns(
   const totalWeight = definitions.reduce((sum, item) => sum + item.weight, 0);
   let cursor = tableLeft;
   const columns: ReportColumn[] = definitions.map((definition, index) => {
-    const width =
-      index === definitions.length - 1
-        ? tableLeft + usableWidth - cursor
-        : (usableWidth * definition.weight) / totalWeight;
+    const width = index === definitions.length - 1 ? tableLeft + usableWidth - cursor : (usableWidth * definition.weight) / totalWeight;
     const column = { ...definition, x: cursor, width };
     cursor += width;
     return column;
   });
 
   if (competencies.length === 4) {
-    const invalid = columns.some((column) => {
+    const invalid = columns.some(column => {
       if (column.kind === "branch" || column.kind === "total") return column.width < 62;
       if (column.kind === "registration") return column.width < 50;
       if (column.kind === "name") return column.width < 150;
@@ -66,10 +59,6 @@ export function allocateReportColumns(
   return columns;
 }
 
-export function hasVerticalSpace(
-  currentY: number,
-  requiredHeight: number,
-  contentBottom: number,
-) {
+export function hasVerticalSpace(currentY: number, requiredHeight: number, contentBottom: number) {
   return currentY + requiredHeight <= contentBottom;
 }

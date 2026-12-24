@@ -1,26 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
+import { expectMethodNotAllowed, type TestRouteHandler } from "@/test/api-route-contract";
 
-const { authMock, eventFindMock, guestCreateMock } = vi.hoisted(() => ({
+const { authMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
-  eventFindMock: vi.fn(),
-  guestCreateMock: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: authMock }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    presenceEvent: { findFirst: eventFindMock },
-    presenceGuest: { create: guestCreateMock },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/presence/tokens", () => ({
   generatePresenceInvitationToken: () => `c_${"a".repeat(43)}`,
   generatePresenceShortCode: () => `p_${"b".repeat(16)}`,
@@ -29,14 +20,15 @@ vi.mock("@/lib/presence/tokens", () => ({
 
 import { DELETE, GET, PATCH, POST } from "./route";
 
+const eventFindMock = dbFake.models.PresenceEvent.first;
+const guestCreateMock = dbFake.models.PresenceGuest.create;
 const routePath = "/api/admin/presencas/event-1/convidados";
 const context = { params: Promise.resolve({ eventId: "event-1" }) };
 
 describe("/api/admin/presencas/[eventId]/convidados route", () => {
   beforeEach(() => {
     authMock.mockReset();
-    eventFindMock.mockReset();
-    guestCreateMock.mockReset();
+    dbFake.reset();
     authMock.mockResolvedValue({
       user: {
         id: "user-admin",
@@ -92,6 +84,9 @@ describe("/api/admin/presencas/[eventId]/convidados route", () => {
         }),
       }),
     );
+    expect(dbFake.models.PresenceActivity.create).toHaveBeenCalledWith({
+      data: { eventId: "event-1", guestId: "guest-1", actorUserId: "user-admin", action: "CREATE", entityType: "PresenceGuest" },
+    });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
@@ -124,11 +119,6 @@ describe("/api/admin/presencas/[eventId]/convidados route", () => {
     { method: "PATCH", handler: PATCH },
     { method: "DELETE", handler: DELETE },
   ])("returns 405 for unsupported $method", async ({ method, handler }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      "POST",
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, "POST");
   });
 });

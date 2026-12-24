@@ -17,7 +17,7 @@ afterEach(async () => {
   await rm(directory, { force: true, recursive: true });
 });
 
-describe.each(["pdfjs", "poppler"])("PNG safety with %s", (renderer) => {
+describe.each(["pdfjs", "poppler"])("PNG safety with %s", renderer => {
   beforeEach(() => vi.stubEnv("PDF_RENDERER", renderer));
 
   it.each([
@@ -29,18 +29,15 @@ describe.each(["pdfjs", "poppler"])("PNG safety with %s", (renderer) => {
     const page = pdf.addPage([width, height]);
     page.node.set(PDFName.of("UserUnit"), PDFNumber.of(unit));
     await writeFile(inputPath, await pdf.save());
-    await expect(renderPdfPageToPng({ inputPath, pageNumber: 1, dpi: 72 }))
-      .rejects.toMatchObject({ code: "PDF_IMAGE_TOO_LARGE" });
-    await expect(renderPdfPagesToPng({ inputPath, pageNumbers: [1], dpi: 72 }))
-      .rejects.toMatchObject({ code: "PDF_IMAGE_TOO_LARGE" });
+    await expect(renderPdfPageToPng({ inputPath, pageNumber: 1, dpi: 72 })).rejects.toMatchObject({ code: "PDF_IMAGE_TOO_LARGE" });
+    await expect(renderPdfPagesToPng({ inputPath, pageNumbers: [1], dpi: 72 })).rejects.toMatchObject({ code: "PDF_IMAGE_TOO_LARGE" });
   });
 
   it("rejects a batch whose combined pixel allocation is unsafe", async () => {
     const pdf = await PDFDocument.create();
     for (let index = 0; index < 4; index += 1) pdf.addPage([5_000, 5_000]);
     await writeFile(inputPath, await pdf.save());
-    await expect(renderPdfPagesToPng({ inputPath, pageNumbers: [1, 2, 3, 4], dpi: 72 }))
-      .rejects.toMatchObject({ code: "PDF_RENDER_BATCH_TOO_LARGE" });
+    await expect(renderPdfPagesToPng({ inputPath, pageNumbers: [1, 2, 3, 4], dpi: 72 })).rejects.toMatchObject({ code: "PDF_RENDER_BATCH_TOO_LARGE" });
   });
 
   it("still renders normal pages in a deduplicated ordered batch", async () => {
@@ -55,7 +52,6 @@ describe.each(["pdfjs", "poppler"])("PNG safety with %s", (renderer) => {
   });
 });
 
-it.each([Number.NaN, Number.POSITIVE_INFINITY, 0, 601])("rejects invalid PNG DPI %s before reading the PDF", async (dpi) => {
-  await expect(renderPdfPageToPng({ inputPath, pageNumber: 1, dpi }))
-    .rejects.toMatchObject({ code: "INVALID_IMAGE_OPTIONS" });
+it.each([Number.NaN, Number.POSITIVE_INFINITY, 0, 601])("rejects invalid PNG DPI %s before reading the PDF", async dpi => {
+  await expect(renderPdfPageToPng({ inputPath, pageNumber: 1, dpi })).rejects.toMatchObject({ code: "INVALID_IMAGE_OPTIONS" });
 });

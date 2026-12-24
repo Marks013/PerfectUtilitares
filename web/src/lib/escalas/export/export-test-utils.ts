@@ -9,6 +9,15 @@ export function exportedDurationMinutes(value: unknown): number | null {
 
 /** Match an ordered rendered PDF row while allowing line wrapping between words and cells. */
 export function exportedPdfRowPattern(values: readonly (string | number)[]): RegExp {
-  return new RegExp(values.map(value => String(value).trim().split(/\s+/)
-    .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).join("\\s+"));
+  return new RegExp(
+    values
+      .map(value =>
+        String(value)
+          .trim()
+          .split(/\s+/)
+          .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+          .join("\\s+"),
+      )
+      .join("\\s+"),
+  );
 }

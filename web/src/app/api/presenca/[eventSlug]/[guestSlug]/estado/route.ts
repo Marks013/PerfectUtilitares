@@ -27,25 +27,14 @@ export async function GET(request: Request, context: RouteContext) {
     return jsonError(404, "INVITATION_NOT_FOUND", "Convite não encontrado.");
   }
 
-  const session = await resolvePresenceSession(
-    request,
-    parsed.data.eventSlug,
-    parsed.data.guestSlug,
-  );
+  const session = await resolvePresenceSession(request, parsed.data.eventSlug, parsed.data.guestSlug);
   if (!session) {
     return jsonError(404, "INVITATION_NOT_FOUND", "Convite não encontrado.");
   }
 
-  const rateLimit = checkRateLimit(
-    getHashedRateLimitKey("presence-state", session.sessionId),
-    { limit: 30, windowMs: 60_000 },
-  );
+  const rateLimit = checkRateLimit(getHashedRateLimitKey("presence-state", session.sessionId), { limit: 30, windowMs: 60_000 });
   if (rateLimit.limited) {
-    return jsonError(
-      429,
-      "RATE_LIMITED",
-      "Muitas atualizações em pouco tempo. Aguarde um instante.",
-    );
+    return jsonError(429, "RATE_LIMITED", "Muitas atualizações em pouco tempo. Aguarde um instante.");
   }
 
   const confirmationState = session.confirmationOpen ? "open" : "closed";
@@ -59,9 +48,7 @@ export async function GET(request: Request, context: RouteContext) {
     return jsonError(404, "INVITATION_NOT_FOUND", "Convite não encontrado.");
   }
 
-  const responseConfirmationState = state.event.confirmationOpen
-    ? "open"
-    : "closed";
+  const responseConfirmationState = state.event.confirmationOpen ? "open" : "closed";
   const responseEtag = `W/"presence-${state.revision}-${responseConfirmationState}"`;
 
   return NextResponse.json(state, { headers: privateHeaders(responseEtag) });

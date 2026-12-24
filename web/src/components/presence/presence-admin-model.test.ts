@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  presenceApi,
-  slugifyPresence,
-} from "./presence-admin-model";
+import { presenceApi, slugifyPresence } from "./presence-admin-model";
 import { eventLocalTime } from "./presence-editor-model";
 
 describe("presence admin model helpers", () => {
@@ -12,17 +9,13 @@ describe("presence admin model helpers", () => {
   });
 
   it("slugifies names predictably", () => {
-    expect(slugifyPresence("  Chá de Bebê — João & Ana  ")).toBe(
-      "cha-de-bebe-joao-ana",
-    );
+    expect(slugifyPresence("  Chá de Bebê — João & Ana  ")).toBe("cha-de-bebe-joao-ana");
     expect(slugifyPresence("----")).toBe("");
     expect(slugifyPresence("A".repeat(100))).toHaveLength(80);
   });
 
   it("formats a Date for datetime-local in the event timezone", () => {
-    expect(eventLocalTime(new Date("2026-08-14T15:30:00.000Z"), "America/Sao_Paulo")).toBe(
-      "2026-08-14T12:30",
-    );
+    expect(eventLocalTime(new Date("2026-08-14T15:30:00.000Z"), "America/Sao_Paulo")).toBe("2026-08-14T12:30");
   });
 
   it("performs JSON requests with no-store and content headers when needed", async () => {
@@ -65,13 +58,10 @@ describe("presence admin model helpers", () => {
         }),
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ error: { message: "Evento não encontrado" } }),
-          {
-            status: 404,
-            headers: { "content-type": "application/json" },
-          },
-        ),
+        new Response(JSON.stringify({ error: { message: "Evento não encontrado" } }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        }),
       )
       .mockResolvedValueOnce(new Response("não-json", { status: 500 }));
 
@@ -79,8 +69,6 @@ describe("presence admin model helpers", () => {
 
     await expect(presenceApi("/a")).rejects.toThrow("Sem acesso");
     await expect(presenceApi("/b")).rejects.toThrow("Evento não encontrado");
-    await expect(presenceApi("/c")).rejects.toThrow(
-      "Não foi possível concluir a operação.",
-    );
+    await expect(presenceApi("/c")).rejects.toThrow("Não foi possível concluir a operação.");
   });
 });

@@ -12,8 +12,13 @@ export async function POST(request: Request) {
   if (invalid) return invalid;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  try { return escalaJson(await previewEscalaTraining(guard.actor, body.data)); }
-  catch (error) { return escalaFailure(error); }
+  try {
+    return escalaJson(await previewEscalaTraining(guard.actor, body.data));
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
-export function GET() { return methodNotAllowed(["POST"]); }
+export function GET() {
+  return methodNotAllowed(["POST"]);
+}

@@ -24,7 +24,7 @@ function comparable(value: unknown) {
 }
 
 function findLabel(row: unknown[], label: string) {
-  return row.findIndex((cell) => comparable(cell) === label);
+  return row.findIndex(cell => comparable(cell) === label);
 }
 
 function valueAfter(row: unknown[], index: number) {
@@ -54,8 +54,7 @@ function sheetLooksCompatible(rows: unknown[][]) {
 }
 
 function sheetLooksMonthly(rows: unknown[][]) {
-  return rows.some((row) => findLabel(row, "FOLHA DE PAGAMENTO") >= 0)
-    && rows.some((row) => findLabel(row, "COLABORADOR:") >= 0);
+  return rows.some(row => findLabel(row, "FOLHA DE PAGAMENTO") >= 0) && rows.some(row => findLabel(row, "COLABORADOR:") >= 0);
 }
 
 function parseMonthlyPayrollRows(rows: unknown[][], context: ParserContext): ParsedPayrollRow[] {
@@ -69,7 +68,9 @@ function parseMonthlyPayrollRows(rows: unknown[][], context: ParserContext): Par
     const sourceRow = index + 1;
     const localIndex = findLabel(row, "LOCAL:");
     if (localIndex >= 0) {
-      const alias = valueAfter(row, localIndex).replace(/^\d+\s+(?:-\s*)?/, "").trim();
+      const alias = valueAfter(row, localIndex)
+        .replace(/^\d+\s+(?:-\s*)?/, "")
+        .trim();
       if (!alias || (employee && alias !== employee.branchAlias)) {
         structureError(context, "Local vazio ou alterado antes do fechamento do colaborador.", sourceRow);
       }
@@ -88,15 +89,21 @@ function parseMonthlyPayrollRows(rows: unknown[][], context: ParserContext): Par
       }
       const registration = match[1].replace(/^0+(?=\d)/, "");
       if (registrations.has(registration)) {
-        throw new SalaryAdjustmentError(
-          "REAJUSTE_REGISTRATION_DUPLICATE",
-          `O cadastro ${registration} aparece mais de uma vez em ${context.sourceFile}.`,
-          [{ file: context.sourceFile, sheet: context.sourceSheet, row: sourceRow, message: "Cadastro duplicado na competência." }],
-        );
+        throw new SalaryAdjustmentError("REAJUSTE_REGISTRATION_DUPLICATE", `O cadastro ${registration} aparece mais de uma vez em ${context.sourceFile}.`, [
+          { file: context.sourceFile, sheet: context.sourceSheet, row: sourceRow, message: "Cadastro duplicado na competência." },
+        ]);
       }
       registrations.add(registration);
       const statusIndex = Math.max(findLabel(row, "SIT:"), findLabel(row, "SITUACAO:"));
-      employee = { ...context, sourceRow, branchAlias, registration, employeeName: match[2].trim(), employmentStatus: statusIndex >= 0 ? text(row[statusIndex + 1]) || null : null, role: null };
+      employee = {
+        ...context,
+        sourceRow,
+        branchAlias,
+        registration,
+        employeeName: match[2].trim(),
+        employmentStatus: statusIndex >= 0 ? text(row[statusIndex + 1]) || null : null,
+        role: null,
+      };
       continue;
     }
 
@@ -128,11 +135,7 @@ function parseMonthlyPayrollRows(rows: unknown[][], context: ParserContext): Par
   return parsed;
 }
 
-function structureError(
-  context: ParserContext,
-  message: string,
-  row?: number,
-): never {
+function structureError(context: ParserContext, message: string, row?: number): never {
   throw new SalaryAdjustmentError(
     "REAJUSTE_STRUCTURE_INVALID",
     `A estrutura de ${context.sourceFile} não corresponde ao relatório de INSS ou à folha mensal esperados.`,
@@ -140,10 +143,7 @@ function structureError(
   );
 }
 
-export function parsePayrollSheetRows(
-  rows: unknown[][],
-  context: ParserContext,
-): ParsedPayrollRow[] {
+export function parsePayrollSheetRows(rows: unknown[][], context: ParserContext): ParsedPayrollRow[] {
   if (rows.length > MAX_ROWS_PER_FILE) {
     throw new SalaryAdjustmentError(
       "REAJUSTE_ROW_LIMIT_EXCEEDED",
@@ -193,36 +193,21 @@ export function parsePayrollSheetRows(
     if (normalIndex >= 0) {
       normalGroupColumn = normalIndex;
       const thirteenIndex = findLabel(row, "INSS 13º SALARIO");
-      thirteenthGroupColumn =
-        thirteenIndex >= 0 ? thirteenIndex : Number.POSITIVE_INFINITY;
+      thirteenthGroupColumn = thirteenIndex >= 0 ? thirteenIndex : Number.POSITIVE_INFINITY;
       continue;
     }
 
     const rowRegistrationColumn = findLabel(row, "CADASTRO");
     const rowNameColumn = findLabel(row, "NOME DO COLABORADOR");
     if (rowRegistrationColumn >= 0 || rowNameColumn >= 0) {
-      if (
-        rowRegistrationColumn < 0 ||
-        rowNameColumn < 0 ||
-        !branchAlias ||
-        normalGroupColumn < 0
-      ) {
+      if (rowRegistrationColumn < 0 || rowNameColumn < 0 || !branchAlias || normalGroupColumn < 0) {
         structureError(context, "Cabeçalho de colaboradores incompleto.", sourceRow);
       }
       const baseColumns = row
         .map((cell, cellIndex) => ({ cellIndex, label: comparable(cell) }))
-        .filter(
-          ({ cellIndex, label }) =>
-            label === "BASE" &&
-            cellIndex >= normalGroupColumn &&
-            cellIndex < thirteenthGroupColumn,
-        );
+        .filter(({ cellIndex, label }) => label === "BASE" && cellIndex >= normalGroupColumn && cellIndex < thirteenthGroupColumn);
       if (baseColumns.length !== 1) {
-        structureError(
-          context,
-          "Não foi possível identificar uma única Base de INSS Normal.",
-          sourceRow,
-        );
+        structureError(context, "Não foi possível identificar uma única Base de INSS Normal.", sourceRow);
       }
       registrationColumn = rowRegistrationColumn;
       nameColumn = rowNameColumn;
@@ -233,11 +218,7 @@ export function parsePayrollSheetRows(
 
     if (!readingEmployees) continue;
     const combined = row.map(comparable).filter(Boolean).join(" ");
-    if (
-      combined.includes("TOTAL COLABORADORES:") ||
-      combined.includes("RESUMO DA FILIAL") ||
-      combined.includes("RESUMO POR FAIXAS")
-    ) {
+    if (combined.includes("TOTAL COLABORADORES:") || combined.includes("RESUMO DA FILIAL") || combined.includes("RESUMO POR FAIXAS")) {
       readingEmployees = false;
       continue;
     }
@@ -247,18 +228,10 @@ export function parsePayrollSheetRows(
       continue;
     }
     if (typeof registrationValue !== "string") {
-      if (
-        row[baseColumn] === null ||
-        row[baseColumn] === undefined ||
-        row[baseColumn] === ""
-      ) {
+      if (row[baseColumn] === null || row[baseColumn] === undefined || row[baseColumn] === "") {
         continue;
       }
-      structureError(
-        context,
-        "O cadastro deve ser texto para preservar zeros à esquerda.",
-        sourceRow,
-      );
+      structureError(context, "O cadastro deve ser texto para preservar zeros à esquerda.", sourceRow);
     }
     const rawRegistration = registrationValue.replace(/\s+/g, "").trim();
     if (!/^\d+$/.test(rawRegistration)) continue;
@@ -268,11 +241,9 @@ export function parsePayrollSheetRows(
       structureError(context, "Colaborador sem nome.", sourceRow);
     }
     if (registrations.has(registration)) {
-      throw new SalaryAdjustmentError(
-        "REAJUSTE_REGISTRATION_DUPLICATE",
-        `O cadastro ${registration} aparece mais de uma vez em ${context.sourceFile}.`,
-        [{ file: context.sourceFile, sheet: context.sourceSheet, row: sourceRow, message: "Cadastro duplicado na competência." }],
-      );
+      throw new SalaryAdjustmentError("REAJUSTE_REGISTRATION_DUPLICATE", `O cadastro ${registration} aparece mais de uma vez em ${context.sourceFile}.`, [
+        { file: context.sourceFile, sheet: context.sourceSheet, row: sourceRow, message: "Cadastro duplicado na competência." },
+      ]);
     }
 
     let baseCents: bigint;
@@ -308,24 +279,12 @@ export async function parseSalaryAdvanceWorkbook(
     workbook = readPayrollWorkbookSheets(bytes);
   } catch (error) {
     if (error instanceof SalaryAdjustmentError) throw error;
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_WORKBOOK_INVALID",
-      `${sourceFile} não pôde ser lido como uma planilha XLSX válida.`,
-    );
+    throw new SalaryAdjustmentError("REAJUSTE_WORKBOOK_INVALID", `${sourceFile} não pôde ser lido como uma planilha XLSX válida.`);
   }
 
-  const plan1 = workbook.find(
-    (sheet) => comparable(sheet.sheet) === "PLAN1",
-  );
-  const compatible = workbook.filter((sheet) =>
-    sheetLooksCompatible(sheet.data as unknown[][]),
-  );
-  const selected =
-    plan1 && sheetLooksCompatible(plan1.data as unknown[][])
-      ? plan1
-      : compatible.length === 1
-        ? compatible[0]
-        : null;
+  const plan1 = workbook.find(sheet => comparable(sheet.sheet) === "PLAN1");
+  const compatible = workbook.filter(sheet => sheetLooksCompatible(sheet.data as unknown[][]));
+  const selected = plan1 && sheetLooksCompatible(plan1.data as unknown[][]) ? plan1 : compatible.length === 1 ? compatible[0] : null;
   if (!selected || (!plan1 && compatible.length > 1)) {
     throw new SalaryAdjustmentError(
       "REAJUSTE_WORKBOOK_INVALID",

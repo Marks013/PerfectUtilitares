@@ -1,32 +1,53 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { dateRange, dayOfWeek } from "@/lib/escalas/dates";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { buildVacationAdvice } from "@/lib/escalas/reports/vacation-advice";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
+import { dbFake } from "@/test/db-fake";
 import { GET } from "./route";
 
 const mocks = vi.hoisted(() => ({
-  access: vi.fn(), get: vi.fn(), policy: vi.fn(), user: vi.fn(), grants: vi.fn(), limit: vi.fn(), capacity: vi.fn(),
+  access: vi.fn(),
+  get: vi.fn(),
+  limit: vi.fn(),
+  capacity: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: {
-  escalaModuleAccessPolicy: { findUnique: mocks.policy }, user: { findFirst: mocks.user }, escalaBranchAccess: { findMany: mocks.grants },
-} }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
-vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
-vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: mocks.get }));
+vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.limit }));
+vi.mock("@/lib/system/resource-capacity", async original => ({
+  ...(await original<typeof import("@/lib/system/resource-capacity")>()),
+  assertResourceCapacity: mocks.capacity,
+}));
+
+const database = {
+  policy: dbFake.models.EscalaModuleAccessPolicy.first,
+  user: dbFake.models.User.first,
+  grants: dbFake.models.EscalaBranchAccess.all,
+};
 
 const employee = (id: string, registration: string, name: string, sector: string, role = "Atendente") => ({
-  ...newEmployee(42), id, registration, name, sector, role, activeFrom: "2027-01-01",
+  ...newEmployee(42),
+  id,
+  registration,
+  name,
+  sector,
+  role,
+  activeFrom: "2027-01-01",
 });
 const request = (query = "id=synthetic&revision=12") => new Request(`http://localhost/api/escalas/vacation-report?${query}`);
 
 function fixture(): EscalaWorkspace {
   const input: EscalaInput = {
-    ...newInput("06", "Filial sintética", "2027-02", 42), startDate: "2027-01-21", endDate: "2027-02-20",
-    periodMode: "PAYROLL_21_20", visibleMonth: undefined, needsRegeneration: true,
+    ...newInput("06", "Filial sintética", "2027-02", 42),
+    startDate: "2027-01-21",
+    endDate: "2027-02-20",
+    periodMode: "PAYROLL_21_20",
+    visibleMonth: undefined,
+    needsRegeneration: true,
   };
   input.employees = [
     employee("z", "0020", "Zilda Sintética", "Caixa", "Auxiliar"),
@@ -36,10 +57,18 @@ function fixture(): EscalaWorkspace {
     employee("administrative", "0050", "Administrativo Sintético", "Afastados"),
   ];
   input.assignments = dateRange(input.startDate, input.endDate).map(date => ({
-    date, employeeId: "a", kind: ["2027-01-24", "2027-02-06"].includes(date) ? "OFF" : "DUTY",
+    date,
+    employeeId: "a",
+    kind: ["2027-01-24", "2027-02-06"].includes(date) ? "OFF" : "DUTY",
   }));
   return {
-    id: "synthetic", revision: 12, status: "DRAFT", input, canEdit: true, canPublish: false, updatedAt: "2027-01-21",
+    id: "synthetic",
+    revision: 12,
+    status: "DRAFT",
+    input,
+    canEdit: true,
+    canPublish: false,
+    updatedAt: "2027-01-21",
     validation: { valid: false, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
     workforce: { needsSync: false, openEndedAbsenceEmployeeIds: ["hidden"] },
   };
@@ -48,8 +77,8 @@ function fixture(): EscalaWorkspace {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.access.mockResolvedValue({ ok: true, actor: { tenantId: "tenant-a", userId: "user-a", admin: true } });
-  mocks.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
-  mocks.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
+  database.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
+  database.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
   mocks.get.mockResolvedValue(fixture());
   mocks.limit.mockResolvedValue(null);
 });
@@ -59,11 +88,19 @@ async function extractPdfPages(response: Response) {
   const task = pdfjs.getDocument(pdfJsServerDocumentOptions(new Uint8Array(await response.arrayBuffer())));
   const document = await task.promise;
   try {
-    return await Promise.all(Array.from({ length: document.numPages }, async (_, index) => {
-      const content = await (await document.getPage(index + 1)).getTextContent();
-      return content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " ");
-    }));
-  } finally { await task.destroy(); }
+    return await Promise.all(
+      Array.from({ length: document.numPages }, async (_, index) => {
+        const content = await (await document.getPage(index + 1)).getTextContent();
+        return content.items
+          .filter(item => "str" in item)
+          .map(item => item.str)
+          .join(" ")
+          .replace(/\s+/g, " ");
+      }),
+    );
+  } finally {
+    await task.destroy();
+  }
 }
 
 async function extractPdfText(response: Response) {
@@ -102,12 +139,14 @@ describe("vacation advisory PDF", () => {
     const selectedPerson = workspace.input.employees.find(person => person.id === "a");
     expect(selectedPerson).toBeDefined();
     if (!selectedPerson) throw new Error("Pessoa sintética ausente");
-    const expectedDates = buildVacationAdvice(workspace.input, selectedPerson).filter(day => day.status === "suggested")
+    const expectedDates = buildVacationAdvice(workspace.input, selectedPerson)
+      .filter(day => day.status === "suggested")
       .map(day => `${day.date.slice(8)}/${day.date.slice(5, 7)}`);
     expect(expectedDates).toEqual(expect.arrayContaining(["21/01", "01/02"]));
     expect(expectedDates).not.toEqual(expect.arrayContaining(["22/01"]));
     const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
-    const expectedLabeledDates = buildVacationAdvice(workspace.input, selectedPerson).filter(day => day.status === "suggested")
+    const expectedLabeledDates = buildVacationAdvice(workspace.input, selectedPerson)
+      .filter(day => day.status === "suggested")
       .map(day => `${day.date.slice(8)}/${day.date.slice(5, 7)} (${weekdays[dayOfWeek(day.date)]})`);
     const suggestedRow = text.slice(positions[1] + names[1].length, positions[2]);
     expect(suggestedRow).toContain("Supervisora Início sugerido");
@@ -121,11 +160,14 @@ describe("vacation advisory PDF", () => {
     expect(workspace).toEqual(original);
   });
 
-  it.each([["06", 200], ["10", 403]])("checks the PDF grant for branch %s", async (branchCode, status) => {
+  it.each([
+    ["06", 200],
+    ["10", 403],
+  ])("checks the PDF grant for branch %s", async (branchCode, status) => {
     mocks.access.mockResolvedValue({ ok: true, actor: { tenantId: "tenant-a", userId: "user-a", admin: false } });
-    mocks.policy.mockResolvedValue({ mode: "SCOPED" });
-    mocks.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
-    mocks.grants.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode, role: "VIEWER" }]);
+    database.policy.mockResolvedValue({ mode: "SCOPED" });
+    database.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
+    database.grants.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode, role: "VIEWER" }]);
     const response = await GET(request());
     expect(response.status).toBe(status);
     if (status === 200) expect(await extractPdfText(response)).toContain("Ágata Sintética");
@@ -205,11 +247,13 @@ describe("vacation advisory PDF", () => {
 describe("vacation report unexpected failures", () => {
   it("records only the error class and code, never the message", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "P2024" }));
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { kind: "sql_query", sqlState: "57014" }));
     try {
       const response = await GET(request());
       expect(response.status).toBe(500);
-      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_vacation_report_failure", name: "TypeError", code: "P2024" }));
-    } finally { log.mockRestore(); }
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_vacation_report_failure", name: "TypeError", code: "57014" }));
+    } finally {
+      log.mockRestore();
+    }
   });
 });

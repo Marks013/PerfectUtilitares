@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { all, type Database, type DatabaseExecutor, or } from "@/lib/db";
 import { codigoJornadaAliases, formatCodigoJornada } from "./code-format";
 import { normalizarHorarios } from "./horario-normalizer";
 import type { CodigoImportParseResult } from "./importer";
@@ -9,37 +9,36 @@ export type CodigoImportPersistResult = CodigoImportParseResult & {
   conflitantes: number;
 };
 
-const IMPORT_BATCH_SIZE = 50;
 const CODE_PAGE_SIZE = 50;
 
-export async function listCodigoJornadaPage(prisma: PrismaClient, page = 1, query = "") {
+export async function listCodigoJornadaPage(executor: DatabaseExecutor, page = 1, query = "") {
   // In PostgreSQL, LIKE treats percent and underscore as wildcards.
   const literal = (text: string) => text.replace(/[\\%_]/g, "\\$&");
   const aliases = /^0\d{3}$/.test(query) ? codigoJornadaAliases(query) : [];
-  const where: Prisma.CodigoJornadaWhereInput = query
-    ? {
-      OR: [
-        { codigo: { contains: literal(query), mode: "insensitive" } },
-        ...(aliases.length ? [{ codigo: { in: aliases } }] : []),
-        { horariosNormalizado: { contains: literal(normalizarHorarios(query)) } },
-      ],
-    }
-    : {};
-  const total = await prisma.codigoJornada.count({ where });
+  const table = executor.orm.public.CodigoJornada;
+  const matching = query
+    ? table.where(row =>
+        or(
+          row.codigo.ilike(`%${literal(query)}%`),
+          ...(aliases.length ? [row.codigo.in(aliases)] : []),
+          row.horariosNormalizado.like(`%${literal(normalizarHorarios(query))}%`),
+        ),
+      )
+    : table.where(all());
+  const { n: total } = await matching.aggregate(aggregate => ({ n: aggregate.count() }));
   const pageCount = Math.max(1, Math.ceil(total / CODE_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
-  const codigos = await prisma.codigoJornada.findMany({
-    where,
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    select: { id: true, codigo: true, horariosOriginal: true, horariosNormalizado: true, origem: true },
-    skip: (currentPage - 1) * CODE_PAGE_SIZE,
-    take: CODE_PAGE_SIZE,
-  });
+  const codigos = await matching
+    .select("id", "codigo", "horariosOriginal", "horariosNormalizado", "origem")
+    .orderBy([row => row.updatedAt.desc(), row => row.id.desc()])
+    .offset((currentPage - 1) * CODE_PAGE_SIZE)
+    .limit(CODE_PAGE_SIZE)
+    .all();
   return { codigos: codigos.map(row => ({ ...row, codigo: formatCodigoJornada(row.codigo) })), page: currentPage, pageCount, total };
 }
 
 export async function persistCodigoImport(
-  prisma: PrismaClient,
+  database: Pick<Database, "transaction">,
   parsed: CodigoImportParseResult,
   actorUserId: string,
 ): Promise<CodigoImportPersistResult> {
@@ -55,7 +54,7 @@ export async function persistCodigoImport(
   let conflitantes = 0;
   for (const [first, ...others] of byClock.values()) {
     const code = formatCodigoJornada(first.codigo);
-    const conflict = others.find((row) => formatCodigoJornada(row.codigo) !== code);
+    const conflict = others.find(row => formatCodigoJornada(row.codigo) !== code);
     if (!conflict) {
       accepted.push(first);
       repetidos += others.length;
@@ -70,9 +69,7 @@ export async function persistCodigoImport(
       conflitantes += 1;
     }
   }
-  const rows = accepted.sort((left, right) =>
-    left.horariosNormalizado.localeCompare(right.horariosNormalizado)
-  );
+  const rows = accepted.sort((left, right) => left.horariosNormalizado.localeCompare(right.horariosNormalizado));
 
   const result = {
     ...parsed,
@@ -83,54 +80,43 @@ export async function persistCodigoImport(
     conflitantes,
   };
   if (!rows.length) return result;
-  return prisma.$transaction(
-    async (transaction) => {
-      for (let offset = 0; offset < rows.length; offset += IMPORT_BATCH_SIZE) {
-        const batch = rows.slice(offset, offset + IMPORT_BATCH_SIZE);
-        await Promise.all(
-          batch.map((row) =>
-            transaction.codigoJornada.upsert({
-              where: {
-                horariosNormalizado: row.horariosNormalizado,
-              },
-              create: {
-                codigo: row.codigo,
-                horariosOriginal: row.horariosOriginal,
-                horariosNormalizado: row.horariosNormalizado,
-                origem: row.origem,
-                linha: row.linha,
-              },
-              update: {
-                codigo: row.codigo,
-                horariosOriginal: row.horariosOriginal,
-                origem: row.origem,
-                linha: row.linha,
-              },
-            }),
-          ),
-        );
+  return database.transaction(
+    async tx => {
+      // Uma de cada vez e em ordem de horário: importações concorrentes bloqueiam as linhas na mesma sequência.
+      for (const row of rows) {
+        await tx.orm.public.CodigoJornada.upsert({
+          create: {
+            codigo: row.codigo,
+            horariosOriginal: row.horariosOriginal,
+            horariosNormalizado: row.horariosNormalizado,
+            origem: row.origem,
+            linha: row.linha,
+          },
+          update: {
+            codigo: row.codigo,
+            horariosOriginal: row.horariosOriginal,
+            origem: row.origem,
+            linha: row.linha,
+          },
+          conflictOn: ["horariosNormalizado"],
+        });
       }
 
-      await transaction.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: "IMPORT",
-          entity: "CodigoJornada",
-          metadata: {
-            importados: result.importados,
-            repetidos,
-            conflitantes,
-            erros: result.erros.length,
-            codigos: rows.map((row) => row.codigo),
-          },
+      await tx.orm.public.AuditLog.create({
+        userId: actorUserId,
+        action: "IMPORT",
+        entity: "CodigoJornada",
+        metadata: {
+          importados: result.importados,
+          repetidos,
+          conflitantes,
+          erros: result.erros.length,
+          codigos: rows.map(row => row.codigo),
         },
       });
 
       return result;
     },
-    {
-      maxWait: 10_000,
-      timeout: 120_000,
-    },
+    { timeout: 120_000 },
   );
 }

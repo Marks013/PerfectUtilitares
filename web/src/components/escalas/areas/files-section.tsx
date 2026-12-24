@@ -1,16 +1,17 @@
 "use client";
 
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import type { WorkspaceSummary } from "../use-escalas-workspace";
-import styles from "../escalas.module.css";
-import { FilesArea, type FilesTab } from "../files-area";
-import filesStyles from "../files-area.module.css";
-import { hasHourReferences } from "../generation-mode-option";
-import { OperationalReports, PeriodReport, ScheduleWorkbookArea, VacationReportDownload } from "../lazy-panels";
-import { Publication } from "../results";
-import { AreaContent } from "../view-activity";
+import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { FilesArea, type FilesTab } from "../reports/files-area";
+import filesStyles from "../reports/files-area.module.css";
+import { hasHourReferences } from "../rules/generation-mode-option";
+import { OperationalReports, PeriodReport, ScheduleWorkbookArea, VacationReportDownload } from "../shared/lazy-panels";
+import { Publication } from "../review/results";
+import { AreaContent } from "../shared/view-activity";
 import type { Area, Can, EscalasModel } from "./types";
 
 export function FilesSection(props: {
@@ -68,11 +69,11 @@ export function FilesSection(props: {
       hidden={area !== "files"}
       inert={area !== "files"}
       id="escala-area-files"
-      className={`${styles.stackSmall} ${filesStyles.section}`}
+      className={`${layoutStyles.stackSmall} ${filesStyles.section}`}
       aria-labelledby="escala-files-title"
     >
       <AreaContent active={area === "files"}>
-        <h2 id="escala-files-title" className={styles.sectionTitle}>
+        <h2 id="escala-files-title" className={textStyles.sectionTitle}>
           Arquivos da escala
         </h2>
         <FilesArea
@@ -80,32 +81,30 @@ export function FilesSection(props: {
           onTab={setFilesTab}
           downloads={
             <>
-              {(hasRoster || (referencesOnly && hasHourReferences(input)) || workspace.status === "PUBLISHED") &&
-                !approvalRevoked && (
-                  <Publication
-                    view="files"
-                    workforceUpdateInWorkspace
-                    key={`${workspace.id}:${generationMode}`}
-                    workspace={workspace}
-                    order={order}
-                    validation={model.validation}
-                    dirty={model.dirty}
-                    outdated={model.outdated}
-                    busy={Boolean(model.busy || model.recovery || exportInProgress)}
-                    onPublish={model.publish}
-                    onRegenerate={generate ? () => setArea("generate") : undefined}
-                    onPrepare={model.flushDraft}
-                    isCurrent={model.isCurrentRevision}
-                    candidatePending={Boolean(model.generated)}
-                    canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)}
-                    onUseCandidate={model.applyGenerated}
-                    onExportStateChange={onExportStateChange}
-                  />
-                )}
-              {(can("export.schedule.pdf") ||
-                (!approvalRevoked && (canReadReports || can("export.schedule.xlsx")))) && (
-                <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
-                  <h3 id="escala-reports-title" className={styles.sectionTitle}>
+              {(hasRoster || (referencesOnly && hasHourReferences(input)) || workspace.status === "PUBLISHED") && !approvalRevoked && (
+                <Publication
+                  view="files"
+                  workforceUpdateInWorkspace
+                  key={`${workspace.id}:${generationMode}`}
+                  workspace={workspace}
+                  order={order}
+                  validation={model.validation}
+                  dirty={model.dirty}
+                  outdated={model.outdated}
+                  busy={Boolean(model.busy || model.recovery || exportInProgress)}
+                  onPublish={model.publish}
+                  onRegenerate={generate ? () => setArea("generate") : undefined}
+                  onPrepare={model.flushDraft}
+                  isCurrent={model.isCurrentRevision}
+                  candidatePending={Boolean(model.generated)}
+                  canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)}
+                  onUseCandidate={model.applyGenerated}
+                  onExportStateChange={onExportStateChange}
+                />
+              )}
+              {(can("export.schedule.pdf") || (!approvalRevoked && (canReadReports || can("export.schedule.xlsx")))) && (
+                <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={layoutStyles.stackSmall}>
+                  <h3 id="escala-reports-title" className={textStyles.sectionTitle}>
                     Relatórios
                   </h3>
                   <div className={filesStyles.reports}>

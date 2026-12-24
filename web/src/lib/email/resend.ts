@@ -15,19 +15,11 @@ export function getAppUrl(request: Request) {
 
 function getResendClient(apiKey: string) {
   const baseUrl = process.env.RESEND_API_BASE_URL?.trim();
-  resendClient ??= new Resend(
-    apiKey,
-    baseUrl ? { baseUrl: new URL(baseUrl).origin } : undefined,
-  );
+  resendClient ??= new Resend(apiKey, baseUrl ? { baseUrl: new URL(baseUrl).origin } : undefined);
   return resendClient;
 }
 
-export function verifyResendWebhook(input: {
-  payload: string;
-  id: string;
-  timestamp: string;
-  signature: string;
-}): unknown {
+export function verifyResendWebhook(input: { payload: string; id: string; timestamp: string; signature: string }): unknown {
   const apiKey = process.env.RESEND_API_KEY;
   const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
   if (!apiKey || !webhookSecret) throw new Error("RESEND_WEBHOOK_NOT_CONFIGURED");
@@ -43,17 +35,7 @@ export function verifyResendWebhook(input: {
   });
 }
 
-function accountInvitationMessage({
-  to,
-  name,
-  tenantName,
-  inviteUrl,
-}: {
-  to: string;
-  name: string;
-  tenantName: string;
-  inviteUrl: string;
-}) {
+function accountInvitationMessage({ to, name, tenantName, inviteUrl }: { to: string; name: string; tenantName: string; inviteUrl: string }) {
   const from = process.env.RESEND_FROM_EMAIL;
 
   if (!process.env.RESEND_API_KEY || !from) return null;
@@ -88,15 +70,12 @@ export function invitationEmailFingerprint(input: InvitationMessageInput) {
   const message = accountInvitationMessage(input);
   if (!message) return null;
   // Bind an attempt to the provider account and endpoint as well as the body.
-  return createHash("sha256").update(JSON.stringify([
-    resendDeliveryEndpoint().href, process.env.RESEND_API_KEY, message,
-  ])).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify([resendDeliveryEndpoint().href, process.env.RESEND_API_KEY, message]))
+    .digest("hex");
 }
 
-export async function sendInvitationEmail(
-  input: InvitationMessageInput,
-  attempt?: { idempotencyKey: string; fingerprint: string },
-) {
+export async function sendInvitationEmail(input: InvitationMessageInput, attempt?: { idempotencyKey: string; fingerprint: string }) {
   const apiKey = process.env.RESEND_API_KEY;
   const message = accountInvitationMessage(input);
   if (!apiKey || !message) throw new Error("RESEND_NOT_CONFIGURED");
@@ -110,7 +89,10 @@ function resendErrorCode(error: unknown) {
   if (!error || typeof error !== "object") return "UNKNOWN";
   const candidate = "name" in error ? error.name : null;
   if (typeof candidate !== "string") return "UNKNOWN";
-  return candidate.replace(/[^A-Za-z0-9_]+/g, "_").toUpperCase().slice(0, 80);
+  return candidate
+    .replace(/[^A-Za-z0-9_]+/g, "_")
+    .toUpperCase()
+    .slice(0, 80);
 }
 
 function acceptedEmailId(result: { data?: { id?: string } | null; error?: unknown }) {
@@ -259,9 +241,7 @@ export async function sendPasswordResetEmail({
   await sendBoundedResendEmail(apiKey, payload, idempotencyKey);
 }
 
-async function sendBoundedResendEmail(
-  apiKey: string, payload: { from: string; to: string; subject: string; html: string }, idempotencyKey?: string,
-) {
+async function sendBoundedResendEmail(apiKey: string, payload: { from: string; to: string; subject: string; html: string }, idempotencyKey?: string) {
   // The SDK's send options do not expose AbortSignal.
   const endpoint = resendDeliveryEndpoint();
   const headers = new Headers({ "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` });
@@ -269,9 +249,15 @@ async function sendBoundedResendEmail(
   let response: Response;
   try {
     response = await fetch(endpoint, {
-      method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(20_000), redirect: "error",
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20_000),
+      redirect: "error",
     });
-  } catch { throw new Error("RESEND_DELIVERY_TRANSIENT"); }
+  } catch {
+    throw new Error("RESEND_DELIVERY_TRANSIENT");
+  }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
     const retryable = response.status >= 500 || [408, 409, 425, 429].includes(response.status);
@@ -286,11 +272,15 @@ async function sendBoundedResendEmail(
       const part = await reader.read();
       if (part.done) break;
       size += part.value.byteLength;
-      if (size > 64 * 1024) { await reader.cancel(); throw new Error(); }
+      if (size > 64 * 1024) {
+        await reader.cancel();
+        throw new Error();
+      }
       chunks.push(part.value);
     }
     const result: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (!result || typeof result !== "object" || !("id" in result) ||
-        typeof result.id !== "string" || !result.id || result.id.length > 256) throw new Error();
-  } catch { throw new Error("RESEND_DELIVERY_TRANSIENT"); }
+    if (!result || typeof result !== "object" || !("id" in result) || typeof result.id !== "string" || !result.id || result.id.length > 256) throw new Error();
+  } catch {
+    throw new Error("RESEND_DELIVERY_TRANSIENT");
+  }
 }

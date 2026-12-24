@@ -1,0 +1,141 @@
+/* Conversores de documentos. */
+
+.convertFiles {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.convertFiles > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.convertFiles > header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.convertFiles h2 {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.convertFiles > header span {
+  color: var(--app-subtle);
+  font-size: 0.68rem;
+}
+
+.convertFiles > header button {
+  display: inline-flex;
+  min-height: 2.2rem;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--app-danger-border);
+  border-radius: 6px;
+  background: var(--app-danger-soft);
+  padding: 0 0.6rem;
+  color: var(--app-danger);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.convertFiles > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 0.55rem;
+}
+
+.convertFiles article {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  background: var(--app-card);
+  padding: 0.6rem;
+}
+
+.convertFileIcon {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--app-teal) 11%, var(--app-surface));
+  color: var(--app-teal);
+}
+
+.convertFiles article > span:nth-child(2) {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.convertFiles article strong {
+  overflow: hidden;
+  font-size: 0.73rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.convertFiles article small {
+  color: var(--app-subtle);
+  font-size: 0.65rem;
+}
+
+.convertFiles article > button {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--app-danger);
+}
+
+.convertFiles button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.convertProgress {
+  display: grid;
+  gap: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--app-teal) 38%, var(--app-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--app-teal) 7%, var(--app-surface));
+  padding: 0.8rem;
+}
+
+.convertProgress > div:first-child,
+.convertProgress > div:first-child > span {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.convertProgress > div:first-child {
+  gap: 0.55rem;
+  color: var(--app-teal);
+}
+
+.convertProgress > div:first-child > span {
+  flex: 1;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.convertProgress strong {
+  color: var(--app-fg);
+  font-size: 0.75rem;
+}
+
+.convertProgress small {
+  color: var(--app-muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+}

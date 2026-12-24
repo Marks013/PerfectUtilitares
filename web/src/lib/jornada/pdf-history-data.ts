@@ -82,13 +82,7 @@ function joinUnique(values: Array<string | null | undefined>, fallback = "-") {
 
 function getEntryHorarios(entry: JornadaPdfEntry) {
   const records = sortRecords(entry.records);
-  return records
-    .map((record) =>
-      record.tipoDia === "sabado"
-        ? `Sábado: ${record.horariosNormalizado}`
-        : record.horariosNormalizado,
-    )
-    .join(" + ");
+  return records.map(record => (record.tipoDia === "sabado" ? `Sábado: ${record.horariosNormalizado}` : record.horariosNormalizado)).join(" + ");
 }
 
 function getEntryCodigo(entry: JornadaPdfEntry) {
@@ -99,11 +93,11 @@ function getRecordsCodigo(records: JornadaPdfRecord[]) {
   const sorted = sortRecords(records);
 
   if (sorted.length <= 1) {
-    return joinUnique(sorted.map((record) => record.codigo));
+    return joinUnique(sorted.map(record => record.codigo));
   }
 
   return sorted
-    .map((record) => {
+    .map(record => {
       const label = record.tipoDia === "sabado" ? "Sábado" : "Segunda a sexta";
       return `${label}: ${record.codigo ?? "-"}`;
     })
@@ -111,9 +105,7 @@ function getRecordsCodigo(records: JornadaPdfRecord[]) {
 }
 
 function getEntryPeriodo(entry: JornadaPdfEntry) {
-  const dates = entry.records
-    .map((record) => record.createdAt)
-    .sort((a, b) => a.getTime() - b.getTime());
+  const dates = entry.records.map(record => record.createdAt).sort((a, b) => a.getTime() - b.getTime());
 
   if (!dates.length) {
     return "-";
@@ -127,20 +119,14 @@ function getEntryPeriodo(entry: JornadaPdfEntry) {
 export function groupEntries(entries: JornadaPdfEntry[]): JornadaPdfGroup[] {
   const groups = new Map<string, JornadaPdfGroup>();
 
-  entries.forEach((entry) => {
+  entries.forEach(entry => {
     const records = sortRecords(entry.records);
-    const key = [
-      getEntryHorarios(entry),
-      getEntryCodigo(entry),
-      entry.dataAlteracao,
-    ].join("::");
-    const group =
-      groups.get(key) ??
-      {
-        dataAlteracao: entry.dataAlteracao,
-        records,
-        people: [],
-      };
+    const key = [getEntryHorarios(entry), getEntryCodigo(entry), entry.dataAlteracao].join("::");
+    const group = groups.get(key) ?? {
+      dataAlteracao: entry.dataAlteracao,
+      records,
+      people: [],
+    };
 
     group.people.push({
       nome: entry.nome,
@@ -150,10 +136,7 @@ export function groupEntries(entries: JornadaPdfEntry[]): JornadaPdfGroup[] {
   });
 
   return [...groups.values()].sort((a, b) => {
-    const horarioCompare = getGroupHorarios(a).localeCompare(
-      getGroupHorarios(b),
-      "pt-BR",
-    );
+    const horarioCompare = getGroupHorarios(a).localeCompare(getGroupHorarios(b), "pt-BR");
     if (horarioCompare !== 0) {
       return horarioCompare;
     }
@@ -162,10 +145,8 @@ export function groupEntries(entries: JornadaPdfEntry[]): JornadaPdfGroup[] {
   });
 }
 
-export function getJornadaPdfDebugGroups(
-  entries: JornadaPdfEntry[],
-): JornadaPdfDebugGroup[] {
-  return groupEntries(entries).map((group) => ({
+export function getJornadaPdfDebugGroups(entries: JornadaPdfEntry[]): JornadaPdfDebugGroup[] {
+  return groupEntries(entries).map(group => ({
     dataAlteracao: group.dataAlteracao,
     horarios: getGroupHorarios(group),
     codigo: getGroupCodigo(group),
@@ -187,7 +168,7 @@ export function getGroupCodigo(group: JornadaPdfGroup) {
 }
 
 export function getGroupDuracao(group: JornadaPdfGroup) {
-  return joinUnique(group.records.map((record) => record.duracaoCalculada));
+  return joinUnique(group.records.map(record => record.duracaoCalculada));
 }
 
 export function getGroupPeriodo(group: JornadaPdfGroup) {
@@ -209,4 +190,3 @@ export function getGroupHeight(rows: number) {
 export function getGroupRowCapacity(availableHeight: number) {
   return Math.max(0, Math.floor((availableHeight - GROUP_HEADER_HEIGHT) / PERSON_ROW_HEIGHT));
 }
-

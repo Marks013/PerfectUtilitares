@@ -20,11 +20,19 @@ describe("PDF job serialization", () => {
 
   it("orders numbered outputs without reordering input files or modifying the job", () => {
     const createdAt = new Date("2026-12-12T00:00:00Z");
-    const artifacts = ["b.pdf", "a.pdf", "b-pagina-1000.jpg", "b-pagina-002.jpg", "b-pagina-001.jpg"]
-      .map((originalName, index) => ({ originalName, kind: index < 2 ? "INPUT" : "OUTPUT", sizeBytes: 1n, createdAt }));
+    const artifacts = ["b.pdf", "a.pdf", "b-pagina-1000.jpg", "b-pagina-002.jpg", "b-pagina-001.jpg"].map((originalName, index) => ({
+      originalName,
+      kind: index < 2 ? "INPUT" : "OUTPUT",
+      sizeBytes: 1n,
+      createdAt,
+    }));
     const job = { operation: "PDF_TO_JPG", artifacts, inputBytes: 1n, outputBytes: 1n } as Parameters<typeof serializePdfJob>[0];
     expect(serializePdfJob(job).artifacts?.map(file => file.originalName)).toEqual([
-      "b.pdf", "a.pdf", "b-pagina-001.jpg", "b-pagina-002.jpg", "b-pagina-1000.jpg",
+      "b.pdf",
+      "a.pdf",
+      "b-pagina-001.jpg",
+      "b-pagina-002.jpg",
+      "b-pagina-1000.jpg",
     ]);
     expect(artifacts[2].originalName).toBe("b-pagina-1000.jpg");
   });
@@ -108,7 +116,10 @@ describe("PDF job serialization", () => {
     expect(serialized.artifacts?.[0]).not.toHaveProperty("sha256");
 
     const unsafe = serializePdfJob({
-      ...job, status: "FAILED", artifacts: [], errorCode: "ENOSPC",
+      ...job,
+      status: "FAILED",
+      artifacts: [],
+      errorCode: "ENOSPC",
       errorMessage: "ENOSPC while writing /private/person.pdf",
     });
     expect(unsafe).toMatchObject({
@@ -118,14 +129,19 @@ describe("PDF job serialization", () => {
     expect(JSON.stringify(unsafe)).not.toContain("/private");
 
     const known = serializePdfJob({
-      ...job, status: "FAILED", artifacts: [], errorCode: "PDF_OFFICE_PAGE_LIMIT",
+      ...job,
+      status: "FAILED",
+      artifacts: [],
+      errorCode: "PDF_OFFICE_PAGE_LIMIT",
       errorMessage: "Parser error /private/person.pdf",
     });
     expect(known.errorMessage).toContain("até 100 páginas");
     expect(JSON.stringify(known)).not.toContain("/private");
 
     const partial = serializePdfJob({
-      ...job, errorCode: "PDF_COMPRESSION_PARTIAL", errorMessage: "1 de 2 arquivo(s) falharam",
+      ...job,
+      errorCode: "PDF_COMPRESSION_PARTIAL",
+      errorMessage: "1 de 2 arquivo(s) falharam",
     });
     expect(partial.errorMessage).toContain("1 de 2 arquivo(s)");
   });

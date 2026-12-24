@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+: "${PDF_PROCESSOR_SOCKET:?PDF_PROCESSOR_SOCKET ausente}"
+
+for dependency in node gs qpdf ocrmypdf tesseract python3 jbig2 pdfinfo pdftoppm; do
+  command -v "$dependency" >/dev/null 2>&1
+done
+
+languages=$(tesseract --list-langs 2>/dev/null)
+for language in eng por; do
+  printf '%s\n' "$languages" | grep -qx "$language"
+done
+
+node -e '
+  const request = require("node:http").request(
+    { socketPath: process.env.PDF_PROCESSOR_SOCKET, path: "/health", timeout: 5000 },
+    (response) => { response.resume(); process.exitCode = response.statusCode === 200 ? 0 : 1; },
+  );
+  request.on("timeout", () => request.destroy(new Error("timeout")));
+  request.on("error", () => { process.exitCode = 1; });
+  request.end();
+'

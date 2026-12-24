@@ -1,13 +1,9 @@
 import { checkRateLimit, getHashedRateLimitKey } from "@/lib/api/rate-limit";
 import { jsonError } from "@/lib/api/security";
-import {
-  presenceCoverNotFound,
-  presenceCoverResponse,
-  readPresenceCoverId,
-} from "@/lib/presence/cover-upload";
+import { db } from "@/lib/db";
+import { presenceCoverNotFound, presenceCoverResponse, readPresenceCoverId } from "@/lib/presence/cover-upload";
 import { presencePublicRouteSchema } from "@/lib/presence/schema";
 import { resolvePresenceSession } from "@/lib/presence/session";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,13 +28,11 @@ export async function GET(request: Request, context: RouteContext) {
     return jsonError(429, "RATE_LIMITED", "Muitas solicitações de capa. Aguarde um instante.");
   }
 
-  const event = await prisma.presenceEvent.findFirst({
-    where: { id: session.eventId, coverPhotoId: id, status: { in: ["PUBLISHED", "CLOSED"] } },
-    select: {
-      tenantId: true,
-      coverPhoto: { select: { tenantId: true, bytes: true } },
-    },
-  });
+  const event = await db.orm.public.PresenceEvent.where({ id: session.eventId, coverPhotoId: id })
+    .where(row => row.status.in(["PUBLISHED", "CLOSED"]))
+    .select("tenantId")
+    .include("coverPhoto", photo => photo.select("tenantId", "bytes"))
+    .first();
   if (!event?.coverPhoto || event.coverPhoto.tenantId !== event.tenantId) {
     return presenceCoverNotFound();
   }

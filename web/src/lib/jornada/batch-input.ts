@@ -1,14 +1,8 @@
-import JSZip from "jszip";
 import { firstXlsxWorksheet, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
 import { unwrapCdata, xmlElements } from "@/lib/spreadsheets/xml-elements";
-import {
-  calcularDuracaoMinutos,
-  parseHorario,
-} from "./time";
-import type {
-  JornadaBatchConfig,
-  JornadaBatchLine,
-} from "./batch-types";
+import { openZip } from "@/lib/zip-archive";
+import { calcularDuracaoMinutos, parseHorario } from "./time";
+import type { JornadaBatchConfig, JornadaBatchLine } from "./batch-types";
 
 type ParsedSheet = {
   name: string;
@@ -42,30 +36,23 @@ function columnIndexFromReference(reference: string) {
   if (!match || Number(match[2]) > MAX_XLSX_ROW_INDEX) {
     throw new Error("A planilha contém uma referência de célula inválida.");
   }
-  return match[1]
-    .toUpperCase()
-    .split("")
-    .reduce((total, char) => total * 26 + char.charCodeAt(0) - 64, 0) - 1;
-}
-
-function findZipEntry(zip: JSZip, candidates: string[]) {
-  const names = Object.keys(zip.files);
-  return candidates.find((candidate) => names.includes(candidate));
+  return (
+    match[1]
+      .toUpperCase()
+      .split("")
+      .reduce((total, char) => total * 26 + char.charCodeAt(0) - 64, 0) - 1
+  );
 }
 
 function extractTextNodes(xml: string) {
-  return Array.from(xmlElements(xml, "t"), (node) => decodeXml(node.inner)).join("");
+  return Array.from(xmlElements(xml, "t"), node => decodeXml(node.inner)).join("");
 }
 
 function parseSharedStrings(xml: string | null) {
-  return xml ? Array.from(xmlElements(xml, "si"), (item) => extractTextNodes(item.inner)) : [];
+  return xml ? Array.from(xmlElements(xml, "si"), item => extractTextNodes(item.inner)) : [];
 }
 
-function parseCellValue(
-  attributes: string,
-  innerXml: string,
-  sharedStrings: string[],
-) {
+function parseCellValue(attributes: string, innerXml: string, sharedStrings: string[]) {
   const type = getAttribute(attributes, "t");
 
   if (type === "inlineStr") {
@@ -119,18 +106,12 @@ function parseSheetXml(xml: string, sharedStrings: string[]): unknown[][] {
 }
 
 export async function parseJornadaBatchXlsx(buffer: Buffer): Promise<ParsedSheet> {
-  const zip = await JSZip.loadAsync(buffer);
-  const { name, entry } = await firstXlsxWorksheet(zip);
+  const zip = openZip(buffer);
+  const { name, entry } = firstXlsxWorksheet(zip);
 
-  const sharedStringsEntry = findZipEntry(zip, [
-    "xl/sharedStrings.xml",
-    "xl\\sharedStrings.xml",
-  ]);
-  const sharedStringsXml = await readXlsxXml(
-    sharedStringsEntry ? zip.file(sharedStringsEntry) : null,
-  );
+  const sharedStringsXml = readXlsxXml(zip.get("xl/sharedStrings.xml") ?? zip.get("xl\\sharedStrings.xml"));
   const sharedStrings = parseSharedStrings(sharedStringsXml);
-  const sheetXml = await readXlsxXml(entry);
+  const sheetXml = readXlsxXml(entry);
 
   if (!sheetXml) {
     throw new Error("Não foi possível ler a primeira planilha do arquivo .xlsx.");
@@ -145,17 +126,12 @@ export async function parseJornadaBatchXlsx(buffer: Buffer): Promise<ParsedSheet
 function formatMinuteOfDay(totalMinutes: number) {
   const nearestMinute = Math.round(totalMinutes);
   const distanceSeconds = Math.abs(totalMinutes - nearestMinute) * 60;
-  let minute =
-    distanceSeconds <= XLSX_TIME_ROUNDING_TOLERANCE_SECONDS
-      ? nearestMinute
-      : Math.floor(totalMinutes);
+  let minute = distanceSeconds <= XLSX_TIME_ROUNDING_TOLERANCE_SECONDS ? nearestMinute : Math.floor(totalMinutes);
 
   if (minute >= 1440) minute = 1439;
   if (minute < 0) minute = 0;
 
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(
-    minute % 60,
-  ).padStart(2, "0")}`;
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
 function normalizeTimeText(value: string) {
@@ -178,9 +154,7 @@ export function normalizarHorarioLote(value: unknown): string {
   if (value == null) return "";
 
   if (value instanceof Date) {
-    return formatMinuteOfDay(
-      value.getHours() * 60 + value.getMinutes() + value.getSeconds() / 60,
-    );
+    return formatMinuteOfDay(value.getHours() * 60 + value.getMinutes() + value.getSeconds() / 60);
   }
 
   if (typeof value === "number") {
@@ -224,16 +198,17 @@ function getCellText(row: unknown[], index: number) {
 }
 
 function extrairHorariosDoTexto(value: string) {
-  return Array.from(value.matchAll(GROUPED_HOUR_PATTERN), ([raw]) =>
-    normalizarHorarioLote(raw.replace(/[hH]/, ":")) || raw,
-  );
+  return Array.from(value.matchAll(GROUPED_HOUR_PATTERN), ([raw]) => normalizarHorarioLote(raw.replace(/[hH]/, ":")) || raw);
 }
 
 // Palavra inteira: "JOSE DE QUADROS" é uma pessoa, não o cabeçalho "Quadro de Horários".
 function isHeaderText(value: string) {
-  const upper = value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().trim();
-  return /\b(?:NOME|FUNCIONARIOS?|CARGOS?|HORARIOS?|MATRICULAS?|CODIGOS?)\b/.test(upper)
-    || /^QUADRO\b|\bQUADRO DE (?:PESSOAL|COLABORADORES)\b/.test(upper);
+  const upper = value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toUpperCase()
+    .trim();
+  return /\b(?:NOME|FUNCIONARIOS?|CARGOS?|HORARIOS?|MATRICULAS?|CODIGOS?)\b/.test(upper) || /^QUADRO\b|\bQUADRO DE (?:PESSOAL|COLABORADORES)\b/.test(upper);
 }
 
 function isTitleRow(nome: string, cargo: string) {
@@ -261,14 +236,17 @@ function isTitleRow(nome: string, cargo: string) {
 }
 
 function readIndividualHours(row: unknown[]) {
-  const horarios = INDIVIDUAL_HOUR_COLUMNS.map((column) => {
+  const horarios = INDIVIDUAL_HOUR_COLUMNS.map(column => {
     const raw = row[column];
     return normalizarHorarioLote(raw) || getCellText(row, column);
   });
   const [firstIn, firstOut, secondIn, secondOut] = horarios;
   const marked = (values: string[]) => {
     // Entrada sem saída (ou o contrário) não pode virar uma jornada válida.
-    const incomplete = [[0, 1], [2, 3]].some(([start, end]) => Boolean(values[start]) !== Boolean(values[end]));
+    const incomplete = [
+      [0, 1],
+      [2, 3],
+    ].some(([start, end]) => Boolean(values[start]) !== Boolean(values[end]));
     return { horarios: values.filter(Boolean), incomplete };
   };
   // The report can encode an unused period with two zero cells. A single
@@ -284,14 +262,21 @@ function readIndividualHours(row: unknown[]) {
 
 function readGroupedHours(row: unknown[], config: JornadaBatchConfig) {
   const text = getCellText(row, config.colunaHorariosAgrupados - 1);
-  const label = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/\s+/g, " ");
+  const label = text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toUpperCase()
+    .replace(/\s+/g, " ");
   if (/^(?:ENC(?:\s*[–—-]\s*SEM HORARIO FIXO)?|NAO SUBOR(?:DINADO|NIDADO) (?:A )?HORARIO)$/.test(label)) {
     return { text, horarios: ["00:00", "00:00"], malformed: false };
   }
   const horarios = text ? extrairHorariosDoTexto(text) : [];
-  const remainder = text.replace(GROUPED_HOUR_PATTERN, "")
-    .normalize("NFD").replace(/\p{Diacritic}/gu, "")
-    .replace(/\b(?:as|a|ate|e)\b/gi, "").replace(/[\s/;,:–—-]+/g, "");
+  const remainder = text
+    .replace(GROUPED_HOUR_PATTERN, "")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/\b(?:as|a|ate|e)\b/gi, "")
+    .replace(/[\s/;,:–—-]+/g, "");
   return {
     text,
     horarios,
@@ -306,32 +291,21 @@ function isSaturdayRow(row: unknown[]) {
 
 function calculateScheduleDuration(horarios: string[]) {
   const parsed = horarios.map(parseHorario);
-  if (parsed.some((value) => value == null)) return null;
+  if (parsed.some(value => value == null)) return null;
 
   const times = parsed as number[];
   if (times.length === 2 && times[0] < times[1]) {
     return calcularDuracaoMinutos(times[0], times[1]);
   }
 
-  if (
-    times.length === 4 &&
-    times[0] < times[1] &&
-    times[1] <= times[2] &&
-    times[2] < times[3]
-  ) {
-    return (
-      calcularDuracaoMinutos(times[0], times[1]) +
-      calcularDuracaoMinutos(times[2], times[3])
-    );
+  if (times.length === 4 && times[0] < times[1] && times[1] <= times[2] && times[2] < times[3]) {
+    return calcularDuracaoMinutos(times[0], times[1]) + calcularDuracaoMinutos(times[2], times[3]);
   }
 
   return null;
 }
 
-export function lerLinhasParaValidacao(
-  rows: unknown[][],
-  config: JornadaBatchConfig,
-): JornadaBatchLine[] {
+export function lerLinhasParaValidacao(rows: unknown[][], config: JornadaBatchConfig): JornadaBatchLine[] {
   const linhas: JornadaBatchLine[] = [];
   let lastMatricula = "";
   let lastNome = "";
@@ -342,11 +316,9 @@ export function lerLinhasParaValidacao(
     const numeroLinha = index + 1;
     if (numeroLinha < config.linhaInicio) return;
 
-    const grouped = config.usarHorariosAgrupados
-      ? readGroupedHours(row, config)
-      : null;
+    const grouped = config.usarHorariosAgrupados ? readGroupedHours(row, config) : null;
     const individual = grouped ? null : readIndividualHours(row);
-    const horarios = grouped ? grouped.horarios : individual?.horarios ?? [];
+    const horarios = grouped ? grouped.horarios : (individual?.horarios ?? []);
     const linha: JornadaBatchLine = {
       numeroLinha,
       matricula: getCellText(row, 0),
@@ -365,10 +337,7 @@ export function lerLinhasParaValidacao(
     }
 
     if (!config.usarHorariosAgrupados) {
-      const hasRegularName =
-        Boolean(linha.nome) &&
-        !isHeaderText(linha.nome) &&
-        !isTitleRow(linha.nome, linha.cargo);
+      const hasRegularName = Boolean(linha.nome) && !isHeaderText(linha.nome) && !isTitleRow(linha.nome, linha.cargo);
 
       if (hasRegularName) {
         lastMatricula = linha.matricula;
@@ -398,4 +367,3 @@ export function lerLinhasParaValidacao(
 
   return linhas;
 }
-

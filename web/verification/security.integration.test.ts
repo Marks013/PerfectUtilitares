@@ -3,16 +3,20 @@ import { createHash } from "node:crypto";
 import { hash, compare } from "bcryptjs";
 
 const state = vi.hoisted(() => ({ config: null as any, session: null as any, resetUrl: "" }));
-vi.mock("next-auth", () => ({ default: (config: any) => {
+vi.mock("next-auth", () => ({ CredentialsSignin: class extends Error {}, default: (config: any) => {
   state.config = config;
   return { auth: async () => state.session, handlers: {}, signIn: vi.fn(), signOut: vi.fn() };
 } }));
-vi.mock("@/lib/email/resend", () => ({
+vi.mock("@/lib/email/resend", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/email/resend")>()),
   getAppUrl: () => "https://audit.invalid",
   sendPasswordResetEmail: async ({ resetUrl }: { resetUrl: string }) => { state.resetUrl = resetUrl; },
   sendInvitationEmail: vi.fn(),
 }));
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
+import { stopWorkQueue } from "@/lib/jobs/queue";
+import { createQueueSchema, deliverPasswordRecovery } from "./recovery-support";
 import { POST as accept } from "@/app/api/invitations/accept/route";
 import { POST as recover } from "@/app/api/password-reset/request/route";
 import { PATCH as account } from "@/app/api/account/route";
@@ -21,6 +25,7 @@ import { getSecurityStamp } from "@/lib/auth/security-stamp";
 import { fitsBcryptPassword } from "@/lib/auth/password";
 import "@/auth";
 
+const orm = db.orm.public;
 let tenantId: string;
 let user: any;
 const password = "Audit-Password-2026";
@@ -32,15 +37,17 @@ function request(data: unknown, method = "POST", ip = "192.0.2.10") {
 async function resetToken() {
   const response = await recover(request({ email: user.email }));
   expect(response.status).toBe(200);
+  await deliverPasswordRecovery();
   return state.resetUrl.split("/").at(-1)!;
 }
 beforeAll(async () => {
   if (!process.env.DATABASE_URL?.includes("perfect_audit")) throw new Error("Disposable audit database required");
-  tenantId = (await prisma.tenant.create({ data: { name: "Audit", slug: "audit-security" } })).id;
-  user = await prisma.user.create({ data: { tenantId, email: "audit@example.invalid", name: "Audit", passwordHash: await hash(password, 12), role: "ADMIN" } });
+  await createQueueSchema();
+  tenantId = (await orm.Tenant.create({ name: "Audit", slug: "audit-security" })).id;
+  user = await orm.User.create({ tenantId, email: "audit@example.invalid", name: "Audit", passwordHash: await hash(password, 12), role: "ADMIN" });
   state.session = { user: { id: user.id, tenantId, role: "ADMIN", status: "ACTIVE" } };
 });
-afterAll(async () => { await prisma.$disconnect(); });
+afterAll(async () => { await stopWorkQueue(); await db.close(); });
 
 test("new passwords enforce 72 UTF-8 bytes while legacy login remains compatible", async () => {
   expect(fitsBcryptPassword("a".repeat(72))).toBe(true);
@@ -55,24 +62,24 @@ test("credential entrypoint limits direct attempts before bcrypt", async () => {
   const authorize = provider.options?.authorize ?? provider.authorize;
   const req = request({}, "POST", "192.0.2.20");
   for (let i = 0; i < 8; i++) expect(await authorize({ email: user.email, password }, req)).toBeTruthy();
-  expect(await authorize({ email: user.email, password }, req)).toBeNull();
+  await expect(authorize({ email: user.email, password }, req)).rejects.toMatchObject({ code: expect.stringMatching(/^rate-\d+$/) });
 });
 
 test("recovery cannot undo a role/status change and does not alter permissions", async () => {
   const token = await resetToken();
-  await prisma.user.update({ where: { id: user.id }, data: { role: "OPERATOR", status: "BLOCKED" } });
+  requireRecord(await orm.User.where({ id: user.id }).updateFirst({ role: "OPERATOR", status: "BLOCKED" }));
   expect((await accept(request({ token, password: "Replacement-2026" }))).status).toBe(410);
-  const blocked = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  const blocked = await orm.User.where({ id: user.id }).firstOrThrow();
   expect(blocked.status).toBe("BLOCKED");
   expect(blocked.role).toBe("OPERATOR");
   expect(await compare(password, blocked.passwordHash)).toBe(true);
-  user = await prisma.user.update({ where: { id: user.id }, data: { role: "ADMIN", status: "ACTIVE" } });
+  user = requireRecord(await orm.User.where({ id: user.id }).updateFirst({ role: "ADMIN", status: "ACTIVE" }));
 });
 
 test("recovery succeeds once under concurrency and invalidates sibling links and JWT", async () => {
   const first = await resetToken();
   const second = await resetToken();
-  const original = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  const original = await orm.User.where({ id: user.id }).firstOrThrow();
   const token = { id: user.id, securityStamp: getSecurityStamp(original) };
   expect(await state.config.callbacks.jwt({ token })).toBeTruthy();
   const responses = await Promise.all([
@@ -81,14 +88,14 @@ test("recovery succeeds once under concurrency and invalidates sibling links and
   ]);
   expect(responses.map((r) => r.status).sort()).toEqual([201, 410]);
   expect([404, 410]).toContain((await accept(request({ token: second, password }))).status);
-  const current = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  const current = await orm.User.where({ id: user.id }).firstOrThrow();
   expect([original.role, original.tenantId, original.status]).toEqual([current.role, current.tenantId, current.status]);
   expect(await state.config.callbacks.jwt({ token })).toBeNull();
   expect(await state.config.callbacks.jwt({ token: { id: user.id } })).toBeNull();
 });
 
 test("account password change succeeds and revokes its previous JWT", async () => {
-  const current = await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hash(password, 12) } });
+  const current = requireRecord(await orm.User.where({ id: user.id }).updateFirst({ passwordHash: await hash(password, 12) }));
   const token = { id: user.id, securityStamp: getSecurityStamp(current) };
   expect((await account(request({ currentPassword: password, newPassword: "Changed-Password-2026" }, "PATCH"))).status).toBe(200);
   expect(await state.config.callbacks.jwt({ token })).toBeNull();
@@ -101,5 +108,6 @@ test("new invitations create an account but cannot overwrite an existing account
   const token = invitation.inviteUrl.split("/").at(-1);
   expect((await accept(request({ token, password }))).status).toBe(201);
   expect((await invite(request({ tenantId, email: user.email, name: "Overwrite", role: "OPERATOR" }))).status).toBe(409);
-  expect(await prisma.userInvitation.count({ where: { tokenHash: createHash("sha256").update(token).digest("hex"), acceptedAt: { not: null } } })).toBe(1);
+  const accepted = orm.UserInvitation.where({ tokenHash: createHash("sha256").update(token).digest("hex") }).where(row => row.acceptedAt.isNotNull());
+  expect(await accepted.aggregate(row => ({ total: row.count() }))).toEqual({ total: 1 });
 });

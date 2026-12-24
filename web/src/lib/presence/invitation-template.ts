@@ -1,19 +1,24 @@
 import { z } from "zod";
 import { presenceThemeSchema, type PresenceTheme } from "./schema";
+import { cuidV1 } from "@/lib/cuid-v1";
 
-const templateContent = z.object({
-  description: z.string().trim().max(2000),
-  venueName: z.string().trim().max(160),
-  venueAddress: z.string().trim().max(300),
-}).strict();
+const templateContent = z
+  .object({
+    description: z.string().trim().max(2000),
+    venueName: z.string().trim().max(160),
+    venueAddress: z.string().trim().max(300),
+  })
+  .strict();
 
-export const templateWrite = z.object({
-  name: z.string().trim().min(2).max(60),
-  theme: presenceThemeSchema,
-  content: templateContent.nullable(),
-}).strict();
+export const templateWrite = z
+  .object({
+    name: z.string().trim().min(2).max(60),
+    theme: presenceThemeSchema,
+    content: templateContent.nullable(),
+  })
+  .strict();
 
-export const templateIdentity = z.object({ id: z.cuid(), updatedAt: z.iso.datetime() }).strict();
+export const templateIdentity = z.object({ id: cuidV1(), updatedAt: z.iso.datetime() }).strict();
 export const templateUpdate = templateWrite.extend(templateIdentity.shape);
 export type InvitationTemplate = z.infer<typeof templateUpdate>;
 

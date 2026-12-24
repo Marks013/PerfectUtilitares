@@ -4,8 +4,12 @@ import type { EscalaIssue } from "../types";
 
 const issue = (code: string, severity: EscalaIssue["severity"]): EscalaIssue => ({ code, severity, message: code });
 const all = [
-  issue("COVERAGE_REVIEW_PENDING", "WARNING"), issue("COVERAGE_PENDING", "WARNING"), issue("ESTIMATED_SECTOR_EMPTY", "WARNING"),
-  issue("ESTIMATED_COVERAGE_GAP", "WARNING"), issue("COVERAGE_DEFICIT", "ERROR"), issue("POLICY_PENDING", "PENDING"),
+  issue("COVERAGE_REVIEW_PENDING", "WARNING"),
+  issue("COVERAGE_PENDING", "WARNING"),
+  issue("ESTIMATED_SECTOR_EMPTY", "WARNING"),
+  issue("ESTIMATED_COVERAGE_GAP", "WARNING"),
+  issue("COVERAGE_DEFICIT", "ERROR"),
+  issue("POLICY_PENDING", "PENDING"),
 ];
 
 describe("avisos de cobertura estimada", () => {

@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { unzipSync, strFromU8 } from "fflate";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { Page, Route } from "@playwright/test";
 import { loginAsAdmin } from "./admin-session";
@@ -29,10 +29,10 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
   input.assignments = input.employees.filter(person => person.planningEnabled !== false).map(person => ({employeeId:person.id,date:"2026-11-02",kind:person.id === "missing" ? "DUTY" : "WORK", ...(person.id !== "missing" ? {shiftId:person.shiftIds[0]} : {})}));
   input.assignments.push({employeeId:"p0",date:"2026-11-03",kind:"ABSENCE"});
   const origin = new URL(page.url()).origin;
-  const response = await page.request.post("/api/escalas", {headers:{origin},data:{action:"CREATE",input}});
+  const response = await page.request.post("/api/escalas/criacao", {headers:{origin},data:{action:"CREATE",input}});
   expect(response.status()).toBe(201);
   let workspace: EscalaWorkspace = await response.json();
-  const endpoint = "**/api/escalas";
+  const endpoint = "**/api/escalas/geracao";
   const revisionId = workspace.id;
   let releasePreview = () => {};
   const conferenceOpened = new Promise<void>((resolve) => { releasePreview = resolve; });
@@ -145,8 +145,8 @@ test("short-journey pause flexibility requires an explicit scenario choice, surv
     const input=newInput("PAUSA-"+Date.now().toString(36),"Simulação de pausa","2026-11",40);
     input.employees=[{...newEmployee(40,"short"),id:"short-person",registration:"1",name:"Pessoa jornada curta",sector:"Loja",role:"Apoio",simulationDailyMinutes:300,activeFrom:""}];
     input.shifts=[{id:"short",name:"Cinco horas sem pausa",segments:[{start:480,end:780,kind:"WORK"}]}];
-    const create=await page.request.post("/api/escalas",{headers:{origin},data:{action:"CREATE",input}});expect(create.status()).toBe(201);let workspace:EscalaWorkspace=await create.json();ids.push(workspace.id);
-    const generate=async()=>{const response=await page.request.post("/api/escalas",{headers:{origin},data:{action:"GENERATE",id:workspace.id,expectedRevision:workspace.revision}});expect(response.status()).toBe(200);return response;};
+    const create=await page.request.post("/api/escalas/criacao",{headers:{origin},data:{action:"CREATE",input}});expect(create.status()).toBe(201);let workspace:EscalaWorkspace=await create.json();ids.push(workspace.id);
+    const generate=async()=>{const response=await page.request.post("/api/escalas/geracao",{headers:{origin},data:{action:"GENERATE",id:workspace.id,expectedRevision:workspace.revision}});expect(response.status()).toBe(200);return response;};
     expect((await (await generate()).json()).result.status).toBe("INFEASIBLE");
     await openWorkspace(page, workspace);
     await openEscalasArea(page, "generate");
@@ -157,7 +157,7 @@ test("short-journey pause flexibility requires an explicit scenario choice, surv
     await expect(toggle).toBeVisible();
     await expect(toggle).toBeEnabled({ timeout: 60_000 });
     await expect(toggle).not.toBeChecked();
-    const saving=page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/escalas")&&r.request().postDataJSON()?.action==="SAVE");
+    const saving=page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/escalas/rascunho")&&r.request().postDataJSON()?.action==="SAVE");
     await toggle.check();
     await expect(page.locator('[data-state="saved"]')).toBeVisible();expect((await saving).status()).toBe(200);
     workspace=await page.request.get("/api/escalas?id="+workspace.id).then(r=>r.json());expect(workspace.input.policy.allowShortMealSimulation).toBe(true);
@@ -166,6 +166,6 @@ test("short-journey pause flexibility requires an explicit scenario choice, surv
     expect(generated.proposalInput.policy.maxConsecutiveWorkDays).toBe(5);
     expect(generated.proposalInput.shifts[0].segments).toEqual(input.shifts[0].segments);
     const other=newInput("OUTRA-PAUSA-"+Date.now().toString(36),"Outra simulação","2026-11",42);
-    const second=await page.request.post("/api/escalas",{headers:{origin},data:{action:"CREATE",input:other}});expect(second.status()).toBe(201);const separate:EscalaWorkspace=await second.json();ids.push(separate.id);expect(separate.input.policy.allowShortMealSimulation).not.toBe(true);
+    const second=await page.request.post("/api/escalas/criacao",{headers:{origin},data:{action:"CREATE",input:other}});expect(second.status()).toBe(201);const separate:EscalaWorkspace=await second.json();ids.push(separate.id);expect(separate.input.policy.allowShortMealSimulation).not.toBe(true);
   } finally {for(const id of ids){const workspace:EscalaWorkspace=await page.request.get("/api/escalas?id="+id).then(r=>r.json());expect((await page.request.delete("/api/escalas",{headers:{origin},data:{workspaceId:id,expectedRevision:workspace.revision}})).status()).toBe(200);}}
 });

@@ -1,17 +1,9 @@
 // PERFECT_PDF_FULL32_V2_2
 import type { PdfCompressionProfile } from "./compression-analyzer";
 import { imageSourceDpi, PDF_COMPRESSION_PRESETS } from "./compression-policy";
-import type {
-  PdfCompressionColorMode,
-  PdfCompressionEffectiveOptions,
-  PdfCompressionOptions,
-} from "./compression-types";
+import type { PdfCompressionColorMode, PdfCompressionEffectiveOptions, PdfCompressionOptions } from "./compression-types";
 
-type PdfCompressionStrategy =
-  | "SKIP"
-  | "STRUCTURAL"
-  | "IMAGE_RECOMPRESSION"
-  | "RASTER";
+type PdfCompressionStrategy = "SKIP" | "STRUCTURAL" | "IMAGE_RECOMPRESSION" | "RASTER";
 
 export type PdfCompressionPlan = {
   strategy: PdfCompressionStrategy;
@@ -22,53 +14,30 @@ export type PdfCompressionPlan = {
   preservesSemantics: boolean;
 };
 
-function resolveColorMode(
-  options: PdfCompressionOptions,
-  profile: PdfCompressionProfile | null,
-): PdfCompressionColorMode {
+function resolveColorMode(options: PdfCompressionOptions, profile: PdfCompressionProfile | null): PdfCompressionColorMode {
   if (options.colorMode !== "KEEP_DETECTED") return options.colorMode;
   return profile?.colorMode ?? "COLOR";
 }
 
-function effectiveOptions(
-  options: PdfCompressionOptions,
-  profile: PdfCompressionProfile | null,
-): PdfCompressionEffectiveOptions {
-  const sourceDpi = profile && options.method === "AUTO"
-    ? imageSourceDpi(profile, options.colorMode === "KEEP_DETECTED")
-    : profile?.sourceDpi;
+function effectiveOptions(options: PdfCompressionOptions, profile: PdfCompressionProfile | null): PdfCompressionEffectiveOptions {
+  const sourceDpi = profile && options.method === "AUTO" ? imageSourceDpi(profile, options.colorMode === "KEEP_DETECTED") : profile?.sourceDpi;
   return {
     ...options,
-    dpi:
-      options.method === "LOSSLESS"
-        ? options.dpi
-        : Math.max(72, Math.min(options.dpi, sourceDpi ?? options.dpi)),
+    dpi: options.method === "LOSSLESS" ? options.dpi : Math.max(72, Math.min(options.dpi, sourceDpi ?? options.dpi)),
     colorMode: resolveColorMode(options, profile),
   };
 }
 
 function hasVisualOverride(options: PdfCompressionOptions) {
-  return (
-    options.userOverrides.dpi ||
-    options.userOverrides.colorMode ||
-    options.userOverrides.imageQuality ||
-    options.userOverrides.monochromeThreshold
-  );
+  return options.userOverrides.dpi || options.userOverrides.colorMode || options.userOverrides.imageQuality || options.userOverrides.monochromeThreshold;
 }
 
-function estimatedImageOutputRatio(
-  options: PdfCompressionEffectiveOptions,
-  profile: PdfCompressionProfile,
-) {
+function estimatedImageOutputRatio(options: PdfCompressionEffectiveOptions, profile: PdfCompressionProfile) {
   const sourceDpi = profile.sourceDpi ?? options.dpi;
-  const dpiRatio =
-    sourceDpi > 0
-      ? Math.min(1, (options.dpi / sourceDpi) ** 2)
-      : 1;
+  const dpiRatio = sourceDpi > 0 ? Math.min(1, (options.dpi / sourceDpi) ** 2) : 1;
 
   const encodingRatio =
-    profile.predominantImageEncoding === "FLATE" ||
-    profile.predominantImageEncoding === "OTHER"
+    profile.predominantImageEncoding === "FLATE" || profile.predominantImageEncoding === "OTHER"
       ? 0.62
       : profile.predominantImageEncoding === "JPEG"
         ? options.userOverrides.imageQuality
@@ -85,35 +54,27 @@ function estimatedImageOutputRatio(
       ? 1
       : options.colorMode === "MONOCHROME"
         ? 0.18
-        : options.colorMode === "GRAYSCALE" &&
-            profile.colorMode === "COLOR"
+        : options.colorMode === "GRAYSCALE" && profile.colorMode === "COLOR"
           ? 0.42
           : 1;
 
   return Math.max(0.03, Math.min(1, dpiRatio * encodingRatio * colorRatio));
 }
 
-function expectedSavingsFromRatio(
-  outputRatio: number,
-): PdfCompressionPlan["expectedSavings"] {
+function expectedSavingsFromRatio(outputRatio: number): PdfCompressionPlan["expectedSavings"] {
   if (outputRatio <= 0.55) return "HIGH";
   if (outputRatio <= 0.82) return "MEDIUM";
   if (outputRatio <= 0.97) return "LOW";
   return "NONE";
 }
 
-function perDocumentOptions(
-  options: PdfCompressionOptions,
-  profile: PdfCompressionProfile | null,
-): PdfCompressionOptions {
+function perDocumentOptions(options: PdfCompressionOptions, profile: PdfCompressionProfile | null): PdfCompressionOptions {
   if (options.quality !== "AUTOMATIC") return options;
   const base = PDF_COMPRESSION_PRESETS.BALANCED;
   const overrides = options.userOverrides;
   const method = overrides.method ? options.method : base.method;
   const colorMode = overrides.colorMode ? options.colorMode : base.colorMode;
-  const source = profile && method === "AUTO"
-    ? imageSourceDpi(profile, colorMode === "KEEP_DETECTED")
-    : profile?.sourceDpi;
+  const source = profile && method === "AUTO" ? imageSourceDpi(profile, colorMode === "KEEP_DETECTED") : profile?.sourceDpi;
   const dpi = overrides.dpi ? options.dpi : Math.min(base.dpi, source ?? base.dpi);
   return {
     ...options,
@@ -125,10 +86,7 @@ function perDocumentOptions(
   };
 }
 
-export function planPdfCompression(
-  requestedOptions: PdfCompressionOptions,
-  profile: PdfCompressionProfile | null,
-): PdfCompressionPlan {
+export function planPdfCompression(requestedOptions: PdfCompressionOptions, profile: PdfCompressionProfile | null): PdfCompressionPlan {
   const options = perDocumentOptions(requestedOptions, profile);
   const applied = effectiveOptions(options, profile);
 
@@ -160,13 +118,10 @@ export function planPdfCompression(
     }
     return {
       strategy: "RASTER",
-      reason:
-        "Recompressão visual solicitada explicitamente; este caminho pode achatar estruturas semânticas.",
+      reason: "Recompressão visual solicitada explicitamente; este caminho pode achatar estruturas semânticas.",
       expectedSavings: "MEDIUM",
       // A document-wide grayscale classification can miss small color elements.
-      effectiveOptions: options.colorMode === "KEEP_DETECTED"
-        ? { ...applied, colorMode: "COLOR" }
-        : applied,
+      effectiveOptions: options.colorMode === "KEEP_DETECTED" ? { ...applied, colorMode: "COLOR" } : applied,
       notApplied: [],
       preservesSemantics: false,
     };
@@ -186,20 +141,11 @@ export function planPdfCompression(
   const sourceDpi = imageSourceDpi(profile, options.colorMode === "KEEP_DETECTED") ?? applied.dpi;
   const estimatedOutputRatio = estimatedImageOutputRatio(applied, profile);
   const estimatedSavings = expectedSavingsFromRatio(estimatedOutputRatio);
-  const wantsDpiReduction =
-    applied.dpi < sourceDpi &&
-    (options.userOverrides.dpi ||
-      sourceDpi - applied.dpi >= 30 ||
-      estimatedOutputRatio <= 0.85);
-  const wantsColorChange =
-    options.colorMode !== "KEEP_DETECTED" &&
-    options.colorMode !== profile.colorMode;
+  const wantsDpiReduction = applied.dpi < sourceDpi && (options.userOverrides.dpi || sourceDpi - applied.dpi >= 30 || estimatedOutputRatio <= 0.85);
+  const wantsColorChange = options.colorMode !== "KEEP_DETECTED" && options.colorMode !== profile.colorMode;
   const wantsQualityChange = options.userOverrides.imageQuality;
-  const expensiveEncoding =
-    profile.predominantImageEncoding === "FLATE" ||
-    profile.predominantImageEncoding === "OTHER";
-  const heavyMixedImages =
-    profile.optimizationClass === "MIXED_WITH_HEAVY_IMAGES";
+  const expensiveEncoding = profile.predominantImageEncoding === "FLATE" || profile.predominantImageEncoding === "OTHER";
+  const heavyMixedImages = profile.optimizationClass === "MIXED_WITH_HEAVY_IMAGES";
   const imageWorkRequested =
     wantsDpiReduction ||
     wantsColorChange ||
@@ -209,11 +155,7 @@ export function planPdfCompression(
     heavyMixedImages ||
     estimatedOutputRatio <= 0.88;
 
-  if (
-    profile.alreadyOptimized &&
-    !hasVisualOverride(options) &&
-    !imageWorkRequested
-  ) {
+  if (profile.alreadyOptimized && !hasVisualOverride(options) && !imageWorkRequested) {
     return {
       strategy: "SKIP",
       reason: `O arquivo já está otimizado (${profile.optimizationClass}).`,
@@ -235,10 +177,7 @@ export function planPdfCompression(
     };
   }
 
-  if (
-    profile.contentKind === "SCANNED_OCR" ||
-    profile.contentKind === "MIXED"
-  ) {
+  if (profile.contentKind === "SCANNED_OCR" || profile.contentKind === "MIXED") {
     return {
       strategy: imageWorkRequested ? "IMAGE_RECOMPRESSION" : "STRUCTURAL",
       reason:
@@ -262,8 +201,7 @@ export function planPdfCompression(
           : wantsQualityChange
             ? `Scan com qualidade JPEG ${applied.imageQuality}% via recompressão preservadora.`
             : "Scan possui imagens com codificação recompressível; AUTO preserva estruturas documentais.",
-      expectedSavings:
-        estimatedSavings === "NONE" ? "LOW" : estimatedSavings,
+      expectedSavings: estimatedSavings === "NONE" ? "LOW" : estimatedSavings,
       effectiveOptions: applied,
       notApplied: [],
       preservesSemantics: true,

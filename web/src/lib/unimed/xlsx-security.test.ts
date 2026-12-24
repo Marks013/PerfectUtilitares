@@ -1,9 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import {
-  UnimedXlsxSecurityError,
-  validateUnimedXlsxArchive,
-} from "./xlsx-security";
+import { UnimedXlsxSecurityError, validateUnimedXlsxArchive } from "./xlsx-security";
 
 function workbook(extra: Record<string, Uint8Array> = {}) {
   return Buffer.from(
@@ -31,24 +28,14 @@ describe("Unimed XLSX archive security", () => {
   });
 
   it("rejects invalid signatures and missing workbook structures", () => {
-    expect(() =>
-      validateUnimedXlsxArchive(Buffer.from("not-a-zip")),
-    ).toThrow(UnimedXlsxSecurityError);
+    expect(() => validateUnimedXlsxArchive(Buffer.from("not-a-zip"))).toThrow(UnimedXlsxSecurityError);
 
-    const missing = Buffer.from(
-      zipSync({ "readme.txt": strToU8("not a workbook") }),
-    );
-    expect(() => validateUnimedXlsxArchive(missing)).toThrow(
-      /estruturas obrigatorias|estruturas obrigatórias/,
-    );
+    const missing = Buffer.from(zipSync({ "readme.txt": strToU8("not a workbook") }));
+    expect(() => validateUnimedXlsxArchive(missing)).toThrow(/estruturas obrigatorias|estruturas obrigatórias/);
   });
 
   it("rejects path traversal and suspicious internal paths", () => {
-    expect(() =>
-      validateUnimedXlsxArchive(
-        workbook({ "../outside.xml": strToU8("<xml/>") }),
-      ),
-    ).toThrow(/caminho interno/);
+    expect(() => validateUnimedXlsxArchive(workbook({ "../outside.xml": strToU8("<xml/>") }))).toThrow(/caminho interno/);
   });
 
   it("rejects encrypted central-directory entries", () => {
@@ -56,10 +43,7 @@ describe("Unimed XLSX archive security", () => {
     const centralSignature = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
     const centralOffset = bytes.indexOf(centralSignature);
     expect(centralOffset).toBeGreaterThan(0);
-    bytes.writeUInt16LE(
-      bytes.readUInt16LE(centralOffset + 8) | 0x0001,
-      centralOffset + 8,
-    );
+    bytes.writeUInt16LE(bytes.readUInt16LE(centralOffset + 8) | 0x0001, centralOffset + 8);
 
     expect(() => validateUnimedXlsxArchive(bytes)).toThrow(/criptografado/);
   });

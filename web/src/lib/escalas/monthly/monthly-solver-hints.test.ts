@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { newEmployee, newInput } from "../../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../../components/escalas/workspace/workspace-model";
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { canUseMonthlySolverHints, monthlySolverHints } from "./monthly-solver-hints";
 import { preparedShiftSignature } from "../generation/preparation";
@@ -10,9 +10,15 @@ function fixture() {
   const target = newInput("06", "BIG sintético", "2027-01", 42);
   const start = source.shifts[0];
   const carried = { ...start, id: "novo-id-mesmo-relogio" };
-  const other = { ...carried, id: "outro", segments: start.segments.map(segment => ({
-    ...segment, start: segment.start + 30, end: segment.end + 30,
-  })) };
+  const other = {
+    ...carried,
+    id: "outro",
+    segments: start.segments.map(segment => ({
+      ...segment,
+      start: segment.start + 30,
+      end: segment.end + 30,
+    })),
+  };
   target.shifts = [other, carried];
   const prior = { ...newEmployee(42, start.id), id: "pessoa-dez", registration: "0001", activeFrom: "2025-01-01" };
   const person = { ...prior, id: "pessoa-jan", shiftIds: [other.id, carried.id] };
@@ -21,10 +27,15 @@ function fixture() {
   source.assignments = [
     // Two full weeks with the same clock and one recurrent OFF, but different second days.
     ...["04", "07", "09", "11", "13", "15", "18", "19"].map(date => ({
-      employeeId: prior.id, date: `2026-12-${date}`, kind: "WORK" as const, shiftId: start.id,
+      employeeId: prior.id,
+      date: `2026-12-${date}`,
+      kind: "WORK" as const,
+      shiftId: start.id,
     })),
     ...["03", "10", "12", "16", "17", "26", "31"].map(date => ({
-      employeeId: prior.id, date: `2026-12-${date}`, kind: "OFF" as const,
+      employeeId: prior.id,
+      date: `2026-12-${date}`,
+      kind: "OFF" as const,
     })),
   ];
   const work = (date: string, shiftId = carried.id): EscalaAssignment => ({ employeeId: person.id, date, shiftId, kind: "WORK" });
@@ -89,4 +100,6 @@ describe("previous calendar month solver evidence", () => {
 });
 
 // These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
-beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });
+beforeEach(() => {
+  vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1");
+});

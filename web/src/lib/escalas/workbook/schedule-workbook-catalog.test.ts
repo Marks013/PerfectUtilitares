@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { readWorkbookCatalog } from "./schedule-workbook-catalog";
 import type { TurnoClockMarks } from "../shift-catalog/contracts";
 import { markingKey, minutesClock } from "../shift-catalog/domain";
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
 function catalog() {
-  const findMany = vi.fn().mockResolvedValue([]);
-  const payroll = vi.fn().mockResolvedValue([]);
-  const db = { globalShiftCatalogEntry: { findMany }, escalaPayrollShiftReference: { findMany: payroll } } as unknown as NonNullable<Parameters<typeof readWorkbookCatalog>[1]>;
-  return { findMany, payroll, db };
+  dbFake.reset();
+  return { findMany: dbFake.models.GlobalShiftCatalogEntry.all, payroll: dbFake.models.EscalaPayrollShiftReference.all, db };
 }
 
 describe("conferência de códigos do XLSX em lotes", () => {
@@ -19,40 +21,65 @@ describe("conferência de códigos do XLSX em lotes", () => {
 
   it("reaproveita as marcações exatas e mantém a identificação de códigos arquivados", async () => {
     const { db, findMany } = catalog();
-    const marks: TurnoClockMarks[] = [["08:00", "12:00", "13:00", "17:24"], ["09:00", "13:00", "14:00", "18:24"]];
+    const marks: TurnoClockMarks[] = [
+      ["08:00", "12:00", "13:00", "17:24"],
+      ["09:00", "13:00", "14:00", "18:24"],
+    ];
     findMany.mockResolvedValue([
       { code: 1503, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1104, archivedAt: new Date("2026-12-09") },
       { code: 1504, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: null },
       { code: 1505, firstIn: 481, firstOut: 721, secondIn: 781, secondOut: 1045, archivedAt: null },
     ]);
     const result = await readWorkbookCatalog(new Map(marks.map(marks => [markingKey(marks), marks])), db);
-    expect(result).toEqual(new Map([
-      [markingKey(marks[0]), { code: 1504, archived: false }], [markingKey(marks[1]), { code: 1503, archived: true }],
-    ]));
-    expect(findMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where: { OR: [
-      { firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
-      { firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1104 },
-    ] } }));
+    expect(result).toEqual(
+      new Map([
+        [markingKey(marks[0]), { code: 1504, archived: false }],
+        [markingKey(marks[1]), { code: 1503, archived: true }],
+      ]),
+    );
+    expect(findMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: {
+          OR: [
+            { firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
+            { firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1104 },
+          ],
+        },
+      }),
+    );
   });
 
   it("usa o código da folha de um horário já codificado, mesmo com um 1500+ igual cadastrado antes da lista", async () => {
     const { db, findMany, payroll } = catalog();
-    const marks: TurnoClockMarks[] = [["08:00", "12:00", "14:00", "18:00"], ["08:00", "12:00", "13:00", "17:00"],
-      ["14:00", "17:00", "17:15", "20:05"], ["08:00", "12:00", "13:00", "17:24"]];
-    findMany.mockResolvedValue([{ code: 1504, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: null },
-      { code: 1588, firstIn: 840, firstOut: 1020, secondIn: 1035, secondOut: 1205, archivedAt: null }]);
-    payroll.mockResolvedValue([{ code: 1, markings: "08:00 12:00 14:00 18:00" }, { code: 995, markings: "08:00 12:00 13:00 17:00" },
-      { code: 341, markings: "14:00 17:00 17:15 20:05" }]);
+    const marks: TurnoClockMarks[] = [
+      ["08:00", "12:00", "14:00", "18:00"],
+      ["08:00", "12:00", "13:00", "17:00"],
+      ["14:00", "17:00", "17:15", "20:05"],
+      ["08:00", "12:00", "13:00", "17:24"],
+    ];
+    findMany.mockResolvedValue([
+      { code: 1504, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: null },
+      { code: 1588, firstIn: 840, firstOut: 1020, secondIn: 1035, secondOut: 1205, archivedAt: null },
+    ]);
+    payroll.mockResolvedValue([
+      { code: 1, markings: "08:00 12:00 14:00 18:00" },
+      { code: 995, markings: "08:00 12:00 13:00 17:00" },
+      { code: 341, markings: "14:00 17:00 17:15 20:05" },
+    ]);
     const result = await readWorkbookCatalog(new Map(marks.map(marks => [markingKey(marks), marks])), db);
-    expect(result).toEqual(new Map([
-      [markingKey(marks[0]), { code: 1, archived: false }], [markingKey(marks[1]), { code: 995, archived: false }],
-      [markingKey(marks[2]), { code: 341, archived: false }], [markingKey(marks[3]), { code: 1504, archived: false }],
-    ]));
+    expect(result).toEqual(
+      new Map([
+        [markingKey(marks[0]), { code: 1, archived: false }],
+        [markingKey(marks[1]), { code: 995, archived: false }],
+        [markingKey(marks[2]), { code: 341, archived: false }],
+        [markingKey(marks[3]), { code: 1504, archived: false }],
+      ]),
+    );
     // The payroll list is read first; only clocks without a payroll code go to the 1500+ catalog.
     expect(payroll).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where: { markings: { in: marks.map(item => item.join(" ")) } } }));
-    expect(findMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where: { OR: [
-      { firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
-    ] } }));
+    expect(findMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ where: { OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }] } }),
+    );
   });
 
   it("não usa a referência da folha enquanto ela está em conferência", async () => {
@@ -62,7 +89,9 @@ describe("conferência de códigos do XLSX em lotes", () => {
       const marks: TurnoClockMarks = ["08:00", "12:00", "14:00", "18:00"];
       expect(await readWorkbookCatalog(new Map([[markingKey(marks), marks]]), db)).toEqual(new Map());
       expect(payroll).not.toHaveBeenCalled();
-    } finally { vi.unstubAllEnvs(); }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("confere 251 geometrias em três consultas de tamanho limitado", async () => {

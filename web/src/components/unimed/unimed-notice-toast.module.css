@@ -1,0 +1,13 @@
+/* Entrada do aviso flutuante. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: unimed-notice-in 180ms ease-out;
+  }
+
+  @keyframes unimed-notice-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+  }
+}

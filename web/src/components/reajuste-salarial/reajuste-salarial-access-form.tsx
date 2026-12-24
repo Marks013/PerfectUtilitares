@@ -1,50 +1,25 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type SubmitEvent, useState } from "react";
+import { useForm } from "react-hook-form";
+import { failureMessages, unlockReajuste } from "./reajuste-requests";
 import styles from "./reajuste-salarial.module.css";
 
-export function ReajusteSalarialAccessForm({
-  nextPath,
-}: {
-  nextPath: string;
-}) {
+export function ReajusteSalarialAccessForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  async function unlock(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/reajuste-salarial/access/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as {
-          error?: { message?: string };
-        } | null;
-        setError(
-          response.status >= 500
-            ? "O acesso está indisponível. Tente novamente em instantes ou fale com o administrador."
-            : payload?.error?.message ?? "Não foi possível liberar o módulo. Confira a senha e tente novamente.",
-        );
-        return;
-      }
+  const { register, handleSubmit } = useForm({ defaultValues: { password: "" } });
+  const unlock = useMutation({
+    mutationFn: unlockReajuste,
+    onSuccess: () => {
       router.replace(nextPath);
       router.refresh();
-    } catch {
-      setError("Falha de conexão. Verifique sua internet e tente novamente.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
+    },
+    gcTime: 0,
+  });
+  const submitting = unlock.isPending;
+  const error = unlock.isError ? failureMessages(unlock.error, "Não foi possível liberar o módulo. Confira a senha e tente novamente.")[0] : null;
 
   return (
     <section className={styles.access} aria-labelledby="reajuste-access-title">
@@ -56,17 +31,18 @@ export function ReajusteSalarialAccessForm({
           <h1 className={styles.accessTitle} id="reajuste-access-title">
             Reajuste salarial
           </h1>
-          <p className={styles.description}>
-            Para entrar, use a senha do usuário padrão do módulo Unimed.
-          </p>
+          <p className={styles.description}>Para entrar, use a senha do usuário padrão do módulo Unimed.</p>
         </div>
       </div>
 
-      <form onSubmit={unlock} aria-labelledby="reajuste-access-title" className={styles.accessForm}>
-        <label
-          htmlFor="reajuste-access-password"
-          className="block text-sm font-bold text-app-fg"
-        >
+      <form
+        onSubmit={handleSubmit(({ password }) => {
+          if (!submitting) unlock.mutate(password);
+        })}
+        aria-labelledby="reajuste-access-title"
+        className={styles.accessForm}
+      >
+        <label htmlFor="reajuste-access-password" className="block text-sm font-bold text-app-fg">
           Senha padrão
         </label>
         <input
@@ -75,26 +51,17 @@ export function ReajusteSalarialAccessForm({
           aria-invalid={error ? true : undefined}
           autoComplete="current-password"
           className="app-input w-full"
-          maxLength={72}
-          onChange={(event) => setPassword(event.target.value)}
-          required
           type="password"
-          value={password}
+          {...register("password")}
+          maxLength={72}
+          required
         />
         {error ? (
-          <p
-            id="reajuste-access-error"
-            role="alert"
-            className="rounded-xl border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger"
-          >
+          <p id="reajuste-access-error" role="alert" className="rounded-xl border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
             {error}
           </p>
         ) : null}
-        <button
-          className={styles.action}
-          disabled={submitting}
-          type="submit"
-        >
+        <button className={styles.action} disabled={submitting} type="submit">
           <ShieldCheck className="size-4" aria-hidden="true" />
           {submitting ? "Verificando..." : "Desbloquear módulo"}
         </button>
