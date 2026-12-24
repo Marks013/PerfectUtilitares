@@ -31,15 +31,19 @@ import { emptyWorkbookFields, workbookFailureMessage, type AbsenceReview, type I
 import { WorkbookError, WorkbookRosterNotices } from "./schedule-workbook-notices";
 import { WorkbookPartialChoice } from "./schedule-workbook-partial";
 import { renderWorkbookPreview } from "./schedule-workbook-preview";
+import { WorkbookApplied } from "./schedule-workbook-applied";
 
 export { WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-notices";
 
-type Props = {
+export type ScheduleWorkbookImportProps = {
   workspace: Pick<EscalaWorkspace, "id" | "revision">;
   disabled: boolean;
   onApplied: (saved: EscalaWorkspace) => boolean;
   active?: boolean;
+  onImported?: (applied: AppliedWorkbook) => void;
 };
+
+export type AppliedWorkbook = { revision: number; leftOut: string[] };
 
 const optionalDiagnostics = scheduleWorkbookDiagnosticsSchema.optional();
 const absenceRequestsSchema = scheduleWorkbookAbsenceRequestSchema.array().min(1);
@@ -48,7 +52,7 @@ const REVIEW_TIMEOUT_MS = 30_000;
 const REVIEW_WINDOW_MS = 60_000;
 const AUTOMATIC_REVIEW_LIMIT = 8;
 
-export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true }: Props) {
+export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true, onImported }: ScheduleWorkbookImportProps) {
   const id = useId();
   const request = useRef<{ action: "PREVIEW" | "APPLY"; controller: AbortController } | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -277,7 +281,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             manualClockChoices: [...new Map([...previouslySelected, ...clockChoices.data].map(item => [item.line, item])).values()],
           });
         } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
-          setLeftOut((preview?.missingPeopleWarnings?.general ?? []).map(item => item.title));
+          const missing = (preview?.missingPeopleWarnings?.general ?? []).map(item => item.title);
+          setLeftOut(missing);
           discardPreview();
           setAbsenceReview(undefined);
           setValue("absenceDrafts", {});
@@ -285,7 +290,10 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             setError({
               message: `A planilha foi salva na revisão ${result.workspace.revision}, mas esta tela mudou. Abra o rascunho salvo para conferir; não reaplique o arquivo.`,
             });
-          } else setCompleted(true);
+          } else {
+            setCompleted(true);
+            onImported?.({ revision: result.workspace.revision, leftOut: missing });
+          }
         } else {
           discardPreview();
           setError({ message: workbookFailureMessage(action) });
@@ -315,6 +323,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       identityFor,
       incompleteAbsences,
       onApplied,
+      onImported,
       preview,
       partial,
       removeSavedClocks,
@@ -479,25 +488,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             ) : null}
           </WorkbookError>
         )}
-        {completed && (
-          <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">
-            Planilha aplicada ao rascunho.
-          </p>
-        )}
-        {completed && leftOut.length > 0 && (
-          <div className={styles.stackSmall} role="status">
-            <p>
-              <strong>{leftOut.length === 1 ? "1 colaborador não veio na planilha." : `${leftOut.length} colaboradores não vieram na planilha.`}</strong> As
-              folgas e os horários dessas pessoas ficaram como estavam, inclusive folgas sugeridas pelo sistema. Confira cada uma na grade.
-            </p>
-            <ul className={styles.workbookList}>
-              {leftOut.slice(0, 30).map(title => (
-                <li key={title}>{title}</li>
-              ))}
-            </ul>
-            {leftOut.length > 30 && <p className={styles.muted}>E mais {leftOut.length - 30}.</p>}
-          </div>
-        )}
+        {completed && <WorkbookApplied leftOut={leftOut} />}
         {absenceReview && (
           <WorkbookAbsenceReview
             requests={absenceReview.requests}

@@ -8,7 +8,7 @@ import styles from "../escalas.module.css";
 import { FilesArea, type FilesTab } from "../reports/files-area";
 import filesStyles from "../reports/files-area.module.css";
 import { hasHourReferences } from "../rules/generation-mode-option";
-import { OperationalReports, PeriodReport, ScheduleWorkbookImport, VacationReportDownload } from "../shared/lazy-panels";
+import { OperationalReports, PeriodReport, ScheduleWorkbookArea, VacationReportDownload } from "../shared/lazy-panels";
 import { Publication } from "../review/results";
 import { AreaContent } from "../shared/view-activity";
 import type { Area, Can, EscalasModel } from "./types";
@@ -141,8 +141,8 @@ export function FilesSection(props: {
           importer={
             canImportWorkbook && (
               <section aria-label="Importar planilha de escala">
-                <ScheduleWorkbookImport
-                  key={`${workspace.id}:${workspace.revision}`}
+                <ScheduleWorkbookArea
+                  key={workspace.id}
                   workspace={workspace}
                   active={area === "files"}
                   disabled={!editRoster || model.dirty || Boolean(model.generated || model.conflict)}
