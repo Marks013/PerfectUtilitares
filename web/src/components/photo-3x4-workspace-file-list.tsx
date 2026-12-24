@@ -8,8 +8,10 @@ import { getEditorState, getFileKey } from "./photo-3x4-workspace-model";
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
   Model,
-  "clearFiles" | "editorStates" | "files" | "isBusy" | "processPhotoFile" | "processingFileKey" | "selectedIndex" | "setSelectedIndex" | "singlePhotoMutation"
->;
+  "clearFiles" | "editorStates" | "files" | "isBusy" | "processPhotoFile" | "processingFileKey" | "selectedIndex" | "setSelectedIndex"
+> & {
+  isDownloading: boolean;
+};
 
 function PhotoLotThumbnail({ file }: { file: File }) {
   const [source, setSource] = useState<string>();
@@ -37,7 +39,7 @@ export function PhotoFileList({
   processingFileKey,
   selectedIndex,
   setSelectedIndex,
-  singlePhotoMutation,
+  isDownloading,
 }: Props) {
   return (
     <div className="photo-file-list">
@@ -53,7 +55,7 @@ export function PhotoFileList({
           const fileKey = getFileKey(file);
           const fileState = getEditorState(editorStates, fileKey);
           const hasFaceCrop = fileState.cropMode === "manual" && Boolean(fileState.croppedArea);
-          const isProcessingThisFile = singlePhotoMutation.isPending && processingFileKey === fileKey;
+          const isProcessingThisFile = isDownloading && processingFileKey === fileKey;
           return (
             <div key={fileKey} className={index === selectedIndex ? "photo-file-row photo-file-row--active" : "photo-file-row"}>
               <button

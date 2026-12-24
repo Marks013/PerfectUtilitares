@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { calcularDuracaoEntrada, formatarHorariosEntrada, temTrabalhoNoturno } from "@/lib/jornada/input-format";
+import { JornadaBatchPanel } from "./jornada-batch-panel";
 import { fetchOwnJornadaExceptions, getErrorMessage } from "./jornada-validation-api";
 import {
   AUTO_FORMAT_KEY,
@@ -14,7 +15,8 @@ import {
   schema,
   type ValidationResponse,
 } from "./jornada-validation-form-model";
-import { JornadaValidationFormView } from "./jornada-validation-form-view";
+import { JornadaHistorySection } from "./jornada-validation-form-jornada-history-section";
+import { JornadaDiagnosticPanel, JornadaNightShiftNotice, JornadaValidationFields } from "./jornada-validation-form-sections";
 import { useJornadaHistory } from "./use-jornada-history";
 import { useSessionSignal } from "./use-session-signal";
 
@@ -185,7 +187,59 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
 }
 
 function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJornadaValidationFormController>[0] & { onClear: () => void }) {
-  return <JornadaValidationFormView model={useJornadaValidationFormController(props)} onClear={onClear} />;
+  const {
+    autoFormatar,
+    autoFormatarField,
+    canShowSabado,
+    duracaoPrincipal,
+    duracaoSegundaJornada,
+    form,
+    formatField,
+    hasAccount,
+    history,
+    horariosField,
+    interjornadaAtiva,
+    mutation,
+    sabadoField,
+    segundaJornadaField,
+    signal,
+    submitValidation,
+    temJornadaNoturna,
+  } = useJornadaValidationFormController(props);
+  return (
+    <div className="jornada-studio">
+      <section className="jornada-command" aria-labelledby="jornada-validator-title">
+        <header className="jornada-command__intro">
+          <h1 id="jornada-validator-title">Validar jornada</h1>
+          {temJornadaNoturna ? <JornadaNightShiftNotice /> : null}
+        </header>
+
+        <JornadaValidationFields
+          autoFormatar={autoFormatar}
+          autoFormatarField={autoFormatarField}
+          canShowSabado={canShowSabado}
+          duracaoPrincipal={duracaoPrincipal}
+          duracaoSegundaJornada={duracaoSegundaJornada}
+          errors={form.formState.errors}
+          formatField={formatField}
+          horariosField={horariosField}
+          interjornadaAtiva={interjornadaAtiva}
+          isPending={mutation.isPending}
+          onClear={onClear}
+          onModeChange={interjornada => form.setValue("interjornadaAtiva", interjornada)}
+          onSubmit={form.handleSubmit(submitValidation)}
+          sabadoField={sabadoField}
+          segundaJornadaField={segundaJornadaField}
+        />
+
+        <JornadaDiagnosticPanel data={mutation.data} error={mutation.error} isError={mutation.isError} isPending={mutation.isPending} />
+      </section>
+
+      <JornadaBatchPanel signal={signal} />
+
+      <JornadaHistorySection history={history} hasAccount={hasAccount} validating={mutation.isPending} />
+    </div>
+  );
 }
 
 export function JornadaValidationForm(props: Parameters<typeof useJornadaValidationFormController>[0]) {
