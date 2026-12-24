@@ -115,7 +115,7 @@ export function PhotoOutputPanel({
                 min={1}
                 max={maxBorderWidth}
                 aria-invalid={Boolean(borderError)}
-                aria-describedby={borderError ? "" : undefined}
+                aria-describedby={borderError ? "photo-border-width-error" : undefined}
                 {...form.register("borderWidth", { valueAsNumber: true })}
                 className={textFieldClass}
               />
