@@ -17,7 +17,7 @@ import { GenerateArea } from "./areas/generate-area";
 import { PlanningBar } from "./areas/planning-bar";
 import { StepNavigation } from "./areas/step-navigation";
 import { TeamArea } from "./areas/team-area";
-import type { Area } from "./areas/types";
+import type { Area, AreaPermissions } from "./areas/types";
 import { WorkforceSyncPanel } from "./areas/workforce-sync-panel";
 import { AdjustmentsArea, FilesSection, ReviewArea, RosterArea, ShiftSwap } from "./shared/lazy-areas";
 import { buttonClass } from "./controls";
@@ -299,6 +299,26 @@ export function EscalasWorkspace() {
       Importar arquivo da empresa
     </a>
   ) : undefined;
+  const permissions: AreaPermissions = {
+    can,
+    unrestricted,
+    manageSettings,
+    approvalRevoked,
+    needsWorkforceSync,
+    globalTeam,
+    importTeam,
+    editTeam,
+    editRoster,
+    canSaveDraft,
+    canReadReports,
+    canDefineShifts: catalog.canDefine,
+    canImportCompany,
+    canImportTeam,
+    canImportWorkbook: Boolean(canImportWorkbook),
+    canAddApprovedEmployee,
+    canSwapShift,
+  };
+  const teamSummary = { included, emptyTeamHelp, hasRoster };
   function onBaseChanged() {
     setWorkforceRefresh(previous => previous + 1);
     refreshCurrentDraft();
@@ -419,27 +439,19 @@ export function EscalasWorkspace() {
             workspace={workspace}
             area={area}
             setArea={setArea}
-            can={can}
-            canDefineShifts={catalog.canDefine}
-            canSaveDraft={canSaveDraft}
-            manageSettings={manageSettings}
-            approvalRevoked={approvalRevoked}
-            canImportCompany={canImportCompany}
-            generate={generate}
-            included={included}
-            hasRoster={hasRoster}
-            emptyTeamHelp={emptyTeamHelp}
-            officialFpre136EmployeeIds={officialFpre136EmployeeIds}
-            generateTitle={generateTitle}
-            generateAction={generateAction}
-            onSelectImportedRest={() => {
-              focusAfterModeSelection.current = true;
+            permissions={permissions}
+            team={teamSummary}
+            generation={{
+              allowed: generate,
+              officialFpre136EmployeeIds,
+              title: generateTitle,
+              action: generateAction,
+              onSelectImportedRest: () => {
+                focusAfterModeSelection.current = true;
+              },
             }}
+            discard={{ target: discardTarget, setTarget: setDiscardTarget, button: discardButton, confirm: confirmDiscard }}
             resolve={resolve}
-            discardTarget={discardTarget}
-            setDiscardTarget={setDiscardTarget}
-            discardButton={discardButton}
-            confirmDiscard={confirmDiscard}
           />
 
           {visited.has("team") && (
@@ -448,25 +460,12 @@ export function EscalasWorkspace() {
               input={input}
               workspace={workspace}
               area={area}
-              can={can}
-              unrestricted={unrestricted}
-              manageSettings={manageSettings}
-              importTeam={importTeam}
-              editTeam={editTeam}
-              globalTeam={globalTeam}
-              needsWorkforceSync={needsWorkforceSync}
-              canImportCompany={canImportCompany}
-              canSwapShift={canSwapShift}
-              swapDisabled={swapDisabled}
-              included={included}
-              emptyTeamHelp={emptyTeamHelp}
-              importButton={importButton}
+              permissions={permissions}
+              team={teamSummary}
+              base={{ refreshKey: teamRefresh, onChanged: onBaseChanged, importButton }}
+              training={{ status: trainingStatus, onStatus: setTrainingStatus }}
+              swap={{ editor: swapEditor, disabled: swapDisabled }}
               reviewContext={reviewContext}
-              teamRefresh={teamRefresh}
-              trainingStatus={trainingStatus}
-              onTrainingStatus={setTrainingStatus}
-              onBaseChanged={onBaseChanged}
-              swapEditor={swapEditor}
               resolve={resolve}
             />
           )}
@@ -478,38 +477,23 @@ export function EscalasWorkspace() {
               workspace={workspace}
               area={area}
               setArea={setArea}
+              permissions={permissions}
+              team={teamSummary}
+              view={{ order, setOrder, reviewContext, hoursConsultation, setHoursConsultation }}
+              training={{
+                status: trainingStatus,
+                onStatus: status => {
+                  setTrainingStatus(status);
+                  if (status.phase === "success") refreshCurrentDraft();
+                },
+              }}
+              swap={{ editor: shiftEditor, disabled: swapDisabled, onSwap: (person, date) => setSwap({ id: person.id, date }) }}
+              catalogDisabled={catalogDisabled}
+              resolve={resolve}
               onImportWorkbook={() => {
                 setFilesTab("import");
                 setArea("files");
               }}
-              can={can}
-              unrestricted={unrestricted}
-              globalTeam={globalTeam}
-              editRoster={editRoster}
-              editTeam={editTeam}
-              needsWorkforceSync={needsWorkforceSync}
-              canImportWorkbook={canImportWorkbook}
-              canImportTeam={canImportTeam}
-              canAddApprovedEmployee={canAddApprovedEmployee}
-              canSwapShift={canSwapShift}
-              swapDisabled={swapDisabled}
-              catalogDisabled={catalogDisabled}
-              hasRoster={hasRoster}
-              included={included}
-              emptyTeamHelp={emptyTeamHelp}
-              order={order}
-              setOrder={setOrder}
-              reviewContext={reviewContext}
-              resolve={resolve}
-              trainingStatus={trainingStatus}
-              onTrainingStatus={status => {
-                setTrainingStatus(status);
-                if (status.phase === "success") refreshCurrentDraft();
-              }}
-              hoursConsultation={hoursConsultation}
-              setHoursConsultation={setHoursConsultation}
-              shiftEditor={shiftEditor}
-              onSwap={(person, date) => setSwap({ id: person.id, date })}
               onGlobalAbsenceChanged={() => {
                 setWorkforceRefresh(previous => previous + 1);
                 setTeamRefresh(previous => previous + 1);
@@ -525,22 +509,14 @@ export function EscalasWorkspace() {
               workspace={workspace}
               area={area}
               setArea={setArea}
-              filesTab={filesTab}
-              setFilesTab={setFilesTab}
-              can={can}
+              permissions={permissions}
+              tabs={{ current: filesTab, set: setFilesTab }}
               plans={allowedPlans}
               order={order}
               hasRoster={hasRoster}
-              approvalRevoked={approvalRevoked}
-              canReadReports={canReadReports}
-              canSaveDraft={canSaveDraft}
-              canImportWorkbook={canImportWorkbook}
-              editRoster={editRoster}
               generate={generate}
-              reportBlockedReason={reportBlockedReason}
-              vacationReportBlockedReason={vacationReportBlockedReason}
-              exportInProgress={exportInProgress}
-              onExportStateChange={onExportStateChange}
+              blocked={{ reports: reportBlockedReason, vacationReport: vacationReportBlockedReason }}
+              exports={{ inProgress: exportInProgress, onStateChange: onExportStateChange }}
               onWorkbookImported={saved => latestModel.current.acceptWorkbookImport(workspace, saved)}
             />
           )}
@@ -552,21 +528,18 @@ export function EscalasWorkspace() {
               workspace={workspace}
               area={area}
               setArea={setArea}
-              can={can}
-              manageSettings={manageSettings}
-              canReadReports={canReadReports}
-              canSaveDraft={canSaveDraft}
-              needsWorkforceSync={needsWorkforceSync}
-              approvalRevoked={approvalRevoked}
+              permissions={permissions}
               generate={generate}
               hasRoster={hasRoster}
               order={order}
               exportInProgress={exportInProgress}
-              reviewSection={reviewSection}
-              setReviewSection={setReviewSection}
-              reviewContext={reviewContext}
-              coverageVisited={coverageVisited}
-              onCoverageVisited={() => setCoverageVisited(true)}
+              review={{
+                section: reviewSection,
+                setSection: setReviewSection,
+                context: reviewContext,
+                coverageVisited,
+                onCoverageVisited: () => setCoverageVisited(true),
+              }}
               resolve={resolve}
               onHolidaysApplied={(before, saved) => {
                 const latest = latestModel.current;
@@ -587,12 +560,9 @@ export function EscalasWorkspace() {
               input={input}
               workspace={workspace}
               area={area}
-              unrestricted={unrestricted}
-              canReadReports={canReadReports}
+              permissions={permissions}
               referencesOnly={referencesOnly}
-              adjustments={adjustments}
-              shownAdjustment={shownAdjustment}
-              setAdjustment={setAdjustment}
+              subjects={{ options: adjustments, shown: shownAdjustment, show: setAdjustment }}
               reviewContext={reviewContext}
             />
           )}

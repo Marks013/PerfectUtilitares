@@ -6,7 +6,7 @@ import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import { isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/calendar/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
-import type { EscalaInput, EscalaWorkspace, WeeklyHours } from "@/lib/escalas/types";
+import type { WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass } from "../controls";
 import generateStyles from "./generate-area.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
@@ -19,61 +19,39 @@ import { StoreClosingOption } from "../holidays/store-closing-option";
 import type { ReviewTarget } from "../review/review-target";
 import { AreaContent } from "../shared/view-activity";
 import { changeBranchWeeklyHours, clock, weeklyHoursOptions } from "../workspace/workspace-model";
-import type { Area, Can, EscalasModel } from "./types";
+import type { Area, AreaPermissions, AreaPlan, AreaTeamSummary } from "./types";
 import { Button } from "@/components/ui/button";
 
-export function GenerateArea(props: {
-  model: EscalasModel;
-  input: EscalaInput;
-  workspace: EscalaWorkspace;
-  area: Area;
+export function GenerateArea({
+  model,
+  input,
+  workspace,
+  area,
+  setArea,
+  permissions: { can, canDefineShifts, canSaveDraft, manageSettings, approvalRevoked, canImportCompany },
+  team: { hasRoster, included, emptyTeamHelp },
+  generation: { allowed, officialFpre136EmployeeIds, title, action, onSelectImportedRest },
+  discard,
+  resolve,
+}: AreaPlan & {
   setArea: (area: Area) => void;
-  can: Can;
-  canDefineShifts: boolean;
-  canSaveDraft: boolean;
-  manageSettings: boolean;
-  approvalRevoked: boolean;
-  canImportCompany: boolean;
-  generate: boolean;
-  included: number;
-  hasRoster: boolean;
-  emptyTeamHelp: string;
-  officialFpre136EmployeeIds: readonly string[] | undefined;
-  generateTitle: RefObject<HTMLHeadingElement | null>;
-  generateAction: RefObject<HTMLButtonElement | null>;
-  onSelectImportedRest: () => void;
+  permissions: Pick<AreaPermissions, "can" | "canDefineShifts" | "canSaveDraft" | "manageSettings" | "approvalRevoked" | "canImportCompany">;
+  team: AreaTeamSummary;
+  generation: {
+    allowed: boolean;
+    officialFpre136EmployeeIds: readonly string[] | undefined;
+    title: RefObject<HTMLHeadingElement | null>;
+    action: RefObject<HTMLButtonElement | null>;
+    onSelectImportedRest: () => void;
+  };
+  discard: {
+    target: { id: string; revision: number } | null;
+    setTarget: (target: { id: string; revision: number } | null) => void;
+    button: RefObject<HTMLButtonElement | null>;
+    confirm: () => void;
+  };
   resolve: (target: ReviewTarget) => void;
-  discardTarget: { id: string; revision: number } | null;
-  setDiscardTarget: (target: { id: string; revision: number } | null) => void;
-  discardButton: RefObject<HTMLButtonElement | null>;
-  confirmDiscard: () => void;
 }) {
-  const {
-    model,
-    input,
-    workspace,
-    area,
-    setArea,
-    can,
-    canDefineShifts,
-    canSaveDraft,
-    manageSettings,
-    approvalRevoked,
-    canImportCompany,
-    generate,
-    included,
-    hasRoster,
-    emptyTeamHelp,
-    officialFpre136EmployeeIds,
-    generateTitle,
-    generateAction,
-    onSelectImportedRest,
-    resolve,
-    discardTarget,
-    setDiscardTarget,
-    discardButton,
-    confirmDiscard,
-  } = props;
   const { readOnlyDraft } = model;
   const activeDates = operationalDates(input);
   const importedClocksActive = fpre136ClockPolicy(input, officialFpre136EmployeeIds).preserveAll;
@@ -99,7 +77,7 @@ export function GenerateArea(props: {
     >
       <AreaContent active={area === "generate"}>
         <div>
-          <h2 id="escala-generate-title" ref={generateTitle} tabIndex={-1} className={textStyles.sectionTitle}>
+          <h2 id="escala-generate-title" ref={title} tabIndex={-1} className={textStyles.sectionTitle}>
             Monte uma proposta para conferir
           </h2>
         </div>
@@ -161,14 +139,7 @@ export function GenerateArea(props: {
               </Button>
             )}
             {!importedHoursOnly && (
-              <Button
-                id="escala-generate-action"
-                ref={generateAction}
-                type="button"
-                variant="primary"
-                disabled={!generate || included === 0}
-                onClick={model.generate}
-              >
+              <Button id="escala-generate-action" ref={action} type="button" variant="primary" disabled={!allowed || included === 0} onClick={model.generate}>
                 {model.busy
                   ? "Processando…"
                   : fixedWeekend
@@ -196,17 +167,17 @@ export function GenerateArea(props: {
             </p>
             <div className={layoutStyles.actions}>
               <Button
-                ref={discardButton}
+                ref={discard.button}
                 type="button"
                 disabled={Boolean(model.busy) || model.saveState === "saving"}
-                aria-expanded={discardTarget?.id === workspace.id && discardTarget.revision === workspace.revision}
+                aria-expanded={discard.target?.id === workspace.id && discard.target.revision === workspace.revision}
                 aria-controls="escala-confirm-discard"
-                onClick={() => setDiscardTarget({ id: workspace.id, revision: workspace.revision })}
+                onClick={() => discard.setTarget({ id: workspace.id, revision: workspace.revision })}
               >
                 Descartar alterações locais
               </Button>
             </div>
-            {discardTarget?.id === workspace.id && discardTarget.revision === workspace.revision && (
+            {discard.target?.id === workspace.id && discard.target.revision === workspace.revision && (
               <fieldset id="escala-confirm-discard" className={`${layoutStyles.stackSmall} min-w-0 border-0 p-0`}>
                 <legend className="sr-only">Confirmar descarte das alterações locais</legend>
                 <p>
@@ -217,13 +188,13 @@ export function GenerateArea(props: {
                   <Button
                     type="button"
                     onClick={() => {
-                      setDiscardTarget(null);
-                      discardButton.current?.focus();
+                      discard.setTarget(null);
+                      discard.button.current?.focus();
                     }}
                   >
                     Manter alterações locais
                   </Button>
-                  <Button type="button" disabled={Boolean(model.busy) || model.saveState === "saving"} onClick={confirmDiscard}>
+                  <Button type="button" disabled={Boolean(model.busy) || model.saveState === "saving"} onClick={discard.confirm}>
                     Confirmar descarte e carregar revisão salva
                   </Button>
                 </div>

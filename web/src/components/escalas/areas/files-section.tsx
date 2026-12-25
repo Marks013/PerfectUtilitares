@@ -2,7 +2,7 @@
 
 import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
-import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
@@ -12,56 +12,35 @@ import { hasHourReferences } from "../rules/generation-mode-option";
 import { OperationalReports, PeriodReport, ScheduleWorkbookArea, VacationReportDownload } from "../shared/lazy-panels";
 import { Publication } from "../review/results";
 import { AreaContent } from "../shared/view-activity";
-import type { Area, Can, EscalasModel } from "./types";
+import type { Area, AreaPermissions, AreaPlan } from "./types";
 
-export function FilesSection(props: {
-  model: EscalasModel;
-  input: EscalaInput;
-  workspace: EscalaWorkspace;
-  area: Area;
+export function FilesSection({
+  model,
+  input,
+  workspace,
+  area,
+  setArea,
+  permissions: { can, approvalRevoked, canReadReports, canSaveDraft, canImportWorkbook, editRoster },
+  tabs,
+  plans,
+  order,
+  hasRoster,
+  generate,
+  blocked,
+  exports,
+  onWorkbookImported,
+}: AreaPlan & {
   setArea: (area: Area) => void;
-  filesTab: FilesTab;
-  setFilesTab: (tab: FilesTab) => void;
-  can: Can;
+  permissions: Pick<AreaPermissions, "can" | "approvalRevoked" | "canReadReports" | "canSaveDraft" | "canImportWorkbook" | "editRoster">;
+  tabs: { current: FilesTab; set: (tab: FilesTab) => void };
   plans: readonly WorkspaceSummary[];
   order: EscalaDisplayOrder;
   hasRoster: boolean;
-  approvalRevoked: boolean;
-  canReadReports: boolean;
-  canSaveDraft: boolean;
-  canImportWorkbook: boolean;
-  editRoster: boolean;
   generate: boolean;
-  reportBlockedReason: string | undefined;
-  vacationReportBlockedReason: string | undefined;
-  exportInProgress: boolean;
-  onExportStateChange: (request: symbol, active: boolean) => void;
+  blocked: { reports: string | undefined; vacationReport: string | undefined };
+  exports: { inProgress: boolean; onStateChange: (request: symbol, active: boolean) => void };
   onWorkbookImported: (saved: EscalaWorkspace) => boolean;
 }) {
-  const {
-    model,
-    input,
-    workspace,
-    area,
-    setArea,
-    filesTab,
-    setFilesTab,
-    can,
-    plans,
-    order,
-    hasRoster,
-    approvalRevoked,
-    canReadReports,
-    canSaveDraft,
-    canImportWorkbook,
-    editRoster,
-    generate,
-    reportBlockedReason,
-    vacationReportBlockedReason,
-    exportInProgress,
-    onExportStateChange,
-    onWorkbookImported,
-  } = props;
   const generationMode = input.generationMode ?? "DAYS_AND_HOURS";
   const referencesOnly = isHoursReferenceOnly(input);
   return (
@@ -77,8 +56,8 @@ export function FilesSection(props: {
           Arquivos da escala
         </h2>
         <FilesArea
-          tab={filesTab}
-          onTab={setFilesTab}
+          tab={tabs.current}
+          onTab={tabs.set}
           downloads={
             <>
               {(hasRoster || (referencesOnly && hasHourReferences(input)) || workspace.status === "PUBLISHED") && !approvalRevoked && (
@@ -91,7 +70,7 @@ export function FilesSection(props: {
                   validation={model.validation}
                   dirty={model.dirty}
                   outdated={model.outdated}
-                  busy={Boolean(model.busy || model.recovery || exportInProgress)}
+                  busy={Boolean(model.busy || model.recovery || exports.inProgress)}
                   onPublish={model.publish}
                   onRegenerate={generate ? () => setArea("generate") : undefined}
                   onPrepare={model.flushDraft}
@@ -99,7 +78,7 @@ export function FilesSection(props: {
                   candidatePending={Boolean(model.generated)}
                   canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)}
                   onUseCandidate={model.applyGenerated}
-                  onExportStateChange={onExportStateChange}
+                  onExportStateChange={exports.onStateChange}
                 />
               )}
               {(can("export.schedule.pdf") || (!approvalRevoked && (canReadReports || can("export.schedule.xlsx")))) && (
@@ -112,7 +91,7 @@ export function FilesSection(props: {
                       <VacationReportDownload
                         key={workspace.id}
                         workspace={workspace}
-                        blockedReason={vacationReportBlockedReason}
+                        blockedReason={blocked.vacationReport}
                         isCurrent={model.isCurrentRevision}
                       />
                     )}
@@ -120,7 +99,7 @@ export function FilesSection(props: {
                       <OperationalReports
                         key={`operational:${workspace.id}:${workspace.revision}`}
                         workspace={workspace}
-                        blockedReason={reportBlockedReason}
+                        blockedReason={blocked.reports}
                         canUpdateTeam={canSaveDraft}
                         workforceUpdateInWorkspace
                       />
@@ -130,8 +109,8 @@ export function FilesSection(props: {
                         key={`period:${workspace.id}`}
                         workspace={workspace}
                         plans={plans}
-                        disabled={Boolean(reportBlockedReason)}
-                        onExportStateChange={onExportStateChange}
+                        disabled={Boolean(blocked.reports)}
+                        onExportStateChange={exports.onStateChange}
                       />
                     )}
                   </div>

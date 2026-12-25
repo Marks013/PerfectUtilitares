@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
-import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaEmployee } from "@/lib/escalas/types";
 import { panelClass } from "../controls";
 import editorStyles from "../roster/roster-editor.module.css";
 import buttonsStyles from "@/components/ui/button.module.css";
@@ -17,51 +17,16 @@ import { Roster } from "../roster/roster";
 import { TrainingRosterNotice } from "../workforce/training-roster-notice";
 import type { ReviewTarget } from "../review/review-target";
 import { AreaContent } from "../shared/view-activity";
-import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
-import type { Area, Can, EscalasModel } from "./types";
+import type { Area, AreaPermissions, AreaPlan, AreaTeamSummary, AreaTraining } from "./types";
 import { Button } from "@/components/ui/button";
 
-export function RosterArea(props: {
-  model: EscalasModel;
-  input: EscalaInput;
-  workspace: EscalaWorkspace;
-  area: Area;
-  setArea: (area: Area) => void;
-  onImportWorkbook: () => void;
-  can: Can;
-  unrestricted: boolean;
-  globalTeam: boolean;
-  editRoster: boolean;
-  editTeam: boolean;
-  needsWorkforceSync: boolean;
-  canImportWorkbook: boolean;
-  canImportTeam: boolean;
-  canAddApprovedEmployee: boolean;
-  canSwapShift: boolean;
-  swapDisabled: boolean;
-  catalogDisabled: boolean;
-  hasRoster: boolean;
-  included: number;
-  emptyTeamHelp: string;
-  order: EscalaDisplayOrder;
-  setOrder: (order: EscalaDisplayOrder) => void;
-  reviewContext: EscalaRecoveryRequest | null;
-  resolve: (target: ReviewTarget, context?: { employeeId: string }) => void;
-  trainingStatus: WorkforceTrainingStatus | undefined;
-  onTrainingStatus: (status: WorkforceTrainingStatus) => void;
-  hoursConsultation: { workspaceId: string; date: string } | null;
-  setHoursConsultation: (value: { workspaceId: string; date: string }) => void;
-  shiftEditor: ReactNode;
-  onSwap: (person: EscalaEmployee, date: string) => void;
-  onGlobalAbsenceChanged: () => void;
-}) {
-  const {
-    model,
-    input,
-    workspace,
-    area,
-    setArea,
-    onImportWorkbook,
+export function RosterArea({
+  model,
+  input,
+  workspace,
+  area,
+  setArea,
+  permissions: {
     can,
     unrestricted,
     globalTeam,
@@ -72,23 +37,45 @@ export function RosterArea(props: {
     canImportTeam,
     canAddApprovedEmployee,
     canSwapShift,
-    swapDisabled,
-    catalogDisabled,
-    hasRoster,
-    included,
-    emptyTeamHelp,
-    order,
-    setOrder,
-    reviewContext,
-    resolve,
-    trainingStatus,
-    onTrainingStatus,
-    hoursConsultation,
-    setHoursConsultation,
-    shiftEditor,
-    onSwap,
-    onGlobalAbsenceChanged,
-  } = props;
+  },
+  team: { hasRoster, included, emptyTeamHelp },
+  view: { order, setOrder, reviewContext, hoursConsultation, setHoursConsultation },
+  training,
+  swap,
+  catalogDisabled,
+  resolve,
+  onImportWorkbook,
+  onGlobalAbsenceChanged,
+}: AreaPlan & {
+  setArea: (area: Area) => void;
+  permissions: Pick<
+    AreaPermissions,
+    | "can"
+    | "unrestricted"
+    | "globalTeam"
+    | "editRoster"
+    | "editTeam"
+    | "needsWorkforceSync"
+    | "canImportWorkbook"
+    | "canImportTeam"
+    | "canAddApprovedEmployee"
+    | "canSwapShift"
+  >;
+  team: AreaTeamSummary;
+  view: {
+    order: EscalaDisplayOrder;
+    setOrder: (order: EscalaDisplayOrder) => void;
+    reviewContext: EscalaRecoveryRequest | null;
+    hoursConsultation: { workspaceId: string; date: string } | null;
+    setHoursConsultation: (value: { workspaceId: string; date: string }) => void;
+  };
+  training: AreaTraining;
+  swap: { editor: ReactNode; disabled: boolean; onSwap: (person: EscalaEmployee, date: string) => void };
+  catalogDisabled: boolean;
+  resolve: (target: ReviewTarget, context?: { employeeId: string }) => void;
+  onImportWorkbook: () => void;
+  onGlobalAbsenceChanged: () => void;
+}) {
   const generationMode = input.generationMode ?? "DAYS_AND_HOURS";
   const rosterActive = area === "roster" || area === "hours";
   const rosterMode = area === "hours" ? "hours" : "rest";
@@ -135,9 +122,9 @@ export function RosterArea(props: {
           key={`${workspace.id}:${workspace.revision}`}
           input={input}
           canManage={unrestricted && workspace.status === "DRAFT"}
-          disabled={Boolean(catalogDisabled || model.conflict || model.pendingOpen || trainingStatus?.phase === "pending")}
+          disabled={Boolean(catalogDisabled || model.conflict || model.pendingOpen || training.status?.phase === "pending")}
           onTrainingStatus={status => {
-            onTrainingStatus(status);
+            training.onStatus(status);
           }}
         />
         <div id="escala-roster" tabIndex={-1} className={layoutStyles.stackSmall}>
@@ -148,7 +135,7 @@ export function RosterArea(props: {
               {model.generated ? " · a candidata acima ainda não foi aplicada" : ""}.
             </p>
           )}
-          <div className={shiftEditor ? editorStyles.editorColumns : layoutStyles.stackSmall}>
+          <div className={swap.editor ? editorStyles.editorColumns : layoutStyles.stackSmall}>
             {referencesOnly && hasHourReferences(input) ? (
               <HoursReferencePreview input={input} />
             ) : hasRoster ? (
@@ -173,8 +160,8 @@ export function RosterArea(props: {
                 canUnlock={can("workspace.unlock")}
                 onUndo={model.undoRoster}
                 onChange={model.update}
-                swapDisabled={swapDisabled}
-                onSwap={canSwapShift ? onSwap : undefined}
+                swapDisabled={swap.disabled}
+                onSwap={canSwapShift ? swap.onSwap : undefined}
                 changeAbsence={model.changeAbsence}
                 legacyAbsenceDays={workspace.workforce?.legacyAbsenceDays}
                 workspaceId={workspace.id}
@@ -197,7 +184,7 @@ export function RosterArea(props: {
                 </div>
               )
             )}
-            {shiftEditor}
+            {swap.editor}
           </div>
         </div>
       </AreaContent>
