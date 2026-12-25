@@ -13,8 +13,8 @@ import {
   sumDurations,
   type ValidationResponse,
 } from "./jornada-validation-form-model";
-import controlStyles from "./jornada/controls.module.css";
-import validationStyles from "./jornada/validation.module.css";
+import controlStyles from "./controls.module.css";
+import validationStyles from "./validation.module.css";
 
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 

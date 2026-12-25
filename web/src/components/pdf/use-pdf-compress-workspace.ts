@@ -9,7 +9,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { deriveCompressionRecommendation, type CompressionColorMode, type PdfCompressionAnalysis } from "@/lib/pdf/client-compression-analysis";
 import { MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
 import { analyzeCompressionFiles, mapClientWithConcurrency } from "./pdf-compress-analysis";
-import { triggerDownload } from "../download-blob";
+import { triggerDownload } from "../shared/download-blob";
 import {
   applyCompressionSettingsPatch,
   type CompressionQuality,

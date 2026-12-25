@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { type JornadaResult, splitMessage } from "./jornada-validation-form-model";
-import resultStyles from "./jornada/result-card.module.css";
+import resultStyles from "./result-card.module.css";
 
 function ResultDetails({ result, intervalLabel = "Intervalo" }: { result: JornadaResult; intervalLabel?: string }) {
   const details = [

@@ -2,14 +2,14 @@
 
 import { MailPlus } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { SidePanel } from "./admin/side-panel";
+import { SidePanel } from "../side-panel";
 import type { UsersManagerProps } from "./users-manager-model";
 import { useUsersManager } from "./use-users-manager";
 import { UserInvitationForm, UserInvitationHistory } from "./users-manager-invitations";
 import { ManagedUsersList } from "./users-manager-list";
 import { ManagedUserEditForm } from "./users-manager-edit-form";
 import { ManagedTenantsForm } from "./users-manager-tenants";
-import styles from "./portal-admin.module.css";
+import styles from "../portal-admin.module.css";
 import { Button } from "@/components/ui/button";
 
 const tabs = [

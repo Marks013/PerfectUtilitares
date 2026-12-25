@@ -5,9 +5,9 @@ import { PhotoFileList } from "./photo-3x4-workspace-file-list";
 import { PhotoOutputPanel } from "./photo-3x4-workspace-output-panel";
 import { PhotoPreviewStage } from "./photo-3x4-workspace-preview-stage";
 import { PhotoCurrentFile, PhotoEditorControls, PhotoUploadHeader, PhotoWorkProgress } from "./photo-3x4-workspace-workbench";
-import previewStyles from "./photo-3x4/preview-stage.module.css";
-import studioStyles from "./photo-3x4/studio.module.css";
-import workbenchStyles from "./photo-3x4/workbench.module.css";
+import previewStyles from "./preview-stage.module.css";
+import studioStyles from "./studio.module.css";
+import workbenchStyles from "./workbench.module.css";
 import { usePhoto3x4WorkspaceController } from "./use-photo-3x4-workspace";
 
 export function Photo3x4Workspace(props: Parameters<typeof usePhoto3x4WorkspaceController>[0]) {

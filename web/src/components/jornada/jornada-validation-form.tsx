@@ -4,7 +4,7 @@ import { useState } from "react";
 import { JornadaBatchPanel } from "./jornada-batch-panel";
 import { JornadaHistorySection } from "./jornada-validation-form-jornada-history-section";
 import { JornadaDiagnosticPanel, JornadaNightShiftNotice, JornadaValidationFields } from "./jornada-validation-form-sections";
-import validationStyles from "./jornada/validation.module.css";
+import validationStyles from "./validation.module.css";
 import { useJornadaValidationFormController } from "./use-jornada-validation-form";
 
 function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJornadaValidationFormController>[0] & { onClear: () => void }) {

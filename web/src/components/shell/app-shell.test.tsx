@@ -24,7 +24,7 @@ vi.mock("@/app/login/actions", () => ({
   logoutAction: vi.fn(),
 }));
 
-vi.mock("@/components/theme-toggle", () => ({
+vi.mock("./theme-toggle", () => ({
   ThemeToggle: () => <button type="button">Tema</button>,
 }));
 

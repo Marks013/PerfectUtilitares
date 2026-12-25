@@ -14,7 +14,7 @@ import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 import { getImageBatchCapacityError, MAX_JPG_TO_PDF_IMAGES } from "./images-to-pdf-workspace-model";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
-import { triggerDownload } from "../download-blob";
+import { triggerDownload } from "../shared/download-blob";
 import { readApiError } from "./pdf-client";
 import { usePdfRun } from "./use-pdf-run";
 import imagesStyles from "./styles/images-to-pdf.module.css";

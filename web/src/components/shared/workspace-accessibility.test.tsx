@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { JornadaValidationFields } from "./jornada-validation-form-sections";
-import { PhotoOutputPanel } from "./photo-3x4-workspace-output-panel";
+import { JornadaValidationFields } from "../jornada/jornada-validation-form-sections";
+import { PhotoOutputPanel } from "../photo-3x4/photo-3x4-workspace-output-panel";
 
 type Props = { children?: ReactNode; [key: string]: unknown };
 

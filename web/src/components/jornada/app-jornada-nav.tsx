@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import navigationStyles from "./jornada/navigation.module.css";
+import navigationStyles from "./navigation.module.css";
 
 type JornadaNavItem = {
   href: string;

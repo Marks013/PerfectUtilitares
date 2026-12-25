@@ -2,10 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import NotFound from "@/app/not-found";
 import { renderWithQueries } from "@/components/escalas/access-test-support";
-import { AccountProfilePanel } from "./account-profile-panel";
-import { JornadaHistoryTable } from "./jornada-history-table";
-import { JornadaRulesManager } from "./jornada-rules-manager";
-import { ReajusteSalarialWorkspace } from "./reajuste-salarial/reajuste-salarial-workspace";
+import { AccountProfilePanel } from "../account/account-profile-panel";
+import { JornadaHistoryTable } from "../jornada/jornada-history-table";
+import { JornadaRulesManager } from "../jornada/jornada-rules-manager";
+import { ReajusteSalarialWorkspace } from "../reajuste-salarial/reajuste-salarial-workspace";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, replace: () => undefined, push: () => undefined }) }));
 // O formulário de senha já chega com erro; os demais usam o react-hook-form de verdade.

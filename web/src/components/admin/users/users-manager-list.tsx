@@ -16,7 +16,7 @@ import {
 import { userStatusClass, userStatusLabel, type UsersManagerProps } from "./users-manager-model";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { UsersManagerState } from "./use-users-manager";
-import styles from "./portal-admin.module.css";
+import styles from "../portal-admin.module.css";
 import { Button } from "@/components/ui/button";
 
 export function ManagedUsersList({

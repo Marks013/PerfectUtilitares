@@ -1,1 +1,1 @@
-export { downloadBlob } from "../download-blob";
+export { downloadBlob } from "../shared/download-blob";

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { UsersManagerProps } from "@/components/users-manager-model";
+import type { UsersManagerProps } from "@/components/admin/users/users-manager-model";
 import { dbFake } from "@/test/db-fake";
 import UsuariosPage from "./page";
 
@@ -17,8 +17,8 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/app/providers", () => ({ Providers: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/components/user-usage-panel", () => ({ UserUsagePanel: () => null }));
-vi.mock("@/components/users-manager", () => ({
+vi.mock("@/components/admin/users/user-usage-panel", () => ({ UserUsagePanel: () => null }));
+vi.mock("@/components/admin/users/users-manager", () => ({
   UsersManager: ({ usage: _usage, ...props }: UsersManagerProps & { usage: ReactNode }) => {
     mocks.manager(props);
     return <section aria-label="Gerenciar usuários">{props.initialUsers.length}</section>;

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Script from "next/script";
 import "./globals.css";
-import { WebVitalsReporter } from "@/components/web-vitals-reporter";
+import { WebVitalsReporter } from "@/components/site/web-vitals-reporter";
 import { getSiteUrl, SITE_NAME } from "@/lib/seo";
 
 export const metadata: Metadata = {

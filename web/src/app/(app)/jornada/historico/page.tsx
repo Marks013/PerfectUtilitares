@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { JornadaHistoryTable } from "@/components/jornada-history-table";
+import { JornadaHistoryTable } from "@/components/jornada/jornada-history-table";
 import { all, db, or } from "@/lib/db";
 import { textFieldClass } from "@/components/ui/classes";
 import { LabelField } from "@/components/ui/field";

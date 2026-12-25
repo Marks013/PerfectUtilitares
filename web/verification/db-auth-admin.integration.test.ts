@@ -38,8 +38,8 @@ const harness = vi.hoisted(() => {
 });
 vi.mock("@/auth", () => ({ auth: async () => ({ user: harness.actor }) }));
 vi.mock("@/app/providers", () => ({ Providers: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/components/users-manager", () => ({ UsersManager: harness.manager }));
-vi.mock("@/components/user-usage-panel", () => ({ UserUsagePanel: () => null }));
+vi.mock("@/components/admin/users/users-manager", () => ({ UsersManager: harness.manager }));
+vi.mock("@/components/admin/users/user-usage-panel", () => ({ UserUsagePanel: () => null }));
 vi.mock("bcryptjs", async importOriginal => {
   const original = await importOriginal<typeof import("bcryptjs")>();
   return {

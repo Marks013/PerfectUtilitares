@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { JsonLd } from "@/components/json-ld";
+import { JsonLd } from "@/components/site/json-ld";
 import { PdfCompressWorkspace } from "@/components/pdf/pdf-compress-workspace";
-import { PublicToolGuide } from "@/components/public-tool-guide";
+import { PublicToolGuide } from "@/components/site/public-tool-guide";
 import { buildPublicMetadata, buildWebApplicationJsonLd } from "@/lib/seo";
 
 const title = "Comprimir PDF Online | PerfectUtilitares";

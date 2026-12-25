@@ -7,7 +7,7 @@ import { OPERATIONAL_REPORT_SECTION_LABELS, reportDateRequired, type Operational
 import { isPeriodReportDaySection, PERIOD_REPORT_PATH } from "@/lib/escalas/reports/period-report-contract";
 import type { EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { downloadBlob } from "../../download-blob";
+import { downloadBlob } from "@/components/shared/download-blob";
 import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "../access-context";
 import { Check, controlClass, Field, panelClass } from "../controls";
 import { parseSavedWorkspace } from "../plan/draft-persistence";

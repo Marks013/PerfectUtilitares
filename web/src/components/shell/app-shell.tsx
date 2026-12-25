@@ -2,9 +2,9 @@ import { LogIn, LogOut } from "lucide-react";
 import Link from "next/link";
 import { logoutAction } from "@/app/login/actions";
 import { auth } from "@/auth";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { AppNavigation } from "@/components/app-navigation";
-import { AppNavLink } from "@/components/app-nav-link";
+import { ThemeToggle } from "./theme-toggle";
+import { AppNavigation } from "./app-navigation";
+import { AppNavLink } from "./app-nav-link";
 import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 import styles from "./app-shell.module.css";
 

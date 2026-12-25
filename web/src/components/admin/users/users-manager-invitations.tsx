@@ -4,7 +4,7 @@ import { MailPlus, CheckCircle2, Copy } from "lucide-react";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { getFormErrorMessages, formatDate } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
-import styles from "./portal-admin.module.css";
+import styles from "../portal-admin.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 import { Button } from "@/components/ui/button";
 import { LabelField } from "@/components/ui/field";

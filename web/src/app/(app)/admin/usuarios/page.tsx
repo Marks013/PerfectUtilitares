@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
-import { UsersManager } from "@/components/users-manager";
-import { UserUsagePanel } from "@/components/user-usage-panel";
-import styles from "@/components/portal-admin.module.css";
+import { UsersManager } from "@/components/admin/users/users-manager";
+import { UserUsagePanel } from "@/components/admin/users/user-usage-panel";
+import styles from "@/components/admin/portal-admin.module.css";
 import { adminUserPage, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
 import { invitationHistory } from "@/lib/auth/invitation-retention";
 import { db } from "@/lib/db";

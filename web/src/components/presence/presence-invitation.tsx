@@ -4,7 +4,7 @@ import { Check, ExternalLink, Gift, LoaderCircle, MessageCircle, Minus, Plus, Re
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { hasInvitationWhatsApp, invitationWhatsAppUrl, readSavedAttendance } from "./invitation-actions-model";
 import { invitationGiftGroups } from "./invitation-gifts";
 import { InvitationCard, invitationAccents, invitationDate } from "./invitation-card";

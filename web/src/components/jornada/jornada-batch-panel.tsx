@@ -5,9 +5,9 @@ import { Download, FileSpreadsheet, Loader2, TableProperties, Upload } from "luc
 import { useForm, useWatch } from "react-hook-form";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { downloadBatchReportPdf, validateBatchSpreadsheet } from "./jornada-validation-api";
-import batchStyles from "./jornada/batch-panel.module.css";
-import controlStyles from "./jornada/controls.module.css";
-import resultStyles from "./jornada/result-card.module.css";
+import batchStyles from "./batch-panel.module.css";
+import controlStyles from "./controls.module.css";
+import resultStyles from "./result-card.module.css";
 
 type BatchForm = {
   arquivo: FileList | null;

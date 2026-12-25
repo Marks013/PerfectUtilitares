@@ -1,6 +1,6 @@
 "use client";
 
-import { downloadBlob } from "./download-blob";
+import { downloadBlob } from "../shared/download-blob";
 import type { Area, MediaSize, Size } from "react-easy-crop";
 import { PHOTO_DEFAULTS, type PhotoSettings } from "@/lib/photos/schema";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";

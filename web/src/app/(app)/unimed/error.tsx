@@ -1,6 +1,6 @@
 "use client";
 
-import { RouteErrorPanel } from "@/components/route-error-panel";
+import { RouteErrorPanel } from "@/components/site/route-error-panel";
 
 export default function UnimedError(props: { error: unknown; retry: () => void }) {
   return (

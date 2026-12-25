@@ -4,7 +4,7 @@ import { Building2, Plus } from "lucide-react";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { getFormErrorMessages, makeSlug } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
-import styles from "./portal-admin.module.css";
+import styles from "../portal-admin.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 import { LabelField } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, CalendarDays, FileText, ImageIcon, TimerReset } from "lucide-react";
 import { useState } from "react";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import styles from "./portal-admin.module.css";
+import styles from "../portal-admin.module.css";
 import { type UserStatus, userStatusLabel } from "./users-manager-model";
 import { dangerNotice } from "@/components/ui/classes";
 import { Button } from "@/components/ui/button";

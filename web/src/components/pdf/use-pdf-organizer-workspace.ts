@@ -11,7 +11,7 @@ import { isAbortError, PdfWorkspaceError } from "@/components/pdf/pdf-job-pollin
 import { MAX_PDF_FILE_BYTES, MAX_PDF_JOB_FILES, MAX_PDF_MANIFEST_PAGES } from "@/lib/pdf/constants";
 import { sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
-import { triggerDownload } from "../download-blob";
+import { triggerDownload } from "../shared/download-blob";
 import { finishPdfEditingJob } from "./pdf-editing-jobs";
 import { commitHistory, redoHistory, startHistory, undoHistory } from "./pdf-history";
 import { cropWorkspacePages } from "./pdf-organizer-crop";

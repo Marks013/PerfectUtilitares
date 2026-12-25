@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { JornadaExceptionsManager } from "@/components/jornada-exceptions-manager";
-import { JornadaRulesManager } from "@/components/jornada-rules-manager";
+import { JornadaExceptionsManager } from "@/components/jornada/jornada-exceptions-manager";
+import { JornadaRulesManager } from "@/components/jornada/jornada-rules-manager";
 import { db } from "@/lib/db";
 import { requireRecord } from "@/lib/db-errors";
 import { fromDbList } from "@/lib/db-values";

@@ -6,8 +6,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { formatDate, getPrimaryMessage, getSecondaryMessages } from "./jornada-validation-form-model";
 import type { JornadaHistory } from "./use-jornada-history";
-import controlStyles from "./jornada/controls.module.css";
-import historyStyles from "./jornada/history.module.css";
+import controlStyles from "./controls.module.css";
+import historyStyles from "./history.module.css";
 
 export function JornadaHistorySection({ history, hasAccount, validating }: { history: JornadaHistory; hasAccount: boolean; validating: boolean }) {
   const { confirm, dialog } = useConfirm();

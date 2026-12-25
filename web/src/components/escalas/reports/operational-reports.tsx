@@ -21,7 +21,7 @@ import {
 } from "@/lib/escalas/reports/operational-report-contracts";
 import { operationalReportContext } from "@/lib/escalas/reports/operational-report-context";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { downloadBlob } from "../../download-blob";
+import { downloadBlob } from "@/components/shared/download-blob";
 import { Check, controlClass, Field, panelClass } from "../controls";
 import reportsStyles from "./reports.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";

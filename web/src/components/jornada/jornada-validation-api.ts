@@ -1,5 +1,5 @@
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
-import { downloadBlob } from "./download-blob";
+import { downloadBlob } from "../shared/download-blob";
 import type { AuthorizedJornadaException, BatchOptions, BatchReport, HistoryRecord, PdfExportEntry } from "./jornada-validation-form-model";
 
 export async function getErrorMessage(response: Response) {

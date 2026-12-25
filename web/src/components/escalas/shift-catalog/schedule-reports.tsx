@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { ScheduleReportKind } from "@/lib/escalas/shift-catalog/schedule-report-pdf";
-import { downloadBlob } from "../../download-blob";
+import { downloadBlob } from "@/components/shared/download-blob";
 import { controlClass, Field, panelClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";

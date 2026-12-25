@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { downloadBlob } from "../../download-blob";
+import { downloadBlob } from "@/components/shared/download-blob";
 import { panelClass } from "../controls";
 import reportsStyles from "./reports.module.css";
 import layoutStyles from "../styles/layout.module.css";

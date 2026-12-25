@@ -4,9 +4,9 @@ import { Download, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { usePhoto3x4WorkspaceController } from "./use-photo-3x4-workspace";
 import { getEditorState, getFileKey } from "./photo-3x4-workspace-model";
-import buttonsStyles from "./photo-3x4/buttons.module.css";
-import studioStyles from "./photo-3x4/studio.module.css";
-import fileListStyles from "./photo-3x4/file-list.module.css";
+import buttonsStyles from "./buttons.module.css";
+import studioStyles from "./studio.module.css";
+import fileListStyles from "./file-list.module.css";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
