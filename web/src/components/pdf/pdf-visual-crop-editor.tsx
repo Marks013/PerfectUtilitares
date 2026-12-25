@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { useForm, useWatch } from "react-hook-form";
 import { combinePageRotation, type CropMargins, type QuarterTurn } from "@/lib/pdf/geometry";
 import cropStyles from "./styles/visual-crop.module.css";
+import { Button } from "@/components/ui/button";
 
 type CropRect = { height: number; width: number; x: number; y: number };
 type Handle = "move" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
@@ -280,7 +281,8 @@ export function PdfVisualCropEditor({
             onPointerCancel={endInteraction}
           >
             <legend className="sr-only">Área mantida</legend>
-            <button
+            <Button
+              variant="plain"
               type="button"
               className={cropStyles.visualCropMove}
               disabled={disabled}
@@ -288,7 +290,8 @@ export function PdfVisualCropEditor({
               onKeyDown={event => handleKeyboard(event, "move")}
             />
             {HANDLES.map(handle => (
-              <button
+              <Button
+                variant="plain"
                 key={handle}
                 type="button"
                 className={cropStyles.visualCropHandle}
@@ -332,9 +335,9 @@ export function PdfVisualCropEditor({
             </span>
           </label>
         ))}
-        <button type="button" disabled={disabled} onClick={() => updateDraft({ top: 0, right: 0, bottom: 0, left: 0 }, true)}>
+        <Button variant="plain" type="button" disabled={disabled} onClick={() => updateDraft({ top: 0, right: 0, bottom: 0, left: 0 }, true)}>
           Redefinir área
-        </button>
+        </Button>
       </div>
       <span className="sr-only" aria-live="polite">
         Área mantida: {Math.round(rect.width * 100)}% por {Math.round(rect.height * 100)}%.

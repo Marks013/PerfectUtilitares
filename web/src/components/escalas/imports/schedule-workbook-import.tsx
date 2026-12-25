@@ -15,11 +15,10 @@ import {
 } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { controlClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import workbookStyles from "./workbook-import.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "@/components/ui/field.module.css";
 import textStyles from "../styles/text.module.css";
 import flow from "./import-flow.module.css";
 import importLayout from "./import-layout.module.css";
@@ -403,59 +402,58 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           </details>
         </div>
         <div className={workbookStyles.workbookFileRow}>
-          <div className={formStyles.field}>
-            <label className={formStyles.fieldLabel} htmlFor={fileId}>
-              Planilha de folgas (.xlsx)
-            </label>
-            <input
-              id={fileId}
-              ref={fileInput}
-              type="file"
-              className={`${controlClass} ${importLayout.nativeFile} ${flow.dropZone}`}
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              aria-invalid={error?.fileProblem || undefined}
-              aria-describedby={error?.fileProblem ? `${helpId} ${errorId}` : helpId}
-              disabled={disabled || applying}
-              onChange={event => {
-                const current = request.current;
-                if (current?.action === "APPLY") return;
-                if (current) {
-                  request.current = null;
-                  current.controller.abort();
-                  setPending(undefined);
-                }
-                const next = event.target.files?.[0];
-                invalidatePreview();
-                setPreview(undefined);
-                setValue("confirmed", false);
-                setCompleted(false);
-                setLeftOut([]);
-                setAbsenceReview(undefined);
-                setValue("absenceDrafts", {});
-                setValue("replaceManualClockLines", []);
-                setValue("partial", false);
-                const fileMessage = !next
-                  ? undefined
-                  : !next.name.toLowerCase().endsWith(".xlsx")
-                    ? "Esse arquivo não é uma planilha XLSX. Selecione a planilha baixada em Escalas."
-                    : !next.size
-                      ? "A planilha está vazia. Salve a planilha preenchida e selecione o novo arquivo."
-                      : next.size > 512 * 1024
-                        ? workbookFailureMessage("PREVIEW", 413)
-                        : undefined;
-                focusNextPreview.current = !fileMessage && Boolean(next);
-                setReviewPending(!fileMessage && Boolean(next));
-                if (fileMessage) {
-                  event.currentTarget.value = "";
-                  setValue("file", undefined);
-                  setError({ message: fileMessage, fileProblem: true });
-                } else {
-                  setValue("file", next);
-                  setError(undefined);
-                }
-              }}
-            />
-          </div>
+          <Field label="Planilha de folgas (.xlsx)" id={fileId}>
+            {controlId => (
+              <input
+                id={controlId}
+                ref={fileInput}
+                type="file"
+                className={`${controlClass} ${importLayout.nativeFile} ${flow.dropZone}`}
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                aria-invalid={error?.fileProblem || undefined}
+                aria-describedby={error?.fileProblem ? `${helpId} ${errorId}` : helpId}
+                disabled={disabled || applying}
+                onChange={event => {
+                  const current = request.current;
+                  if (current?.action === "APPLY") return;
+                  if (current) {
+                    request.current = null;
+                    current.controller.abort();
+                    setPending(undefined);
+                  }
+                  const next = event.target.files?.[0];
+                  invalidatePreview();
+                  setPreview(undefined);
+                  setValue("confirmed", false);
+                  setCompleted(false);
+                  setLeftOut([]);
+                  setAbsenceReview(undefined);
+                  setValue("absenceDrafts", {});
+                  setValue("replaceManualClockLines", []);
+                  setValue("partial", false);
+                  const fileMessage = !next
+                    ? undefined
+                    : !next.name.toLowerCase().endsWith(".xlsx")
+                      ? "Esse arquivo não é uma planilha XLSX. Selecione a planilha baixada em Escalas."
+                      : !next.size
+                        ? "A planilha está vazia. Salve a planilha preenchida e selecione o novo arquivo."
+                        : next.size > 512 * 1024
+                          ? workbookFailureMessage("PREVIEW", 413)
+                          : undefined;
+                  focusNextPreview.current = !fileMessage && Boolean(next);
+                  setReviewPending(!fileMessage && Boolean(next));
+                  if (fileMessage) {
+                    event.currentTarget.value = "";
+                    setValue("file", undefined);
+                    setError({ message: fileMessage, fileProblem: true });
+                  } else {
+                    setValue("file", next);
+                    setError(undefined);
+                  }
+                }}
+              />
+            )}
+          </Field>
           {checkButton}
         </div>
         {file && (

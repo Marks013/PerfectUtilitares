@@ -156,14 +156,15 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
             <p className="mt-1 text-sm app-text-muted">{canManage ? "Configuração usada pela validação manual." : "Somente administradores alteram regras."}</p>
           </div>
           {editingRule ? (
-            <button
+            <Button
+              variant="plain"
               type="button"
               onClick={newRule}
               className="inline-flex items-center gap-2 app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface"
             >
               <Plus className="size-4" aria-hidden="true" />
               Nova
-            </button>
+            </Button>
           ) : null}
         </div>
 
@@ -311,15 +312,17 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
-                    <button
+                    <Button
+                      variant="plain"
                       type="button"
                       onClick={() => editRule(rule)}
                       className="inline-flex items-center gap-1 app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface"
                     >
                       <Pencil className="size-4" aria-hidden="true" />
                       Editar
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      variant="plain"
                       type="button"
                       onClick={() => deactivateMutation.mutate(rule)}
                       disabled={!canManage || !rule.active || deactivateMutation.isPending}
@@ -327,7 +330,7 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                     >
                       <Power className="size-4" aria-hidden="true" />
                       Inativar
-                    </button>
+                    </Button>
                   </div>
                 </td>
               </tr>

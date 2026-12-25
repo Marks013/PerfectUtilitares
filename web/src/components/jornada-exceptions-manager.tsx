@@ -193,7 +193,8 @@ export function JornadaExceptionsManager({ initialExceptions, users }: { initial
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <button
+                  <Button
+                    variant="plain"
                     type="button"
                     onClick={() => deactivateMutation.mutate(exception)}
                     disabled={!exception.active || deactivateMutation.isPending}
@@ -201,7 +202,7 @@ export function JornadaExceptionsManager({ initialExceptions, users }: { initial
                   >
                     <Trash2 className="size-4" aria-hidden="true" />
                     Desativar
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}

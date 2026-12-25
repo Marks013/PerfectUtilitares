@@ -5,6 +5,7 @@ import { LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { failureMessages, lockReajuste } from "./reajuste-requests";
 import styles from "./reajuste-salarial.module.css";
+import { Button } from "@/components/ui/button";
 
 export function ReajusteSalarialAccessLogoutButton() {
   const router = useRouter();
@@ -20,7 +21,8 @@ export function ReajusteSalarialAccessLogoutButton() {
 
   return (
     <div className="grid gap-2">
-      <button
+      <Button
+        variant="plain"
         aria-label="Bloquear módulo de reajuste salarial"
         className={styles.sessionButton}
         disabled={busy}
@@ -31,7 +33,7 @@ export function ReajusteSalarialAccessLogoutButton() {
       >
         <LockKeyhole className="size-4" aria-hidden="true" />
         {busy ? "Bloqueando..." : "Bloquear módulo"}
-      </button>
+      </Button>
       {error ? (
         <p role="alert" className="max-w-xs rounded-xl border app-border-danger app-bg-danger-soft p-2 text-sm app-text-danger">
           {error}

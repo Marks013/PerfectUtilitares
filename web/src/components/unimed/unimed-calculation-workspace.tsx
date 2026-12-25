@@ -27,6 +27,7 @@ import { useUnimedCalculationState } from "./use-unimed-calculation-state";
 import { useUnimedDocument } from "./use-unimed-document";
 import { useUnimedEmail } from "./use-unimed-email";
 import styles from "./unimed.module.css";
+import { Button } from "@/components/ui/button";
 
 function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIMED_EXCLUSION_REASONS }: { reasons?: readonly UnimedExclusionReasonOption[] }) {
   const calculation = useUnimedCalculationRequest();
@@ -285,18 +286,18 @@ export function UnimedCalculationWorkspace(props: Parameters<typeof useUnimedCal
           </details>
           <UnimedCalculationFeedback errors={errors} message={apiError ?? documentError} focusRequest={focusRequest} />
           <div className={styles.formActions}>
-            <button type="submit" disabled={isCalculating || isGeneratingDocument} className={styles.primaryAction}>
+            <Button variant="plain" type="submit" disabled={isCalculating || isGeneratingDocument} className={styles.primaryAction}>
               {isCalculating ? (
                 <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
               ) : (
                 <Calculator className="size-4" aria-hidden="true" />
               )}
               {isCalculating ? "Calculando…" : result ? "Recalcular exclusão" : "Calcular exclusão"}
-            </button>
-            <button type="button" onClick={resetWorkspace} disabled={isCalculating} className={styles.secondaryAction}>
+            </Button>
+            <Button variant="plain" type="button" onClick={resetWorkspace} disabled={isCalculating} className={styles.secondaryAction}>
               <RotateCcw className="size-4" aria-hidden="true" />
               Limpar formulário
-            </button>
+            </Button>
           </div>
         </div>
 

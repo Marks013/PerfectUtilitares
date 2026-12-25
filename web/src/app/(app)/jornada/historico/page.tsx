@@ -4,6 +4,7 @@ import { JornadaHistoryTable } from "@/components/jornada-history-table";
 import { all, db, or } from "@/lib/db";
 import { textFieldClass } from "@/components/ui/classes";
 import { LabelField } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -72,9 +73,9 @@ export default async function HistoricoPage({ searchParams }: HistoricoPageProps
             <option value="invalidas">Inválidas</option>
           </select>
         </LabelField>
-        <button type="submit" className="self-end app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action">
+        <Button variant="plain" type="submit" className="self-end app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action">
           Filtrar
-        </button>
+        </Button>
       </form>
 
       <div className="text-sm app-text-muted">

@@ -11,6 +11,7 @@ import { sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 import { PdfWorkspaceError } from "./pdf-job-polling";
 import { readApiError } from "./pdf-client";
 import organizerStyles from "./styles/organizer.module.css";
+import { Button } from "@/components/ui/button";
 type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -217,12 +218,12 @@ function MoveToPositionForm({
         className="min-h-11 w-full rounded border app-border app-bg-card px-2"
         {...register("position", { valueAsNumber: true })}
       />
-      <button type="submit" className="min-h-11">
+      <Button variant="plain" type="submit" className="min-h-11">
         Mover
-      </button>
-      <button type="button" className="min-h-11" onClick={onCancel}>
+      </Button>
+      <Button variant="plain" type="button" className="min-h-11" onClick={onCancel}>
         Cancelar
-      </button>
+      </Button>
     </form>
   );
 }
@@ -276,7 +277,8 @@ export function SortablePage({
       }}
     >
       <div className={organizerStyles.pageCardToolbar}>
-        <button
+        <Button
+          variant="plain"
           type="button"
           className={organizerStyles.pageCardDrag}
           title="Arrastar página"
@@ -286,8 +288,9 @@ export function SortablePage({
           {...listeners}
         >
           <GripVertical className="size-4" aria-hidden="true" />
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="plain"
           type="button"
           className={organizerStyles.pageCardMenuButton}
           ref={actionsButton}
@@ -303,10 +306,11 @@ export function SortablePage({
           }}
         >
           <MoreVertical className="size-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
 
-      <button
+      <Button
+        variant="plain"
         type="button"
         className={organizerStyles.pageCardSelect}
         aria-label={`Selecionar página ${index + 1}: ${page.fileName}`}
@@ -318,7 +322,7 @@ export function SortablePage({
         <span className={organizerStyles.pageCardCheck} aria-hidden="true">
           {selected ? <Check className="size-4" /> : null}
         </span>
-      </button>
+      </Button>
       <PdfPageThumbnail
         document={document}
         pageNumber={page.sourcePage}
@@ -353,22 +357,22 @@ export function SortablePage({
           ) : (
             <>
               {pageCount > 1 && (
-                <button type="button" className="min-h-11" onClick={() => setChoosingPosition(true)}>
+                <Button variant="plain" type="button" className="min-h-11" onClick={() => setChoosingPosition(true)}>
                   Mover para posição
-                </button>
+                </Button>
               )}
-              <button type="button" onClick={() => onRotate(page.id)}>
+              <Button variant="plain" type="button" onClick={() => onRotate(page.id)}>
                 <RotateCw className="size-4" aria-hidden="true" />
                 Girar
-              </button>
-              <button type="button" onClick={() => onDuplicate(page.id)}>
+              </Button>
+              <Button variant="plain" type="button" onClick={() => onDuplicate(page.id)}>
                 <Copy className="size-4" aria-hidden="true" />
                 Duplicar
-              </button>
-              <button type="button" className={organizerStyles.pageMenuDanger} onClick={() => onDelete(page.id)}>
+              </Button>
+              <Button variant="plain" type="button" className={organizerStyles.pageMenuDanger} onClick={() => onDelete(page.id)}>
                 <Trash2 className="size-4" aria-hidden="true" />
                 Excluir
-              </button>
+              </Button>
             </>
           )}
         </div>

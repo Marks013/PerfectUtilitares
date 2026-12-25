@@ -17,6 +17,7 @@ import { usePdfRun } from "./use-pdf-run";
 import actionStyles from "./styles/actions.module.css";
 import converterStyles from "./styles/office-convert.module.css";
 import shellStyles from "./styles/shell.module.css";
+import { Button } from "@/components/ui/button";
 
 type OfficeOperation = "PDF_TO_WORD" | "PDF_TO_EXCEL" | "WORD_TO_PDF" | "EXCEL_TO_PDF";
 
@@ -371,10 +372,10 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
                 {files.length} de {maxFiles}
               </span>
             </div>
-            <button type="button" disabled={protectFiles} onClick={reset}>
+            <Button variant="plain" type="button" disabled={protectFiles} onClick={reset}>
               <Trash2 className="size-4" aria-hidden="true" />
               Limpar
-            </button>
+            </Button>
           </header>
           <div>
             {files.map(file => (
@@ -386,7 +387,8 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
                   <strong>{file.name}</strong>
                   <small>{formatBytes(file.size)}</small>
                 </span>
-                <button
+                <Button
+                  variant="plain"
                   type="button"
                   title="Remover arquivo"
                   disabled={protectFiles}
@@ -399,7 +401,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
                   }}
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
-                </button>
+                </Button>
               </article>
             ))}
           </div>
@@ -434,18 +436,18 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
           <PdfImagePagesNotice outputs={outputs} />
           <div className={shellStyles.outputList}>
             {outputs.map(output => (
-              <button key={output.id} type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/${output.id}`)}>
+              <Button variant="plain" key={output.id} type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/${output.id}`)}>
                 <Download className="size-4" aria-hidden="true" />
                 <span>{output.originalName}</span>
                 <small>{formatBytes(output.sizeBytes)}</small>
-              </button>
+              </Button>
             ))}
           </div>
           {outputs.length > 1 ? (
-            <button type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/zip`)}>
+            <Button variant="plain" type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/zip`)}>
               <Archive className="size-4" aria-hidden="true" />
               Baixar ZIP
-            </button>
+            </Button>
           ) : null}
         </section>
       ) : null}
@@ -463,12 +465,13 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
         </div>
         <div>
           {phase === "SUCCEEDED" || phase === "FAILED" || phase === "PAUSED" ? (
-            <button type="button" className={actionStyles.secondaryAction} onClick={reset}>
+            <Button variant="plain" type="button" className={actionStyles.secondaryAction} onClick={reset}>
               <RefreshCw className="size-4" aria-hidden="true" />
               Nova conversão
-            </button>
+            </Button>
           ) : null}
-          <button
+          <Button
+            variant="plain"
             type="button"
             className={actionStyles.primaryAction}
             data-testid="pdf-primary-action"
@@ -477,7 +480,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
           >
             {locked ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
             {phase === "PAUSED" ? "Retomar acompanhamento" : `Converter para ${converter.outputLabel}`}
-          </button>
+          </Button>
         </div>
       </footer>
     </div>

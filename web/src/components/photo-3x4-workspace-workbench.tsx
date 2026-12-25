@@ -6,6 +6,7 @@ import type { EditorState, WorkProgress } from "./photo-3x4-workspace-model";
 import buttonsStyles from "./photo-3x4/buttons.module.css";
 import studioStyles from "./photo-3x4/studio.module.css";
 import workbenchStyles from "./photo-3x4/workbench.module.css";
+import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 
@@ -46,15 +47,15 @@ export function PhotoCurrentFile({ fileName, goToPhoto, isBatch, selectedIndex, 
       </div>
       {isBatch ? (
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => goToPhoto(-1)} className={buttonsStyles.iconButton} aria-label="Foto anterior">
+          <Button variant="plain" type="button" onClick={() => goToPhoto(-1)} className={buttonsStyles.iconButton} aria-label="Foto anterior">
             <ChevronLeft className="size-4" aria-hidden="true" />
-          </button>
+          </Button>
           <span className="min-w-16 text-center text-sm font-medium app-text-muted">
             {selectedIndex + 1}/{total}
           </span>
-          <button type="button" onClick={() => goToPhoto(1)} className={buttonsStyles.iconButton} aria-label="Próxima foto">
+          <Button variant="plain" type="button" onClick={() => goToPhoto(1)} className={buttonsStyles.iconButton} aria-label="Próxima foto">
             <ChevronRight className="size-4" aria-hidden="true" />
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>
@@ -113,31 +114,33 @@ export function PhotoEditorControls({
   return (
     <>
       <div className={workbenchStyles.editorToolbar}>
-        <button
+        <Button
+          variant="plain"
           type="button"
           aria-pressed={cropMode === "auto"}
           onClick={() => setSelectedEditorState({ cropMode: "auto" })}
           className={cropMode === "auto" ? `${buttonsStyles.modeButton} ${buttonsStyles.modeButtonActive}` : buttonsStyles.modeButton}
         >
           Recorte automático
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="plain"
           type="button"
           aria-pressed={cropMode === "manual"}
           onClick={() => setSelectedEditorState({ cropMode: "manual" })}
           className={cropMode === "manual" ? `${buttonsStyles.modeButton} ${buttonsStyles.modeButtonActive}` : buttonsStyles.modeButton}
         >
           Recorte manual
-        </button>
-        <button type="button" onClick={detectFace} disabled={!previewUrl || isBusy} className={buttonsStyles.modeButton}>
+        </Button>
+        <Button variant="plain" type="button" onClick={detectFace} disabled={!previewUrl || isBusy} className={buttonsStyles.modeButton}>
           {isDetectingFace ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ScanFace className="size-4" aria-hidden="true" />}
           {isDetectingFace ? "Detectando..." : "Auto detectar rosto"}
-        </button>
+        </Button>
         {isBatch ? (
-          <button type="button" onClick={detectFacesInBatch} disabled={!hasFiles || isBusy} className={buttonsStyles.modeButton}>
+          <Button variant="plain" type="button" onClick={detectFacesInBatch} disabled={!hasFiles || isBusy} className={buttonsStyles.modeButton}>
             {isDetectingBatchFaces ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ScanFace className="size-4" aria-hidden="true" />}
             {isDetectingBatchFaces ? "Detectando lote..." : "Auto detectar lote"}
-          </button>
+          </Button>
         ) : null}
       </div>
       <p className="text-xs app-text-muted">{cropModeDescription}</p>

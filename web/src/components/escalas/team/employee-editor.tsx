@@ -419,16 +419,12 @@ export function EmployeeEditor({
           </>
         )}
         <div className={formStyles.field}>
-          <label className={formStyles.check}>
-            <input
-              className={formStyles.checkInput}
-              type="checkbox"
-              checked={draft.allowTwoConsecutiveSundays === true}
-              aria-describedby={sundayExceptionHintId}
-              onChange={event => change("allowTwoConsecutiveSundays", event.target.checked ? true : undefined)}
-            />
-            <span>Permitir até dois domingos trabalhados seguidos para este colaborador</span>
-          </label>
+          <Check
+            label="Permitir até dois domingos trabalhados seguidos para este colaborador"
+            checked={draft.allowTwoConsecutiveSundays === true}
+            onChange={checked => change("allowTwoConsecutiveSundays", checked ? true : undefined)}
+            input={{ "aria-describedby": sundayExceptionHintId }}
+          />
           <p id={sundayExceptionHintId} className={formStyles.fieldHint}>
             Ao desmarcar, volta a valer a regra padrão. O terceiro domingo seguido continua bloqueado. Esta opção não altera os dias já registrados nem comprova
             conformidade legal.

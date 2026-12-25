@@ -3,6 +3,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
 
 function errorDigest(error: unknown) {
   const digest = error instanceof Error ? (error as Error & { digest?: unknown }).digest : undefined;
@@ -23,10 +24,7 @@ export function RouteErrorPanel({ error, retry, title, description }: { error: u
 
   return (
     <div className="grid min-h-[28rem] place-items-center px-4">
-      <section
-        role="alert"
-        className="w-full max-w-lg app-radius-lg border border-app-danger-border bg-app-danger-soft p-6 text-center shadow-app"
-      >
+      <section role="alert" className="w-full max-w-lg app-radius-lg border border-app-danger-border bg-app-danger-soft p-6 text-center shadow-app">
         <AlertTriangle className="mx-auto size-9 text-app-danger-text" aria-hidden="true" />
         <h1 className="mt-4 text-xl font-black text-app-fg">{outdated ? "O sistema foi atualizado" : title}</h1>
         <p className="mt-2 text-sm leading-6 text-app-muted">
@@ -37,14 +35,15 @@ export function RouteErrorPanel({ error, retry, title, description }: { error: u
             Se o erro continuar, informe ao administrador o código <code>{digest}</code>.
           </p>
         )}
-        <button
+        <Button
+          variant="plain"
           type="button"
           onClick={() => (outdated ? window.location.reload() : retry())}
           className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-5 py-2.5 text-sm font-black text-app-action-text transition hover:brightness-110"
         >
           <RotateCcw className="size-4" aria-hidden="true" />
           {outdated ? "Recarregar a página" : "Tentar novamente"}
-        </button>
+        </Button>
       </section>
     </div>
   );

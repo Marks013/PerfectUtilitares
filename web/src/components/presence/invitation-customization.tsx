@@ -8,6 +8,7 @@ import { applyTemplate, templateData, templateWrite, type InvitationTemplate } f
 import { presenceApi, type PresenceTheme } from "./presence-admin-model";
 import type { InvitationDraft } from "./presence-editor-model";
 import styles from "./presence-editor.module.css";
+import { Button } from "@/components/ui/button";
 
 type Operation = { pending: (busy: boolean) => void };
 const modelsUrl = "/api/admin/presencas/modelos";
@@ -89,19 +90,19 @@ export function CoverEditor({
             if (file) choose(file);
           }}
         />
-        <button type="button" onClick={() => input.current?.click()}>
+        <Button variant="plain" type="button" onClick={() => input.current?.click()}>
           <Camera aria-hidden="true" />
           {theme.coverPhotoId ? "Trocar foto" : "Enviar minha foto"}
-        </button>
+        </Button>
         {theme.coverPhotoId ? (
-          <button type="button" onClick={() => selectPhoto()}>
+          <Button variant="plain" type="button" onClick={() => selectPhoto()}>
             Voltar à capa anterior
-          </button>
+          </Button>
         ) : (
           recentPhoto && (
-            <button type="button" onClick={() => selectPhoto(recentPhoto)}>
+            <Button variant="plain" type="button" onClick={() => selectPhoto(recentPhoto)}>
               Usar minha foto
-            </button>
+            </Button>
           )
         )}
       </div>
@@ -141,9 +142,9 @@ export function CoverEditor({
               </label>
             ))}
             <p className={styles.note}>Amplie a imagem para deslocá-la em todas as direções.</p>
-            <button type="button" onClick={() => onChange({ ...theme, zoom: undefined, focusX: undefined, focusY: undefined })}>
+            <Button variant="plain" type="button" onClick={() => onChange({ ...theme, zoom: undefined, focusX: undefined, focusY: undefined })}>
               Restaurar enquadramento
-            </button>
+            </Button>
           </div>
         </details>
       )}
@@ -281,13 +282,14 @@ export function TemplateLibrary({
               </option>
             ))}
           </select>
-          <button type="button" aria-label="Atualizar modelos" title="Atualizar modelos" onClick={() => void reload()}>
+          <Button variant="plain" type="button" aria-label="Atualizar modelos" title="Atualizar modelos" onClick={() => void reload()}>
             <RefreshCw aria-hidden="true" />
-          </button>
+          </Button>
         </div>
         {active && (
           <div className={styles.row}>
-            <button
+            <Button
+              variant="plain"
               type="button"
               onClick={async () => {
                 if (
@@ -303,11 +305,11 @@ export function TemplateLibrary({
               }}
             >
               {active.content ? "Usar visual e textos" : "Aplicar visual"}
-            </button>
-            <button type="button" onClick={() => void remove()}>
+            </Button>
+            <Button variant="plain" type="button" onClick={() => void remove()}>
               <Trash2 aria-hidden="true" />
               Excluir modelo
-            </button>
+            </Button>
           </div>
         )}
         <label>
@@ -327,14 +329,14 @@ export function TemplateLibrary({
         </label>
         <p className={styles.note}>O visual inclui a foto e o enquadramento. Escolha um nome diferente para salvar outra versão.</p>
         <div className={styles.row}>
-          <button type="button" onClick={() => void save(false)}>
+          <Button variant="plain" type="button" onClick={() => void save(false)}>
             <Save aria-hidden="true" />
             Salvar como novo modelo
-          </button>
+          </Button>
           {active && (
-            <button type="button" onClick={() => void save(true)}>
+            <Button variant="plain" type="button" onClick={() => void save(true)}>
               Atualizar este modelo
-            </button>
+            </Button>
           )}
         </div>
         {note && (

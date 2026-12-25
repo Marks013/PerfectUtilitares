@@ -24,6 +24,7 @@ import { PresenceEditor } from "./presence-editor";
 import { PresenceGiftManager } from "./presence-gift-manager";
 import { type GuestValues, PresenceGuestManager } from "./presence-guest-manager";
 import { type EventList, eventKey, eventListKey, usePresenceEvent, usePresenceEvents } from "./presence-queries";
+import { Button } from "@/components/ui/button";
 
 const areas = [
   { key: "editor", label: "Convite", icon: Mail },
@@ -290,7 +291,8 @@ export function PresenceAdmin() {
               </summary>
               <div className={styles.menu}>
                 {events.map(item => (
-                  <button
+                  <Button
+                    variant="plain"
                     type="button"
                     key={item.id}
                     aria-pressed={!creating && item.id === selectedId}
@@ -305,25 +307,25 @@ export function PresenceAdmin() {
                     <small>
                       {formatDate(item.startsAt)} · {statusLabel[item.status]}
                     </small>
-                  </button>
+                  </Button>
                 ))}
                 {eventsQuery.data?.more && (
-                  <button type="button" disabled={locked} onClick={() => void loadOlderEvents()}>
+                  <Button variant="plain" type="button" disabled={locked} onClick={() => void loadOlderEvents()}>
                     <span>Carregar eventos anteriores</span>
-                  </button>
+                  </Button>
                 )}
               </div>
             </details>
           )}
-          <button type="button" className={styles.refresh} onClick={() => void refreshFromButton()} disabled={loading || refreshing || locked}>
+          <Button variant="plain" type="button" className={styles.refresh} onClick={() => void refreshFromButton()} disabled={loading || refreshing || locked}>
             <RefreshCw aria-hidden="true" />
             <span>{loading || refreshing ? "Atualizando..." : "Atualizar"}</span>
-          </button>
+          </Button>
           {!creating && !listLoading && (
-            <button type="button" className={styles.primary} onClick={() => navigate("new")} disabled={locked || loading}>
+            <Button variant="plain" type="button" className={styles.primary} onClick={() => navigate("new")} disabled={locked || loading}>
               <Plus aria-hidden="true" />
               Novo evento
-            </button>
+            </Button>
           )}
         </div>
       </header>
@@ -359,10 +361,10 @@ export function PresenceAdmin() {
             <div className={styles.event}>
               <h2>{detail.title}</h2>
               <div className={styles.actions}>
-                <button type="button" onClick={() => navigate("duplicate")} disabled={locked}>
+                <Button variant="plain" type="button" onClick={() => navigate("duplicate")} disabled={locked}>
                   <Copy aria-hidden="true" />
                   Duplicar
-                </button>
+                </Button>
                 <select
                   aria-label="Situação do evento"
                   value={detail.status}
@@ -387,7 +389,8 @@ export function PresenceAdmin() {
             </div>
             <nav aria-label="Áreas do evento" className={styles.nav}>
               {areas.map(({ key, label, icon: Icon }) => (
-                <button
+                <Button
+                  variant="plain"
                   type="button"
                   key={key}
                   aria-pressed={area === key}
@@ -405,7 +408,7 @@ export function PresenceAdmin() {
                       <span className="sr-only">Alterações pendentes</span>
                     </span>
                   )}
-                </button>
+                </Button>
               ))}
             </nav>
             <div hidden={area !== "editor"}>
@@ -432,10 +435,10 @@ export function PresenceAdmin() {
                 {(detail.status === "DRAFT" || detail.status === "ARCHIVED") && (
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
-                      <button type="button" disabled={locked || dirty} className={styles.delete}>
+                      <Button variant="plain" type="button" disabled={locked || dirty} className={styles.delete}>
                         <Trash2 aria-hidden="true" />
                         Excluir evento
-                      </button>
+                      </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>

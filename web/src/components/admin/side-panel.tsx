@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { SideSheet } from "@/components/ui/dialog";
 import styles from "./side-panel.module.css";
+import { Button } from "@/components/ui/button";
 
 /** Painel lateral das telas de administração: abre por cima da lista e devolve o foco ao fechar. */
 export function SidePanel({
@@ -32,9 +33,9 @@ export function SidePanel({
         else onClose();
       }}
       action={
-        <button type="button" className={styles.close} disabled={locked} onClick={onClose}>
+        <Button variant="plain" type="button" className={styles.close} disabled={locked} onClick={onClose}>
           Fechar
-        </button>
+        </Button>
       }
     >
       <div className={styles.body}>{children}</div>

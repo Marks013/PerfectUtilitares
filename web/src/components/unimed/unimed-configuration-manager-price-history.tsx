@@ -3,6 +3,7 @@
 import { CalendarDays, History } from "lucide-react";
 import { useState } from "react";
 import { ConfigSection, type PriceHistoryPeriod } from "./unimed-configuration-manager-model";
+import { Button } from "@/components/ui/button";
 
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -36,7 +37,8 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
         <>
           <fieldset className="flex flex-wrap gap-2" aria-label="Competência exibida">
             {priceHistory.map((item, index) => (
-              <button
+              <Button
+                variant="plain"
                 key={`${item.status}-${item.validFrom}`}
                 type="button"
                 aria-pressed={activePeriodIndex === index}
@@ -49,7 +51,7 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
               >
                 <span className="block text-sm font-black">{item.status === "ACTIVE" ? "Ativa" : "Anterior"}</span>
                 <span className="block text-xs">{formatDate(item.validFrom)}</span>
-              </button>
+              </Button>
             ))}
           </fieldset>
 

@@ -3,6 +3,7 @@ import type { PresenceEventDetail, PresenceGiftAdmin } from "./presence-admin-mo
 import styles from "./presence-gift-manager.module.css";
 import { type GiftCategory, type GiftValues, giftFormValues } from "./presence-gift-model";
 import { categoryEmojiOptions, giftEmojiOptions } from "./presence-gift-options";
+import { Button } from "@/components/ui/button";
 
 function IconSelect({ field, current, options }: { field: UseFormRegisterReturn; current: string; options: ReadonlyArray<readonly [string, string]> }) {
   return (
@@ -31,12 +32,12 @@ export function CategoryOptions({ categories }: { categories: GiftCategory[] }) 
 function FormActions({ busy, label, onCancel }: { busy: boolean; label: string; onCancel: () => void }) {
   return (
     <div className={styles.actions}>
-      <button type="button" className={styles.button} onClick={onCancel} disabled={busy}>
+      <Button variant="plain" type="button" className={styles.button} onClick={onCancel} disabled={busy}>
         Cancelar
-      </button>
-      <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={busy}>
+      </Button>
+      <Button variant="plain" type="submit" className={`${styles.button} ${styles.primary}`} disabled={busy}>
         {label}
-      </button>
+      </Button>
     </div>
   );
 }

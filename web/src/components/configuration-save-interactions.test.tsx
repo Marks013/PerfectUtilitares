@@ -2,6 +2,7 @@ import { isValidElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jornadaRuleSchema, type JornadaRuleFormInput } from "@/lib/jornada/rule-schema";
 import { JornadaRulesManager } from "./jornada-rules-manager";
+import { Button } from "@/components/ui/button";
 
 const harness = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -68,7 +69,7 @@ function elements(node: ReactNode, tag: string): ElementProps[] {
   if (Array.isArray(node)) return node.flatMap(item => elements(item, tag));
   if (!isValidElement<ElementProps>(node)) return [];
   const nested = elements(node.props.children, tag);
-  return node.type === tag ? [node.props, ...nested] : nested;
+  return node.type === tag || (tag === "button" && node.type === Button) ? [node.props, ...nested] : nested;
 }
 
 function text(node: ReactNode): string {

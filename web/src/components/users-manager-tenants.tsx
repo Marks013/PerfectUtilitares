@@ -7,6 +7,7 @@ import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 import { LabelField } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
 
 export function ManagedTenantsForm({ model }: { model: Pick<UsersManagerState, "submitTenant" | "tenantForm" | "tenantMutation" | "tenants"> }) {
   const { submitTenant, tenantForm, tenantMutation, tenants } = model;
@@ -49,14 +50,15 @@ export function ManagedTenantsForm({ model }: { model: Pick<UsersManagerState, "
             {clientErrorMessage(tenantMutation.error)}
           </p>
         ) : null}
-        <button
+        <Button
+          variant="plain"
           type="submit"
           disabled={tenantMutation.isPending}
           className="inline-flex min-h-11 w-full items-center justify-center gap-2 app-radius-md border app-border px-4 py-2 text-sm font-medium app-text app-hover-surface disabled:opacity-60"
         >
           <Plus className="size-4" aria-hidden="true" />
           {tenantMutation.isPending ? "Criando..." : "Criar empresa"}
-        </button>
+        </Button>
       </form>
       <div className="mt-4 divide-y divide-app-border app-radius-md border app-border">
         {tenants.map(tenant => (

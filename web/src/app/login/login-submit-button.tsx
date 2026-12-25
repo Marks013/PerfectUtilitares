@@ -2,13 +2,14 @@
 
 import { useFormStatus } from "react-dom";
 import styles from "@/components/portal-auth.module.css";
+import { Button } from "@/components/ui/button";
 
 export function LoginSubmitButton() {
   const { pending } = useFormStatus();
 
   return (
-    <button className={styles.action} disabled={pending} type="submit">
+    <Button variant="plain" className={styles.action} disabled={pending} type="submit">
       {pending ? "Entrando..." : "Entrar"}
-    </button>
+    </Button>
   );
 }

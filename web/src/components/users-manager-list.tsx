@@ -101,24 +101,26 @@ export function ManagedUsersList({
                 </td>
                 <td className="px-4 py-3 max-lg:sticky max-lg:right-0 max-lg:bg-app-card">
                   <div className="flex justify-end gap-2 max-sm:flex-col">
-                    <button
+                    <Button
+                      variant="plain"
                       type="button"
                       onClick={() => editUser(user)}
                       className="inline-flex items-center gap-1 app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface"
                     >
                       <Pencil className="size-4" aria-hidden="true" />
                       Editar
-                    </button>
+                    </Button>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <button
+                        <Button
+                          variant="plain"
                           type="button"
                           disabled={deleteMutation.isPending}
                           className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger app-hover-danger disabled:opacity-60"
                         >
                           <Trash2 className="size-4" aria-hidden="true" />
                           Excluir
-                        </button>
+                        </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>

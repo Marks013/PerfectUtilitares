@@ -11,6 +11,7 @@ import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
 import styles from "./account.module.css";
 import { dangerNotice } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
 
 const profileSchema = z.object({
   name: z.string().trim().min(1, "Informe seu nome.").min(2, "O nome deve ter pelo menos 2 caracteres.").max(80, "O nome deve ter no máximo 80 caracteres."),
@@ -140,10 +141,10 @@ export function AccountProfilePanel({ name, email, role }: { name: string; email
           </p>
         ) : null}
 
-        <button type="submit" disabled={profileMutation.isPending} className={styles.action}>
+        <Button variant="plain" type="submit" disabled={profileMutation.isPending} className={styles.action}>
           <Save className="size-4" aria-hidden="true" />
           {profileMutation.isPending ? "Salvando..." : "Salvar nome"}
-        </button>
+        </Button>
       </form>
 
       <form onSubmit={passwordForm.handleSubmit(values => passwordMutation.mutate(values))} aria-labelledby="account-password-title" className={styles.panel}>
@@ -223,10 +224,10 @@ export function AccountProfilePanel({ name, email, role }: { name: string; email
           </p>
         ) : null}
 
-        <button type="submit" disabled={passwordMutation.isPending} className={styles.action}>
+        <Button variant="plain" type="submit" disabled={passwordMutation.isPending} className={styles.action}>
           <KeyRound className="size-4" aria-hidden="true" />
           {passwordMutation.isPending ? "Atualizando..." : "Trocar senha"}
-        </button>
+        </Button>
       </form>
     </div>
   );

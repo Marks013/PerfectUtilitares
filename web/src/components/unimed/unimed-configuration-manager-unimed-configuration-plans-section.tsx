@@ -13,6 +13,7 @@ import {
   type PlanPriceForm,
   TextInput,
 } from "./unimed-configuration-manager-model";
+import { Button } from "@/components/ui/button";
 
 type PlansProps = Pick<ConfigurationForm, "ageBrackets" | "planPrices"> & { error: string | undefined; update: ConfigurationUpdate };
 
@@ -63,14 +64,15 @@ export function UnimedConfigurationPlansSection({ ageBrackets, planPrices, error
       className={error ? "!border-app-coral ring-2 ring-app-danger-soft" : ""}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <button
+        <Button
+          variant="plain"
           type="button"
           onClick={addBracket}
           className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
         >
           <Plus className="size-4" aria-hidden="true" />
           Adicionar faixa
-        </button>
+        </Button>
       </div>
       {error ? (
         <p className="mb-4 text-xs font-bold text-app-danger-text" role="alert">
@@ -144,14 +146,15 @@ export function UnimedConfigurationPlansSection({ ageBrackets, planPrices, error
                 />
               </div>
               <div className="flex items-end">
-                <button
+                <Button
+                  variant="plain"
                   type="button"
                   onClick={() => removeBracket(index)}
                   className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                   aria-label={`Remover faixa ${index + 1}`}
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
-                </button>
+                </Button>
               </div>
             </div>
           ))}

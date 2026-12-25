@@ -2,6 +2,7 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
 
 type AppTheme = "dark" | "light";
 const THEME_EVENT = "app-theme-change";
@@ -39,7 +40,8 @@ export function ThemeToggle() {
   const isDark = theme === "dark";
 
   return (
-    <button
+    <Button
+      variant="plain"
       type="button"
       aria-label={isDark ? "Ativar tema claro" : "Ativar tema escuro"}
       title={isDark ? "Tema claro" : "Tema escuro"}
@@ -47,6 +49,6 @@ export function ThemeToggle() {
       className="app-icon-button"
     >
       {isDark ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
-    </button>
+    </Button>
   );
 }

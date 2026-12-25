@@ -9,6 +9,7 @@ import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { CatalogManagement } from "./catalog-management";
 import { CatalogScope } from "./use-catalog-task";
 import { Button } from "@/components/ui/button";
+import { Check } from "@/components/ui/field";
 
 const isButton = (type: unknown) => type === "button" || type === Button;
 
@@ -78,7 +79,8 @@ const panel = () => {
 function nodes(tree: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(tree)) return tree.flatMap(nodes);
   if (!isValidElement<Props>(tree)) return [];
-  return [tree, ...nodes(tree.props.children)];
+  const children = tree.type === Check ? Check(tree.props as unknown as Parameters<typeof Check>[0]) : tree.props.children;
+  return [tree, ...nodes(children)];
 }
 function button(label: string) {
   return nodes(panel()).find(node => isButton(node.type) && node.props.children === label)?.props;

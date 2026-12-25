@@ -4,6 +4,7 @@ import { RotateCcw } from "lucide-react";
 import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import shellStyles from "./styles/shell.module.css";
+import { Button } from "@/components/ui/button";
 
 export type PdfWorkspaceActivity = { hasWork: boolean; processing: boolean };
 export type PdfWorkspaceActivityReporter = (activity: PdfWorkspaceActivity) => void;
@@ -46,10 +47,10 @@ export function PdfWorkspaceResetBoundary({ children }: { children: ReactNode | 
     <>
       {dialog}
       <div className="flex justify-end px-4 pt-4">
-        <button type="button" className={shellStyles.secondaryButton} onClick={() => void reset()} disabled={controlled && !activity.hasWork}>
+        <Button variant="plain" type="button" className={shellStyles.secondaryButton} onClick={() => void reset()} disabled={controlled && !activity.hasWork}>
           <RotateCcw className="size-4" aria-hidden="true" />
           Limpar trabalho
-        </button>
+        </Button>
       </div>
       {controlled ? children({ reportActivity }, version) : <Fragment key={version}>{children}</Fragment>}
     </>

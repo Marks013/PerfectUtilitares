@@ -25,7 +25,6 @@ import { downloadBlob } from "../../download-blob";
 import { Check, controlClass, Field, panelClass } from "../controls";
 import reportsStyles from "./reports.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
@@ -286,26 +285,14 @@ export function OperationalReports({
                   Cada setor começa em uma nova página do mesmo PDF.
                 </p>
                 <div className={layoutStyles.actions}>
-                  <label className={formStyles.check}>
-                    <input
-                      className={formStyles.checkInput}
-                      type="radio"
-                      name={mapSectorId}
-                      checked={mapSectors === null}
-                      onChange={() => choose("mapSectors", null)}
-                    />{" "}
+                  <Check checked={mapSectors === null} onChange={() => choose("mapSectors", null)} input={{ type: "radio", name: mapSectorId }}>
+                    {" "}
                     Todos os setores
-                  </label>
-                  <label className={formStyles.check}>
-                    <input
-                      className={formStyles.checkInput}
-                      type="radio"
-                      name={mapSectorId}
-                      checked={mapSectors !== null}
-                      onChange={() => choose("mapSectors", [])}
-                    />{" "}
+                  </Check>
+                  <Check checked={mapSectors !== null} onChange={() => choose("mapSectors", [])} input={{ type: "radio", name: mapSectorId }}>
+                    {" "}
                     Escolher setores
-                  </label>
+                  </Check>
                 </div>
                 {mapSectors !== null && (
                   <>
@@ -368,18 +355,17 @@ export function OperationalReports({
                   <legend className="sr-only">Setores do relatório</legend>
                   <p className={textStyles.muted}>Sem seleção, inclui todos os setores.</p>
                   {sectors.map(sector => (
-                    <label key={sector} className={formStyles.check}>
-                      <input
-                        className={formStyles.checkInput}
-                        type="checkbox"
-                        checked={selectedValidSectors.includes(sector)}
-                        onChange={event => {
-                          const previous = form.getValues("selectedSectors");
-                          choose("selectedSectors", event.target.checked ? [...previous, sector] : previous.filter(value => value !== sector));
-                        }}
-                      />{" "}
+                    <Check
+                      key={sector}
+                      checked={selectedValidSectors.includes(sector)}
+                      onChange={checked => {
+                        const previous = form.getValues("selectedSectors");
+                        choose("selectedSectors", checked ? [...previous, sector] : previous.filter(value => value !== sector));
+                      }}
+                    >
+                      {" "}
                       {sector}
-                    </label>
+                    </Check>
                   ))}
                 </fieldset>
               </details>

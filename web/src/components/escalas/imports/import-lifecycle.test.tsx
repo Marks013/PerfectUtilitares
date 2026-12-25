@@ -6,7 +6,7 @@ import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPurpose } from "@/
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { AbsenceImport } from "../absences/absence-import";
 import { ImportEmployees } from "../rules/coverage-import";
-import { Field } from "../controls";
+import { Check, Field } from "../controls";
 import { Fpre136MissingJourneys } from "../roster/fpre136-missing-journeys";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
 import { requestImportReplacement, type ImportReplacementResult, type ReplaceImport } from "./import-replacement-client";
@@ -102,7 +102,12 @@ let parent: ReturnType<typeof createHooks>, child: ReturnType<typeof createHooks
 function nodes(node: ReactNode): ReactElement<ControlProps>[] {
   if (Array.isArray(node)) return node.flatMap(value => nodes(value));
   if (!isValidElement<ControlProps>(node)) return [];
-  const children = node.type === Field && typeof node.props.children === "function" ? node.props.children("synthetic-file") : node.props.children;
+  const children =
+    node.type === Field && typeof node.props.children === "function"
+      ? node.props.children("synthetic-file")
+      : node.type === Check
+        ? Check(node.props as unknown as Parameters<typeof Check>[0])
+        : node.props.children;
   return [node, ...nodes(typeof children === "function" ? null : children)];
 }
 function text(node: ReactNode): string {

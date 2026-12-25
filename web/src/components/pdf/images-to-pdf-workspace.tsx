@@ -19,6 +19,7 @@ import { readApiError } from "./pdf-client";
 import { usePdfRun } from "./use-pdf-run";
 import imagesStyles from "./styles/images-to-pdf.module.css";
 import shellStyles from "./styles/shell.module.css";
+import { Button } from "@/components/ui/button";
 
 type ImageItem = {
   id: string;
@@ -56,13 +57,13 @@ function SortableImage({ item, index, locked, onRemove }: { item: ImageItem; ind
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
       <div className={imagesStyles.imageCardToolbar}>
-        <button type="button" disabled={locked} title="Mover imagem" {...attributes} {...listeners}>
+        <Button variant="plain" type="button" disabled={locked} title="Mover imagem" {...attributes} {...listeners}>
           <GripVertical className="size-4" aria-hidden="true" />
-        </button>
+        </Button>
         <span>Página {index + 1}</span>
-        <button type="button" disabled={locked} title={`Remover ${item.file.name}`} onClick={() => onRemove(item.id)}>
+        <Button variant="plain" type="button" disabled={locked} title={`Remover ${item.file.name}`} onClick={() => onRemove(item.id)}>
           <X className="size-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
       {/* biome-ignore lint/performance/noImgElement: preview local criado com URL.createObjectURL */}
       <img src={item.url} alt="" />
@@ -277,7 +278,8 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
         <div className={imagesStyles.imageSettingsGroup}>
           <strong>Tamanho da página</strong>
           <div className={imagesStyles.segmentedControl}>
-            <button
+            <Button
+              variant="plain"
               type="button"
               data-active={pageSize === "A4"}
               aria-pressed={pageSize === "A4"}
@@ -285,8 +287,9 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
               onClick={() => form.setValue("pageSize", "A4")}
             >
               A4
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="plain"
               type="button"
               data-active={pageSize === "IMAGE"}
               aria-pressed={pageSize === "IMAGE"}
@@ -294,13 +297,14 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
               onClick={() => form.setValue("pageSize", "IMAGE")}
             >
               Ajustar à imagem
-            </button>
+            </Button>
           </div>
         </div>
         <div className={imagesStyles.imageSettingsGroup}>
           <strong>Resolução das imagens</strong>
           <div className={imagesStyles.segmentedControl}>
-            <button
+            <Button
+              variant="plain"
               type="button"
               data-active={imageMode === "PRESERVE"}
               aria-pressed={imageMode === "PRESERVE"}
@@ -308,8 +312,9 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
               onClick={() => form.setValue("imageMode", "PRESERVE")}
             >
               Original
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="plain"
               type="button"
               data-active={imageMode === "PRINT"}
               aria-pressed={imageMode === "PRINT"}
@@ -317,7 +322,7 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
               onClick={() => form.setValue("imageMode", "PRINT")}
             >
               Otimizar para impressão
-            </button>
+            </Button>
           </div>
           {imageMode === "PRINT" && pageSize === "A4" ? <small>Até {JPG_TO_PDF_PRINT_DPI} DPI em A4</small> : null}
         </div>
@@ -355,9 +360,9 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
       {error ? (
         <div className={`${shellStyles.alert} ${shellStyles.alertDanger}`} data-testid="pdf-alert" role="alert">
           {error}
-          <button type="button" onClick={() => setError(null)} title="Fechar">
+          <Button variant="plain" type="button" onClick={() => setError(null)} title="Fechar">
             <X className="size-4" aria-hidden="true" />
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -367,10 +372,10 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
             <span>
               {items.length} página{items.length === 1 ? "" : "s"}
             </span>
-            <button type="button" className={imagesStyles.primaryButton} disabled={locked} onClick={createPdf}>
+            <Button variant="plain" type="button" className={imagesStyles.primaryButton} disabled={locked} onClick={createPdf}>
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
               {busy ? "Criando PDF" : "Criar PDF"}
-            </button>
+            </Button>
           </div>
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={items.map(item => item.id)} strategy={rectSortingStrategy}>

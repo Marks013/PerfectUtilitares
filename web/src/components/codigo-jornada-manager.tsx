@@ -180,14 +180,15 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
               <p className="mt-1 text-sm app-text-muted">Cadastro manual para consulta na validação.</p>
             </div>
             {editingId ? (
-              <button
+              <Button
+                variant="plain"
                 type="button"
                 onClick={newCodigo}
                 className="inline-flex items-center gap-2 app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface"
               >
                 <Plus className="size-4" aria-hidden="true" />
                 Novo
-              </button>
+              </Button>
             ) : null}
           </div>
 
@@ -221,7 +222,8 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
               aria-label="Arquivo de códigos"
               className="min-w-0 flex-1 app-radius-md border app-border px-3 py-2 text-sm app-disabled-surface"
             />
-            <button
+            <Button
+              variant="plain"
               type="button"
               onClick={() => importMutation.mutate()}
               disabled={importMutation.isPending}
@@ -229,7 +231,7 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
             >
               <Upload className="size-4" aria-hidden="true" />
               {importMutation.isPending ? "Importando..." : "Importar"}
-            </button>
+            </Button>
           </div>
 
           {importMutation.isError ? <p className={`mt-3 ${dangerNotice}`}>{clientErrorMessage(importMutation.error)}</p> : null}
@@ -279,11 +281,12 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
             Buscar por código ou horário
             <input type="search" value={searchText} maxLength={80} onChange={event => setSearchText(event.currentTarget.value)} className={textFieldClass} />
           </label>
-          <button type="submit" className={tableControlClass}>
+          <Button variant="plain" type="submit" className={tableControlClass}>
             Buscar
-          </button>
+          </Button>
           {list.query && (
-            <button
+            <Button
+              variant="plain"
               type="button"
               className={tableControlClass}
               onClick={() => {
@@ -292,7 +295,7 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
               }}
             >
               Limpar busca
-            </button>
+            </Button>
           )}
         </form>
         {codigosQuery.isError && (
@@ -329,15 +332,17 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
                         <td className="px-4 py-3">{codigo.origem}</td>
                         <td className="px-4 py-3">
                           <div className="flex justify-end gap-2">
-                            <button
+                            <Button
+                              variant="plain"
                               type="button"
                               onClick={() => editCodigo(codigo)}
                               className="inline-flex items-center gap-1 app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface"
                             >
                               <Pencil className="size-4" aria-hidden="true" />
                               Editar
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                              variant="plain"
                               type="button"
                               onClick={() => deleteMutation.mutate(codigo)}
                               disabled={deleteMutation.isPending}
@@ -345,7 +350,7 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
                             >
                               <Trash2 className="size-4" aria-hidden="true" />
                               Excluir
-                            </button>
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -378,15 +383,15 @@ const tableControlClass = "app-radius-md border app-border px-3 py-2 text-sm fon
 function Pagination({ page, pageCount, onPage, label }: { page: number; pageCount: number; onPage: (page: number) => void; label: string }) {
   return (
     <nav aria-label={label} className="mt-3 flex flex-wrap items-center gap-2 text-sm app-text-muted">
-      <button type="button" className={tableControlClass} disabled={page <= 1} onClick={() => onPage(page - 1)}>
+      <Button variant="plain" type="button" className={tableControlClass} disabled={page <= 1} onClick={() => onPage(page - 1)}>
         Anterior
-      </button>
+      </Button>
       <span>
         Página {page} de {pageCount}
       </span>
-      <button type="button" className={tableControlClass} disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
+      <Button variant="plain" type="button" className={tableControlClass} disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
         Próxima
-      </button>
+      </Button>
     </nav>
   );
 }

@@ -90,7 +90,8 @@ export function UserUsagePanel() {
         <fieldset className="inline-flex w-fit app-radius-md border app-border app-bg-surface p-1">
           <legend className="sr-only">Período de uso</legend>
           {periods.map(item => (
-            <button
+            <Button
+              variant="plain"
               key={item.value}
               type="button"
               onClick={() => {
@@ -103,7 +104,7 @@ export function UserUsagePanel() {
               }`}
             >
               {item.label}
-            </button>
+            </Button>
           ))}
         </fieldset>
       </div>
@@ -124,7 +125,8 @@ export function UserUsagePanel() {
           Buscar uso
         </Button>
         {search ? (
-          <button
+          <Button
+            variant="plain"
             type="reset"
             onClick={() => {
               setSearch("");
@@ -133,7 +135,7 @@ export function UserUsagePanel() {
             className="min-h-11 px-3 text-sm app-text"
           >
             Limpar busca de uso
-          </button>
+          </Button>
         ) : null}
       </form>
 

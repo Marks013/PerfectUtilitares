@@ -8,6 +8,7 @@ import { formatDate, getPrimaryMessage, getSecondaryMessages } from "./jornada-v
 import type { JornadaHistory } from "./use-jornada-history";
 import controlStyles from "./jornada/controls.module.css";
 import historyStyles from "./jornada/history.module.css";
+import { Button } from "@/components/ui/button";
 
 export function JornadaHistorySection({ history, hasAccount, validating }: { history: JornadaHistory; hasAccount: boolean; validating: boolean }) {
   const { confirm, dialog } = useConfirm();
@@ -32,16 +33,18 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
         </div>
         <div className={historyStyles.historySummary} hidden={!hasAccount}>
           <span>{validCount} válidas</span>
-          <button
+          <Button
+            variant="plain"
             type="button"
             onClick={history.toggleHideInvalid}
             aria-pressed={history.hideInvalid}
             title={history.hideInvalid ? "Mostrar jornadas com erro" : "Ocultar jornadas com erro"}
           >
             {history.hideInvalid ? "Erros ocultos" : `${items.length - validCount} com erro`}
-          </button>
+          </Button>
         </div>
-        <button
+        <Button
+          variant="plain"
           hidden={!hasAccount}
           type="button"
           onClick={() => exportPdf.mutate()}
@@ -57,8 +60,9 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
         >
           {exportPdf.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
           Gerar PDF
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="plain"
           hidden={!hasAccount}
           type="button"
           onClick={async () => {
@@ -85,7 +89,7 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
         >
           {deleting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Trash2 className="size-4" aria-hidden="true" />}
           {selectedIds.length > 0 ? "Excluir selecionados" : "Limpar meu histórico"}
-        </button>
+        </Button>
       </div>
       {!hasAccount ? (
         <div className={`${controlStyles.alert} ${controlStyles.alertSuccess}`}>
@@ -142,9 +146,9 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
                   <p>{item.horarios}</p>
                   <small>Código: {item.codigo ?? "-"}</small>
                 </div>
-                <button type="button" onClick={() => history.addPerson(item.key)} className={controlStyles.ghostButton}>
+                <Button variant="plain" type="button" onClick={() => history.addPerson(item.key)} className={controlStyles.ghostButton}>
                   Adicionar pessoa
-                </button>
+                </Button>
               </div>
               <div className={historyStyles.pdfPeople}>
                 {(selection[item.key] ?? []).map((person, index) => (
@@ -176,9 +180,14 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
                         className={controlStyles.compactInput}
                       />
                     </label>
-                    <button type="button" onClick={() => history.removePerson(item.key, person.localId)} className={`${controlStyles.ghostButton} self-end`}>
+                    <Button
+                      variant="plain"
+                      type="button"
+                      onClick={() => history.removePerson(item.key, person.localId)}
+                      className={`${controlStyles.ghostButton} self-end`}
+                    >
                       Remover
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -246,17 +255,24 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
                 Página {history.page} de {history.pageCount}
               </span>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => history.setPage(history.page - 1)} disabled={history.page === 1} className={controlStyles.ghostButton}>
+                <Button
+                  variant="plain"
+                  type="button"
+                  onClick={() => history.setPage(history.page - 1)}
+                  disabled={history.page === 1}
+                  className={controlStyles.ghostButton}
+                >
                   Anterior
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="plain"
                   type="button"
                   onClick={() => history.setPage(history.page + 1)}
                   disabled={history.page === history.pageCount}
                   className={controlStyles.ghostButton}
                 >
                   Próxima
-                </button>
+                </Button>
               </div>
             </div>
           ) : null}

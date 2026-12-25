@@ -12,6 +12,7 @@ import {
   normalizeMoneyInput,
   selectedByOtherRules,
 } from "./salary-revision-workspace-model";
+import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof useSalaryRevisionWorkspaceController>;
 const MAX_VISIBLE_CANDIDATES_PER_RULE = 100;
@@ -65,7 +66,8 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
               <p className="truncate text-sm font-bold text-app-fg">{model.file.name}</p>
               <p className="text-xs text-app-subtle">{bytesLabel(model.file.size)}</p>
             </div>
-            <button
+            <Button
+              variant="plain"
               type="button"
               onClick={model.analyze}
               disabled={model.busy}
@@ -73,7 +75,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
             >
               {model.state.status === "analyzing" ? <Loader2 className="size-4 animate-spin" /> : <FileSearch className="size-4" />}
               Analisar arquivo
-            </button>
+            </Button>
           </div>
         ) : null}
 
@@ -154,14 +156,15 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                 <h2 className="font-black text-app-fg">Regras especiais</h2>
                 <p className="mt-1 text-xs text-app-muted">Faixas inclusivas e cargo opcional. Escolha salário fixo ou percentual e marque os colaboradores.</p>
               </div>
-              <button
+              <Button
+                variant="plain"
                 type="button"
                 onClick={model.addRule}
                 disabled={model.busy || model.rules.length >= 20}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-app-border-strong px-4 py-2 text-sm font-black text-app-fg disabled:opacity-50"
               >
                 <Plus className="size-4" /> Adicionar regra
-              </button>
+              </Button>
             </div>
 
             <div className="mt-4 space-y-5">
@@ -186,7 +189,8 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                           className="mt-1 w-full app-radius-lg border border-app-border-strong bg-app-input px-3 py-2 font-bold text-app-fg"
                         />
                       </div>
-                      <button
+                      <Button
+                        variant="plain"
                         type="button"
                         disabled={model.busy}
                         onClick={() => model.removeRule(rule.id)}
@@ -194,7 +198,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                         className="grid size-9 place-items-center app-radius-lg text-app-danger-text hover:bg-app-danger-soft"
                       >
                         <Trash2 className="size-4" />
-                      </button>
+                      </Button>
                     </div>
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       {[
@@ -292,22 +296,24 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                         {candidates.length.toLocaleString("pt-BR")} na faixa · {selected.size.toLocaleString("pt-BR")} selecionados
                       </p>
                       <div className="flex flex-wrap gap-2">
-                        <button
+                        <Button
+                          variant="plain"
                           type="button"
                           disabled={model.busy}
                           onClick={() => model.updateRule(rule.id, { selectedRegistrations: [] })}
                           className="app-radius-lg border border-app-border-strong px-3 py-2 text-xs font-black text-app-fg"
                         >
                           Desmarcar tudo
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                          variant="plain"
                           type="button"
                           disabled={model.busy || visible.length === 0}
                           onClick={() => model.selectRange(rule.id)}
                           className="app-radius-lg bg-app-teal px-3 py-2 text-xs font-black text-white disabled:opacity-50"
                         >
                           {model.search.trim() ? "Selecionar resultados" : "Selecionar faixa"}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                     {candidates.length > 0 ? (
@@ -417,21 +423,23 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
         ) : null}
 
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          <button
+          <Button
+            variant="plain"
             type="button"
             onClick={model.reset}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-app-border-strong px-5 py-3 text-sm font-black text-app-fg"
           >
             <RotateCcw className="size-4" /> Limpar
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="plain"
             type="button"
             onClick={model.generate}
             disabled={model.busy || !model.analysis}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-app-canvas px-5 py-3 text-sm font-black text-white disabled:opacity-50"
           >
             {model.busy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Gerar PDF de reajuste
-          </button>
+          </Button>
         </div>
       </section>
 

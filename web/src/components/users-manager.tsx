@@ -10,6 +10,7 @@ import { ManagedUsersList } from "./users-manager-list";
 import { ManagedUserEditForm } from "./users-manager-edit-form";
 import { ManagedTenantsForm } from "./users-manager-tenants";
 import styles from "./portal-admin.module.css";
+import { Button } from "@/components/ui/button";
 
 const tabs = [
   { id: "accounts", label: "Contas" },
@@ -28,12 +29,13 @@ export function UsersManager({ usage, ...props }: UsersManagerProps & { usage: R
         <fieldset className={styles.tabs}>
           <legend className="sr-only">Assuntos de usuários</legend>
           {tabs.map(item => (
-            <button key={item.id} type="button" className={styles.tab} aria-pressed={tab === item.id} onClick={() => setTab(item.id)}>
+            <Button variant="plain" key={item.id} type="button" className={styles.tab} aria-pressed={tab === item.id} onClick={() => setTab(item.id)}>
               {item.label}
-            </button>
+            </Button>
           ))}
         </fieldset>
-        <button
+        <Button
+          variant="plain"
           type="button"
           aria-haspopup="dialog"
           onClick={() => setInviting(true)}
@@ -41,7 +43,7 @@ export function UsersManager({ usage, ...props }: UsersManagerProps & { usage: R
         >
           <MailPlus className="size-4" aria-hidden="true" />
           Convidar usuário
-        </button>
+        </Button>
       </div>
       <div hidden={tab !== "accounts"}>
         <ManagedUsersList page={props.userPage} model={model} />

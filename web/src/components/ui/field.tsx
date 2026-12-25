@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useId, type AriaAttributes, type ReactNode } from "react";
+import { cloneElement, isValidElement, useId, type AriaAttributes, type ComponentProps, type ReactNode } from "react";
 import styles from "./field.module.css";
 
 /** Campo com rótulo, ajuda e erro ligados ao controle por `htmlFor` e `aria-describedby`. */
@@ -7,13 +7,17 @@ export function Field({
   children,
   hint,
   error,
+  id: fixedId,
 }: {
   label: string;
   children: (id: string, accessibility: Pick<AriaAttributes, "aria-describedby" | "aria-invalid">) => ReactNode;
   hint?: string;
   error?: string;
+  /** Só para quem já referencia o controle por um id próprio. */
+  id?: string;
 }) {
-  const id = useId();
+  const generatedId = useId();
+  const id = fixedId ?? generatedId;
   const description = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   const control = children(id, { "aria-describedby": description, "aria-invalid": error ? true : undefined });
   // Assim, campos que ainda não repassam o segundo argumento conservam a ajuda.
@@ -44,22 +48,37 @@ export function Field({
   );
 }
 
-/** Caixa de seleção com o rótulo clicável. */
+/**
+ * Caixa de seleção (ou de opção) com o rótulo clicável.
+ * `input` leva o que mais o controle precisar, como `type="radio"`, `name` ou o registro do formulário.
+ * O texto vem em `label`; quem já tinha o texto solto ao lado da caixa usa `children`, que não ganha um `span`.
+ */
 export function Check({
   label,
   checked,
   onChange,
   disabled = false,
+  input,
+  children,
 }: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
+  label?: ReactNode;
+  children?: ReactNode;
+  checked?: boolean;
+  onChange?: (checked: boolean) => void;
   disabled?: boolean;
+  input?: ComponentProps<"input">;
 }) {
   return (
     <label className={styles.check}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} className={styles.checkInput} />
-      <span>{label}</span>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange && (event => onChange(event.target.checked))}
+        className={styles.checkInput}
+        {...input}
+      />
+      {label === undefined ? children : <span>{label}</span>}
     </label>
   );
 }

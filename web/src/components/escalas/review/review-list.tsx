@@ -96,11 +96,11 @@ function ReviewGroup({
     <li className={local.group} data-severity={severity}>
       <div className={local.groupHead}>
         <h3 className={local.groupTitle}>
-          <button type="button" className={local.toggle} aria-expanded={open} onClick={() => setChoice(!open)}>
+          <Button variant="plain" type="button" className={local.toggle} aria-expanded={open} onClick={() => setChoice(!open)}>
             <span aria-hidden="true">{open ? "▾" : "▸"}</span>
             <span>{title}</span>
             <span className={local.count}>{rows.length}</span>
-          </button>
+          </Button>
         </h3>
         <Button type="button" onClick={() => actions.onCopy(listText(rows, grouping), "Grupo copiado.")}>
           Copiar grupo<span className="sr-only"> · {title}</span>

@@ -2,6 +2,7 @@
 
 import { type ReactNode, useId, useState } from "react";
 import formStyles from "@/components/ui/field.module.css";
+import { Check } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 
@@ -13,10 +14,7 @@ export function PersonClock({ draft, always }: { draft?: () => ReactNode; always
   const name = useId();
   const scope: Scope = (chosen === "draft" && draft) || !always ? "draft" : "always";
   const option = (value: Scope, label: string) => (
-    <label className={formStyles.check}>
-      <input type="radio" className={formStyles.checkInput} name={name} checked={scope === value} onChange={() => setChosen(value)} />
-      <span>{label}</span>
-    </label>
+    <Check label={label} checked={scope === value} onChange={() => setChosen(value)} input={{ type: "radio", name }} />
   );
   return (
     <div className={layoutStyles.stackSmall}>

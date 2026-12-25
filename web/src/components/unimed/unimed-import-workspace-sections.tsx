@@ -18,6 +18,7 @@ import type { UseFormRegisterReturn } from "react-hook-form";
 import { bytesLabel } from "@/components/unimed/form-utils";
 import type { ImportForm } from "./unimed-import-request";
 import { fileKey, mergeFiles, type PayrollLoanResult, type RequestState, selectedMonthLabel } from "./unimed-import-workspace-model";
+import { Button } from "@/components/ui/button";
 
 type SetFiles = (name: Exclude<keyof ImportForm, "competency">, files: File[]) => void;
 
@@ -93,7 +94,8 @@ function FileGroup({
               <Check className="size-4 shrink-0 text-app-lime" />
               <span className="min-w-0 flex-1 truncate text-xs font-bold text-app-fg">{file.name}</span>
               <span className="shrink-0 text-xs tabular-nums text-app-subtle">{bytesLabel(file.size)}</span>
-              <button
+              <Button
+                variant="plain"
                 type="button"
                 onClick={() => onRemove(fileKey(file))}
                 disabled={disabled}
@@ -101,7 +103,7 @@ function FileGroup({
                 aria-label={`Remover ${file.name}`}
               >
                 <Trash2 className="size-4" aria-hidden="true" />
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -242,7 +244,8 @@ export function UnimedImportPayrollLoan({ files, isBusy, isImporting, onImport, 
       </div>
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-app-muted">A importação substitui somente os consignados da competência selecionada.</p>
-        <button
+        <Button
+          variant="plain"
           type="button"
           onClick={onImport}
           disabled={isBusy}
@@ -250,7 +253,7 @@ export function UnimedImportPayrollLoan({ files, isBusy, isImporting, onImport, 
         >
           {isImporting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ShieldCheck className="size-4" aria-hidden="true" />}
           Importar consignados
-        </button>
+        </Button>
       </div>
 
       {state.status === "uploading" || state.status === "processing" ? (
@@ -367,7 +370,8 @@ export function UnimedImportSelectionSummary({
       </dl>
 
       <div className="mt-5 grid gap-3">
-        <button
+        <Button
+          variant="plain"
           type="button"
           onClick={onImport}
           disabled={isBusy}
@@ -375,15 +379,16 @@ export function UnimedImportSelectionSummary({
         >
           {isBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ShieldCheck className="size-4" aria-hidden="true" />}
           Importar fontes selecionadas
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="plain"
           type="button"
           onClick={onReset}
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2.5 text-sm font-black text-app-fg"
         >
           <RotateCcw className="size-4" aria-hidden="true" />
           Limpar
-        </button>
+        </Button>
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Check, Clipboard, FileSpreadsheet, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { Button } from "@/components/ui/button";
 
 type Device = {
   id: string;
@@ -137,7 +138,8 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
             </p>
           </div>
         </div>
-        <button
+        <Button
+          variant="plain"
           type="button"
           onClick={() => {
             setFeedback(null);
@@ -149,7 +151,7 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
         >
           <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           <span className="sr-only">Atualizar autorizações</span>
-        </button>
+        </Button>
       </div>
 
       <div className="mt-6 grid gap-4 md:grid-cols-[minmax(0,1fr)_11rem_auto] md:items-end">
@@ -171,7 +173,8 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
             className="mt-2 min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 text-sm font-semibold text-app-fg outline-none focus:border-app-teal"
           />
         </label>
-        <button
+        <Button
+          variant="plain"
           type="button"
           onClick={() => void createDevice()}
           disabled={saving || label.trim().length < 2}
@@ -179,7 +182,7 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
         >
           {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
           Autorizar planilha
-        </button>
+        </Button>
       </div>
 
       {canIssueFullScope ? (
@@ -206,14 +209,15 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
           </div>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <code className="min-w-0 flex-1 overflow-x-auto app-radius-lg bg-app-input px-3 py-2.5 text-xs text-app-fg">{token}</code>
-            <button
+            <Button
+              variant="plain"
               type="button"
               onClick={() => void copyToken()}
               className="inline-flex min-h-10 items-center justify-center gap-2 app-radius-lg bg-app-action-green px-4 text-sm font-black text-app-action-text"
             >
               {copied ? <Check className="size-4" aria-hidden="true" /> : <Clipboard className="size-4" aria-hidden="true" />}
               {copied ? "Copiado" : "Copiar"}
-            </button>
+            </Button>
           </div>
           <p className="mt-2 text-xs leading-5 text-app-muted">
             Depois de fechar esta página, o código não poderá ser recuperado. Uma nova autorização pode ser criada sem afetar as anteriores.
@@ -254,7 +258,8 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
                   <span className="mt-1 block font-bold text-app-fg">{dateTime(device.lastUsedAt)}</span>
                 </p>
                 {active ? (
-                  <button
+                  <Button
+                    variant="plain"
                     type="button"
                     title="Revogar autorização"
                     onClick={() => revoke.mutate(device.id)}
@@ -267,7 +272,7 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
                       <Trash2 className="size-4" aria-hidden="true" />
                     )}
                     <span className="sr-only">Revogar autorização</span>
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             );

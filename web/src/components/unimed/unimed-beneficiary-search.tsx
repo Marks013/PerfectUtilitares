@@ -6,6 +6,7 @@ import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { formatCompleteCpf } from "@/lib/tax-id";
 import { isValidUnimedBeneficiaryQuery } from "@/lib/unimed/beneficiary-search-query";
+import { Button } from "@/components/ui/button";
 
 type UnimedResolvedPricing = {
   status: "RESOLVED" | "MISSING_BIRTH_DATE" | "MISSING_PLAN_CODE" | "MISSING_AGE_BRACKET" | "MISSING_PRICE";
@@ -217,7 +218,8 @@ export function UnimedBeneficiarySearch({
             className="min-h-11 w-full rounded-xl border border-app-border bg-app-input py-2.5 pr-3 pl-10 text-sm font-semibold text-app-fg transition focus:border-app-teal"
           />
         </div>
-        <button
+        <Button
+          variant="plain"
           type="button"
           onClick={searchNow}
           disabled={!valid || isSearching}
@@ -225,7 +227,7 @@ export function UnimedBeneficiarySearch({
         >
           {isSearching ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Search className="size-4" aria-hidden="true" />}
           Buscar agora
-        </button>
+        </Button>
       </div>
       {queryMode ? <p className="mt-2 text-xs font-bold text-app-teal">Pesquisa identificada: {searchModeLabel(queryMode)}.</p> : null}
 
@@ -248,7 +250,8 @@ export function UnimedBeneficiarySearch({
             const isSelected = selected?.id === beneficiary.id;
             return (
               <li key={beneficiary.id}>
-                <button
+                <Button
+                  variant="plain"
                   type="button"
                   onClick={() => {
                     if (pricingContext) onSelect(beneficiary, pricingContext);
@@ -284,7 +287,7 @@ export function UnimedBeneficiarySearch({
                       </ul>
                     ) : null}
                   </span>
-                </button>
+                </Button>
               </li>
             );
           })}
@@ -298,14 +301,15 @@ export function UnimedBeneficiarySearch({
               <p className="text-xs font-black tracking-wide text-app-teal uppercase">Titular selecionado</p>
               <p className="mt-1 text-sm font-black text-app-fg">{selected.fullName}</p>
             </div>
-            <button
+            <Button
+              variant="plain"
               type="button"
               onClick={onClear}
               className="grid size-9 shrink-0 place-items-center app-radius-lg border border-app-border text-app-muted transition hover:border-app-coral hover:text-app-danger-text"
               aria-label="Remover beneficiário selecionado"
             >
               <X className="size-4" aria-hidden="true" />
-            </button>
+            </Button>
           </div>
           {pricingContext ? (
             <p className="mt-3 text-xs text-app-muted">

@@ -114,7 +114,7 @@ describe("holiday calendar controls and closed-day visibility", () => {
       const option = DecemberTransitionRestOption({ input: current, onChange });
       const checkbox = Children.toArray(option.props.children).find(child => isValidElement(child) && child.type === Check);
       if (!isValidElement<ComponentProps<typeof Check>>(checkbox)) throw new Error("Missing transition checkbox");
-      checkbox.props.onChange(enabled);
+      checkbox.props.onChange?.(enabled);
     }
     toggle(input, true);
     const enabled = onChange.mock.calls[0][0];

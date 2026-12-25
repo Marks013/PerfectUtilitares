@@ -89,14 +89,15 @@ export function UserInvitationForm({
                     onFocus={event => event.currentTarget.select()}
                     className="min-w-0 app-radius-md border app-border-success app-bg-card px-3 py-2 text-xs app-text app-shadow"
                   />
-                  <button
+                  <Button
+                    variant="plain"
                     type="button"
                     onClick={copyInviteLink}
                     className="inline-flex min-h-11 items-center justify-center gap-1 app-radius-md app-action-fill px-3 py-2 text-sm font-semibold"
                   >
                     <Copy className="size-3.5" aria-hidden="true" />
                     {copiedInvite ? "Copiado" : "Copiar link"}
-                  </button>
+                  </Button>
                   {copyInviteError ? (
                     <p className="app-radius-md border border-app-warning-border bg-app-warning-soft px-3 py-2 text-xs text-app-warning-text sm:col-span-2">
                       {copyInviteError}

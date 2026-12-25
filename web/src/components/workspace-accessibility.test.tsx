@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { JornadaValidationFields } from "./jornada-validation-form-sections";
 import { PhotoOutputPanel } from "./photo-3x4-workspace-output-panel";
+import { Button } from "@/components/ui/button";
 
 type Props = { children?: ReactNode; [key: string]: unknown };
 
@@ -82,8 +83,8 @@ describe("workspace accessibility and output information", () => {
     const onClear = vi.fn();
     const nodes = elements(JornadaValidationFields(jornadaProps({}, "principal", onClear)));
     const input = nodes.findIndex(node => node.props.id === "jornada-horarios");
-    const submit = nodes.findIndex(node => node.type === "button" && node.props.type === "submit");
-    const clear = nodes.findIndex(node => node.type === "button" && node.props.onClick === onClear);
+    const submit = nodes.findIndex(node => node.type === Button && node.props.type === "submit");
+    const clear = nodes.findIndex(node => node.type === Button && node.props.onClick === onClear);
     expect(input).toBeGreaterThanOrEqual(0);
     expect(submit).toBeGreaterThan(input);
     expect(clear).toBeGreaterThan(submit);

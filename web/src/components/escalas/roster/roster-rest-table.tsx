@@ -17,6 +17,7 @@ import type { useRosterKeyboard } from "./roster-keyboard";
 import type { RosterDay } from "./roster-model";
 import type { BulkSelection, TrainingDays } from "./roster-types";
 import type { RosterHolidayWork } from "./use-roster-holiday-work";
+import { Button } from "@/components/ui/button";
 
 export function RosterRestTable({
   input,
@@ -166,7 +167,8 @@ export function RosterRestTable({
                       )}
                       {scheduleAction(employee)}
                       {canConsultVacation && (
-                        <button
+                        <Button
+                          variant="plain"
                           type="button"
                           className={tableStyles.vacationAction}
                           aria-haspopup="dialog"
@@ -177,7 +179,7 @@ export function RosterRestTable({
                           }}
                         >
                           Consultar início de férias
-                        </button>
+                        </Button>
                       )}
                     </details>
                   </th>
@@ -247,7 +249,8 @@ export function RosterRestTable({
                             </span>
                           </span>
                         ) : (
-                          <button
+                          <Button
+                            variant="plain"
                             type="button"
                             data-roster-day={date}
                             tabIndex={-1}
@@ -284,7 +287,7 @@ export function RosterRestTable({
                                 </span>
                               )
                             )}
-                          </button>
+                          </Button>
                         )}
                       </td>
                     );

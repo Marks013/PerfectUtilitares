@@ -8,6 +8,7 @@ import { useId } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { changeGenerationMode } from "../workspace/workspace-model";
 import formStyles from "@/components/ui/field.module.css";
+import { Check } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { Button } from "@/components/ui/button";
@@ -117,17 +118,13 @@ export function GenerationModeOption({
       <legend className={formStyles.fieldLabel}>O que gerar?</legend>
       <div className={layoutStyles.actions}>
         {options.map(option => (
-          <label key={option.value} className={formStyles.check}>
-            <input
-              type="radio"
-              name={id}
-              value={option.value}
-              checked={mode === option.value}
-              className={formStyles.checkInput}
-              onChange={() => onChange(changeGenerationMode(input, option.value))}
-            />
-            <span>{option.label}</span>
-          </label>
+          <Check
+            key={option.value}
+            label={option.label}
+            checked={mode === option.value}
+            onChange={() => onChange(changeGenerationMode(input, option.value))}
+            input={{ type: "radio", name: id, value: option.value }}
+          />
         ))}
       </div>
       <p id={`${id}-help`} className={textStyles.muted}>

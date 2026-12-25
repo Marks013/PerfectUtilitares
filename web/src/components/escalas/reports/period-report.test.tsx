@@ -152,7 +152,7 @@ function button(tree: ReactElement<NodeProps>[], label: string) {
 function check(tree: ReactElement<NodeProps>[], label: string, checked = true) {
   const found = tree.find(node => node.type === Check && node.props.label === label);
   if (!isValidElement<Parameters<typeof Check>[0]>(found)) throw new Error(`Opção ausente: ${label}`);
-  found.props.onChange(checked);
+  found.props.onChange?.(checked);
 }
 
 async function settle() {

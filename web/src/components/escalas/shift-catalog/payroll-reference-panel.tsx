@@ -8,9 +8,8 @@ import {
   previewPayrollReferencesCommand,
   type PayrollReferencePreview,
 } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
-import { Check, controlClass } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogPost } from "./client";
@@ -136,26 +135,25 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
   const links = review?.result.additions.filter(row => row.linkOnly).length ?? 0;
   return (
     <div className={layoutStyles.stackSmall}>
-      <div className={formStyles.field}>
-        <label className={formStyles.fieldLabel} htmlFor={`${id}-fpre113`}>
-          Arquivo FPRE113
-        </label>
-        <input
-          id={`${id}-fpre113`}
-          type="file"
-          accept=".csv,.txt"
-          className={controlClass}
-          disabled={blocked}
-          aria-invalid={Boolean(file && issue)}
-          aria-describedby={`${id}-fpre113-hint${file && issue ? ` ${id}-issue` : ""}`}
-          onChange={event => {
-            setFile(event.target.files?.[0]);
-            setReview(undefined);
-            setIssue("");
-            setNotice("");
-          }}
-        />
-      </div>
+      <Field label="Arquivo FPRE113" id={`${id}-fpre113`}>
+        {controlId => (
+          <input
+            id={controlId}
+            type="file"
+            accept=".csv,.txt"
+            className={controlClass}
+            disabled={blocked}
+            aria-invalid={Boolean(file && issue)}
+            aria-describedby={`${id}-fpre113-hint${file && issue ? ` ${id}-issue` : ""}`}
+            onChange={event => {
+              setFile(event.target.files?.[0]);
+              setReview(undefined);
+              setIssue("");
+              setNotice("");
+            }}
+          />
+        )}
+      </Field>
       <p className={textStyles.muted} id={`${id}-fpre113-hint`}>
         Selecione o cadastro completo em CSV ou TXT com as colunas Código e Horários ou com as marcações em Entrada e Saída.
       </p>
@@ -169,27 +167,26 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
           setNotice("");
         }}
       />
-      <div className={formStyles.field}>
-        <label className={formStyles.fieldLabel} htmlFor={id}>
-          Códigos oficiais adicionais (opcional)
-        </label>
-        <textarea
-          id={id}
-          rows={3}
-          maxLength={1200}
-          className={controlClass}
-          disabled={blocked || Boolean(file)}
-          value={input}
-          aria-invalid={Boolean(!file && issue)}
-          aria-describedby={`${id}-hint${!file && issue ? ` ${id}-issue` : ""}`}
-          onChange={event => {
-            setInput(event.target.value);
-            setReview(undefined);
-            setIssue("");
-            setNotice("");
-          }}
-        />
-      </div>
+      <Field label="Códigos oficiais adicionais (opcional)" id={id}>
+        {controlId => (
+          <textarea
+            id={controlId}
+            rows={3}
+            maxLength={1200}
+            className={controlClass}
+            disabled={blocked || Boolean(file)}
+            value={input}
+            aria-invalid={Boolean(!file && issue)}
+            aria-describedby={`${id}-hint${!file && issue ? ` ${id}-issue` : ""}`}
+            onChange={event => {
+              setInput(event.target.value);
+              setReview(undefined);
+              setIssue("");
+              setNotice("");
+            }}
+          />
+        )}
+      </Field>
       <p className={textStyles.muted} id={`${id}-hint`}>
         Use uma linha por código da folha: código; entrada saída. Se houver intervalo, informe as quatro marcações.
       </p>
