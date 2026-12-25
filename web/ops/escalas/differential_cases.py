@@ -192,7 +192,10 @@ def _set_domain(model, variable, value):
 
 
 def _relaxable(model, index):
-    return model.proto.constraints[index].has_linear()
+    # Uma regra sem nenhuma variável (por exemplo, a carga de uma semana em que nenhum turno é
+    # oferecido) vira um OU vazio, falso por si só; sem poder desligá-lo o oráculo não a nomeia.
+    constraint = model.proto.constraints[index]
+    return constraint.has_linear() or constraint.has_bool_or() and not constraint.bool_or.literals
 
 
 def _solve_with(built, fixed, enforced_off):
