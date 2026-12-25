@@ -292,6 +292,7 @@ jobs:
             --volume "$PWD/src/lib/pdf:/source:ro" --workdir /source \
             --entrypoint /opt/pdf-runtime/bin/python3 web-pdf-office-regression jpeg-xobject-resample.test.py
           python3 -B scripts/pdf/benchmark-balanced.test.py
+          for test in ops/test_*.py; do python3 -B "$test"; done
       - name: Audit every application runtime image
         working-directory: web
         run: npm run security:containers
