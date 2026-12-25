@@ -711,6 +711,7 @@ def _solve(data, control=None, started=None):
                 model.add(changed_person >= term)
             people_changed.append(changed_person)
         single_rest_days, single_rest_exception = (), 0
+        extra_rest_holidays = set()  # approvals beyond the two weekly rests may have no neighbour
         for index, week in enumerate(weeks):
             group = [d for d in week['dates'] if d in active[pid]]
             if group and all(day in workbook_history for day in group):
@@ -790,6 +791,8 @@ def _solve(data, control=None, started=None):
                         target = max(0, rests, protected)
                         if target <= remaining_rests:
                             extra_rest, rests = target - rests, target
+                        if extra_rest:
+                            extra_rest_holidays.update(weekly_approved.intersection(group))
                     conflicts.track(model.add(sum(work[pid, d] for d in group)
                                     == work_target - len(boundary_work) - extra_rest), "DAYS_WORKED")
                     # Every approved holiday is already F. Excess approvals or
@@ -830,7 +833,8 @@ def _solve(data, control=None, started=None):
         for day in active[pid]:
             if control is not None:
                 control.checkpoint()
-            if not fixed_weekend and person["offPattern"] == "CONSECUTIVE" and day not in workbook_history:
+            if (not fixed_weekend and person["offPattern"] == "CONSECUTIVE"
+                    and day not in workbook_history and day not in extra_rest_holidays):
                 neighbors = []
                 for delta in (-1, 1):
                     adjacent = (date.fromisoformat(day) + timedelta(days=delta)).isoformat()

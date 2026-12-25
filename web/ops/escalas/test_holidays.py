@@ -419,6 +419,14 @@ class HolidayTests(unittest.TestCase):
         entries = self.feasible(solver, self.january_crossing_week((27, 28)))
         self.assertEqual(self.kinds(entries, "2027-01-01", "2027-01-02"), ["HOLIDAY", "WORK"])
 
+    def test_extra_approved_rest_may_stay_alone_for_consecutive_rests(self):
+        data = self.january_crossing_week((27, 28))
+        data["employees"][0]["offPattern"] = "CONSECUTIVE"
+        # The published February rest only lets the last Sunday of the month have its pair.
+        data["employees"][0]["planningFuture"] = [{"employeeId": "p0", "date": "2027-02-01", "kind": "OFF"}]
+        entries = self.feasible(solver, data)
+        self.assertEqual(self.kinds(entries, "2027-01-01", "2027-01-02"), ["HOLIDAY", "WORK"])
+
     def test_extra_approved_rest_also_accepts_a_protected_rest_beside_it(self):
         data = self.january_crossing_week((27,))
         data["assignments"].append({"employeeId": "p0", "date": "2027-01-02", "kind": "OFF", "locked": True})
