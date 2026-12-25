@@ -237,7 +237,10 @@ export async function preservePublishedContinuity(tx: Transaction, actor: Escala
         throw new EscalaError(
           409,
           "ESCALA_PUBLISHED_OVERLAP",
-          `A matrícula ${day.registration} diverge da escala publicada${periodLabel(peer)} em ${day.date.split("-").reverse().join("/")}${day.holidayRestApproved !== other.holidayRestApproved && day.signature === other.signature ? " (folga em feriado aprovada só de um lado)" : ""}. Compatibilize esse dia e o histórico informado antes de publicar; o histórico não foi alterado.`,
+          `A matrícula ${day.registration} diverge da escala publicada${periodLabel(peer)} ` +
+            `em ${day.date.split("-").reverse().join("/")}` +
+            `${day.holidayRestApproved !== other.holidayRestApproved && day.signature === other.signature ? " (folga em feriado aprovada só de um lado)" : ""}` +
+            `. Compatibilize esse dia e o histórico informado antes de publicar; o histórico não foi alterado.`,
         );
       }
     }

@@ -11,7 +11,10 @@ test("compression prevents duplicate starts and preserves a real processed docum
     { length: 70 },
     (_, index) => `<text x="95" y="${110 + index * 42}" font-size="28" fill="#23344b">Controle de compactacao - linha ${index}</text>`,
   ).join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2500" height="3500"><defs><pattern id="p" width="23" height="19" patternUnits="userSpaceOnUse"><circle cx="4" cy="7" r="1.4" fill="#cbd1e1"/></pattern></defs><rect width="2500" height="3500" fill="#fffef8"/><rect width="2500" height="3500" fill="url(#p)"/>${rows}</svg>`;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="2500" height="3500"><defs><pattern id="p" width="23" height="19" ` +
+    `patternUnits="userSpaceOnUse"><circle cx="4" cy="7" r="1.4" fill="#cbd1e1"/></pattern></defs><rect width="2500" ` +
+    `height="3500" fill="#fffef8"/><rect width="2500" height="3500" fill="url(#p)"/>${rows}</svg>`;
   const jpeg = await sharp(Buffer.from(svg)).jpeg({ quality: 99, chromaSubsampling: "4:4:4" }).toBuffer();
   const source = await PDFDocument.create();
   const sourcePage = source.addPage([600, 840]);

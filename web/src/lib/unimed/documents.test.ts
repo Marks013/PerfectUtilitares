@@ -64,7 +64,10 @@ function syntheticTemplate(fields = rn561Fields) {
     '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:zoom w:percent="100"/><w:mailMerge><w:mainDocumentType w:val="formLetters"/></w:mailMerge></w:settings>',
   );
   files["word/_rels/settings.xml.rels"] = strToU8(
-    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/mailMergeSource" Target="source.xlsx" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme.xml"/></Relationships>',
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" ' +
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/mailMergeSource" Target="source.xlsx" ' +
+      'TargetMode="External"/><Relationship Id="rId2" ' +
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme.xml"/></Relationships>',
   );
   files["word/header1.xml"] = strToU8("<w:hdr>LAYOUT_HEADER</w:hdr>");
   files["word/media/image1.png"] = Uint8Array.from([1, 2, 3, 4, 5]);

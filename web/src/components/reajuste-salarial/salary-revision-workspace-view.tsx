@@ -45,7 +45,11 @@ function RevisionUpload({ inputRef, file, setFile, analyze, busy, state }: Model
       />
       <label
         htmlFor="salary-revision-file"
-        className="mt-5 flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-app-border-strong bg-app-input px-5 py-5 text-center transition hover:border-app-teal peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-app-teal"
+        className={
+          "mt-5 flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed " +
+          "border-app-border-strong bg-app-input px-5 py-5 text-center transition hover:border-app-teal " +
+          "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-app-teal"
+        }
       >
         <FileSearch className="size-7 text-app-teal" aria-hidden="true" />
         <span className="mt-2 text-sm font-black text-app-fg">Selecionar FPRE131</span>

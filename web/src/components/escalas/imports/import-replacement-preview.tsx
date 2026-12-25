@@ -74,7 +74,10 @@ export function renderReplacementPreview({
       )}
       <p>
         {employees
-          ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} · ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} · ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} · ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.`
+          ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} ` +
+            `· ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} ` +
+            `· ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} ` +
+            `· ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.`
           : `${quantity(preview.counts.addedAbsenceDays, "dia de afastamento incluído", "dias de afastamento incluídos")} · ${quantity(preview.counts.removedAbsenceDays, "dia retirado", "dias retirados")} · ${quantity(preview.counts.unchangedAbsenceDays, "dia mantido", "dias mantidos")}.`}{" "}
         {quantity(preview.counts.assignmentChanges, "atribuição alterada", "atribuições alteradas")}.
       </p>

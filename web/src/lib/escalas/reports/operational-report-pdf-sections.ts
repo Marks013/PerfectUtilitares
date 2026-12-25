@@ -46,7 +46,9 @@ export function renderPresenceSection(canvas: ReportCanvas, model: OperationalRe
   const day = model.calendar.days.find(day => day.date === model.options.date);
   if (day)
     paragraph(
-      `Colaboradores previstos: ${day.working ?? `total pendente (${day.knownWorking} já definidos)`}; plantões: ${day.duty}; sem horário definido: ${day.withoutClock}; folgas: ${day.off ?? `total pendente (${day.knownOff} já definidas)`}; afastamentos: ${day.absence}; feriados fechados: ${day.holiday}; dias pendentes: ${day.unassigned}.`,
+      `Colaboradores previstos: ${day.working ?? `total pendente (${day.knownWorking} já definidos)`}; plantões: ${day.duty}; ` +
+        `sem horário definido: ${day.withoutClock}; folgas: ${day.off ?? `total pendente (${day.knownOff} já definidas)`}; ` +
+        `afastamentos: ${day.absence}; feriados fechados: ${day.holiday}; dias pendentes: ${day.unassigned}.`,
     );
   if (model.operations.days.some(day => day.date === model.options.date && day.status === "PARTIAL"))
     paragraph("Com horário: contagem conhecida. Registros ou relógios pendentes não são presença zero.");

@@ -28,12 +28,30 @@ const cell = (ref: string, value: string) => `<c r="${ref}" s="0" t="inlineStr">
 function fixture() {
   const parts = {
     "[Content_Types].xml":
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ' +
+      'ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ' +
+      'ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override ' +
+      'PartName="/xl/worksheets/sheet1.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override ' +
+      'PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      "</Types>",
     "_rels/.rels": `<Relationships xmlns="${REL}"><Relationship Id="r1" Type="${OFFICE}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml": `<workbook xmlns="${NS}" xmlns:r="${OFFICE}"><sheets><sheet name="Plan1" sheetId="1" r:id="r1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${REL}"><Relationship Id="r1" Type="${OFFICE}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="r2" Type="${OFFICE}/styles" Target="styles.xml"/></Relationships>`,
-    "xl/styles.xml": `<styleSheet xmlns="${NS}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>`,
-    "xl/worksheets/sheet1.xml": `<worksheet xmlns="${NS}"><dimension ref="A1:H4"/><sheetData><row r="1">${cell("A1", "FÉRIAS - SETEMBRO / 2026")}</row><row r="2">${cell("A2", "Relatório")}</row><row r="3">${["Nº", "FILIAL", "CÓD.", "NOME", "PERÍODO DE GOZO"].map((value, index) => cell(`${String.fromCharCode(65 + index)}3`, value)).join("")}</row><row r="4">${cell("A4", "1")}${cell("B4", "P")}${cell("C4", "1001")}${cell("D4", "Colaborador Exemplo")}${cell("E4", "01/09/2026 à 30/09/2026")}${cell("G4", "stale")}${cell("H4", "stale")}</row></sheetData><mergeCells count="2"><mergeCell ref="A1:E1"/><mergeCell ref="A2:E2"/></mergeCells></worksheet>`,
+    "xl/styles.xml":
+      `<styleSheet xmlns="${NS}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2">` +
+      `<fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders ` +
+      `count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" ` +
+      `fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" ` +
+      `borderId="0" xfId="0"/></cellXfs></styleSheet>`,
+    "xl/worksheets/sheet1.xml":
+      `<worksheet xmlns="${NS}"><dimension ref="A1:H4"/><sheetData><row r="1">${cell("A1", "FÉRIAS - SETEMBRO / 2026")}</row>` +
+      `<row r="2">${cell("A2", "Relatório")}</row><row ` +
+      `r="3">${["Nº", "FILIAL", "CÓD.", "NOME", "PERÍODO DE GOZO"].map((value, index) => cell(`${String.fromCharCode(65 + index)}3`, value)).join("")}` +
+      `</row><row r="4">${cell("A4", "1")}${cell("B4", "P")}${cell("C4", "1001")}${cell("D4", "Colaborador Exemplo")}` +
+      `${cell("E4", "01/09/2026 à 30/09/2026")}${cell("G4", "stale")}${cell("H4", "stale")}</row></sheetData><mergeCells ` +
+      `count="2"><mergeCell ref="A1:E1"/><mergeCell ref="A2:E2"/></mergeCells></worksheet>`,
   };
   return Buffer.from(zipSync(Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, strToU8(value)]))));
 }

@@ -422,7 +422,10 @@ export function validateEmployee(
       employeeId: person.id,
       date: first,
       periodEnd: last,
-      message: `Afastamento de ${formatDate(first)} a ${formatDate(last)} (${count} dia(s)). Sem disponibilidade para trabalho e cobertura nessas datas. A jornada integral 5×2 é conferida apenas nas semanas sem afastamento. Nenhuma ação é necessária se as datas estiverem corretas; para corrigir, abra os afastamentos deste colaborador.`,
+      message:
+        `Afastamento de ${formatDate(first)} a ${formatDate(last)} (${count} dia(s)). Sem disponibilidade para trabalho e ` +
+        `cobertura nessas datas. A jornada integral 5×2 é conferida apenas nas semanas sem afastamento. Nenhuma ação é ` +
+        `necessária se as datas estiverem corretas; para corrigir, abra os afastamentos deste colaborador.`,
     });
   }
   if (
@@ -444,7 +447,10 @@ export function validateEmployee(
       employeeId: person.id,
       date: first,
       periodEnd: last,
-      message: `Disponível neste planejamento de ${formatDate(first)} a ${formatDate(last)} por ${cause}. Fora dessas datas não há vínculo ativo; isso não significa contrato com jornada reduzida. Nas semanas de admissão ou desligamento não se exige a jornada semanal integral. Nenhuma ação é necessária se as datas estiverem corretas.`,
+      message:
+        `Disponível neste planejamento de ${formatDate(first)} a ${formatDate(last)} por ${cause}. Fora dessas datas não há ` +
+        `vínculo ativo; isso não significa contrato com jornada reduzida. Nas semanas de admissão ou desligamento não se exige a ` +
+        `jornada semanal integral. Nenhuma ação é necessária se as datas estiverem corretas.`,
     });
   }
   const cutover = isDecember2026Cutover(input);
@@ -674,7 +680,10 @@ export function validateEmployee(
     if (closedWeekdays || approvedRests)
       issue(
         "HOLIDAY_WEEK",
-        `Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal.${extraRest ? " Há uma folga a mais, permitida porque a folga no feriado foi aprovada pelo administrador." : ""} A ferramenta não calcula folha de pagamento.`,
+        `Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor ` +
+          `e, sem exceção individual, não substitui a folga ` +
+          `semanal.${extraRest ? " Há uma folga a mais, permitida porque a folga no feriado foi aprovada pelo administrador." : ""}` +
+          ` A ferramenta não calcula folha de pagamento.`,
         start,
         "WARNING",
       );

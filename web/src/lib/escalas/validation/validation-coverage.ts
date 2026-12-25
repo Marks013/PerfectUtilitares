@@ -68,7 +68,11 @@ export function validateCoverage(
           code: estimated ? "ESTIMATED_COVERAGE_GAP" : "COVERAGE_DEFICIT",
           severity: estimated ? "WARNING" : "ERROR",
           date: demand.date,
-          message: `${demand.sector + (demand.role ? ` / ${demand.role}` : "")}: ${present} presente(s), ${estimated ? "estimativa" : "mínimo"} ${demand.minimum}, a partir de ${String(Math.floor(slice.start / 60)).padStart(2, "0")}:${String(slice.start % 60).padStart(2, "0")}.${estimated ? " Compare a referência com a necessidade real; isso não comprova demanda operacional." : ""}`,
+          message:
+            `${demand.sector + (demand.role ? ` / ${demand.role}` : "")}: ${present} ` +
+            `presente(s), ${estimated ? "estimativa" : "mínimo"} ${demand.minimum}, a partir ` +
+            `de ${String(Math.floor(slice.start / 60)).padStart(2, "0")}:${String(slice.start % 60).padStart(2, "0")}` +
+            `.${estimated ? " Compare a referência com a necessidade real; isso não comprova demanda operacional." : ""}`,
         });
         reported = true;
       }

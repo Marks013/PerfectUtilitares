@@ -476,7 +476,11 @@ export function CellEditor({
       {current && (
         <Impact
           preview={current}
-          summary={`${displayDate(date)} · ${current.fixedRest ? `Folga fixa ${weeklyRestLabels[dayOfWeek(date)]}` : wasLocked && current.assignment.locked === false ? "Retirar proteção nas próximas gerações" : dayLabel(current.assignment, input.shifts)}${current.replacementDate ? ` · ${displayDate(current.replacementDate)} volta a ser dia de trabalho` : ""}`}
+          summary={
+            `${displayDate(date)} ` +
+            `· ${current.fixedRest ? `Folga fixa ${weeklyRestLabels[dayOfWeek(date)]}` : wasLocked && current.assignment.locked === false ? "Retirar proteção nas próximas gerações" : dayLabel(current.assignment, input.shifts)}` +
+            `${current.replacementDate ? ` · ${displayDate(current.replacementDate)} volta a ser dia de trabalho` : ""}`
+          }
           controls={
             canProtectRest && (
               <Check

@@ -23,7 +23,15 @@ try {
     images[image] = id;
     runtimeRevisions[container] = revision || null;
   }
-  writeFileSync(`${directory}/recovery.json`, JSON.stringify({ sourceRevision, runtimeRevisions, images, createdAt: new Date().toISOString(), dumpBytes: statSync(`${directory}/database.dump`).size, archiveEntries: listing.split("\n").filter((line) => line && !line.startsWith(";")).length }, null, 2), { mode: 0o600, flag: "wx" });
+  const recovery = {
+    sourceRevision,
+    runtimeRevisions,
+    images,
+    createdAt: new Date().toISOString(),
+    dumpBytes: statSync(`${directory}/database.dump`).size,
+    archiveEntries: listing.split("\n").filter((line) => line && !line.startsWith(";")).length,
+  };
+  writeFileSync(`${directory}/recovery.json`, JSON.stringify(recovery, null, 2), { mode: 0o600, flag: "wx" });
   console.log(`Backup verified: ${directory}; previous runtime images tagged uniquely.`);
 } catch {
   console.error("Backup failed; details suppressed to protect production data.");

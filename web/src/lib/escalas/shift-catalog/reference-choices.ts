@@ -85,7 +85,10 @@ export function effectiveReferenceChoices(
       .map(([shiftId, days]) => ({
         shiftId,
         source: "WORK" as const,
-        label: `${clocks(shifts.get(shiftId) as NonNullable<ReturnType<typeof shifts.get>>)} — Aplicado: ${periods(days)}${days.some(date => employee.manualShiftOverrides?.some(choice => choice.shiftId === shiftId && date >= choice.effectiveFrom && date <= choice.effectiveUntil)) ? " (escolha manual)" : ""}`,
+        label:
+          `${clocks(shifts.get(shiftId) as NonNullable<ReturnType<typeof shifts.get>>)} — Aplicado: ${periods(days)}` +
+          `${days.some(date => employee.manualShiftOverrides?.some(choice => choice.shiftId === shiftId && date >= choice.effectiveFrom && date <= choice.effectiveUntil)) ? " (escolha manual)" : ""}` +
+          ``,
       }))
       .sort((a, b) => a.label.localeCompare(b.label) || a.shiftId.localeCompare(b.shiftId));
   }

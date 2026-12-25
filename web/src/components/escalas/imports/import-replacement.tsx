@@ -355,7 +355,9 @@ function ReplacementSession({
       </p>
       <p className={textStyles.muted}>
         {employees
-          ? "O arquivo completo define a equipe deste período. Os registros do arquivo substituem os dados correspondentes, colaboradores removidos manualmente podem voltar e quem não estiver no arquivo poderá sair. A revisão anterior fica no histórico. A equipe confirmada será usada nos próximos planejamentos aprovados desta filial."
+          ? "O arquivo completo define a equipe deste período. Os registros do arquivo substituem os dados correspondentes, " +
+            "colaboradores removidos manualmente podem voltar e quem não estiver no arquivo poderá sair. A revisão anterior fica no " +
+            "histórico. A equipe confirmada será usada nos próximos planejamentos aprovados desta filial."
           : "O arquivo completo substitui os afastamentos no intervalo escolhido. Dias antigos ausentes no arquivo serão retirados e ficarão sem atribuição; não será inventado trabalho ou folga. Não classifica férias e não importa dados médicos."}{" "}
         Outras filiais e outros planejamentos existentes não serão alterados.
       </p>
