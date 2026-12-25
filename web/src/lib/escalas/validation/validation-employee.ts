@@ -1,5 +1,6 @@
 import { assignmentKey } from "../roster/assignment-key";
 import { checkConsecutiveBoundary } from "./consecutive-boundary";
+import { cutWeekRestProblem } from "./cut-week-rest";
 import { isSaturdayClockDay } from "../rest/saturday-clock";
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "../dates";
 import { regularRestQuality } from "../rest/rest-spacing";
@@ -615,6 +616,23 @@ export function validateEmployee(
             ? `Nesta semana 5×2, são previstos ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares.${closedWeekdays || closedSundays ? " O feriado fechado é contado à parte." : ""}${approvedRests ? " A folga aprovada no feriado já está incluída na contagem de folgas." : ""}`
             : `Nesta semana, podem ser marcados até ${maxWork} dias de trabalho no período.`;
       issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
+    }
+    if (monthlyPeriod && week.length < 7 && !enforceRestCount && !fixedWeekend && input.generationMode !== "HOURS_ONLY") {
+      const outside = boundaryDays.filter(day => isActive(person, day));
+      const isLocked = (record: EscalaAssignment) => restProtection?.lockedDays.has(assignmentKey(record)) ?? record.locked === true;
+      const cut = {
+        inside: activeWeek,
+        outside,
+        byDate,
+        approvedHolidayRests,
+        closedHolidays,
+        holidayUsesSundayRest,
+        isRegularRest,
+        isLocked,
+        outsideWorkbook,
+      };
+      const problem = cutWeekRestProblem(input, person, cut);
+      if (problem) issue("FIVE_BY_TWO", problem, start, "ERROR", weekPeriod);
     }
     // O afastamento substitui trabalho ou folga: os dias que sobram continuam com no máximo as folgas da semana.
     const absentDays = weeklyEntries.filter(entry => entry?.kind === "ABSENCE").length;

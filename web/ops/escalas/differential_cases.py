@@ -54,6 +54,7 @@ RULE_PATTERNS = (
     ("SEMANA_FOLGAS", r"== rests\)"),
     ("SEMANA_CARGA_EXATA", r"not holiday_workday_reduction.*\| .*== weekly_target - boundary_minutes"),
     ("SEMANA_PARCIAL_DIAS", r"add_weekly_rules \|.*\| .*work\[pid, d\] for d in group\)+ <= 5 - len\(boundary_work\)"),
+    ("SEMANA_CORTADA_FOLGAS", r"_cap_cut_week_rests \|"),
     ("MISTA42_DOIS_LONGOS", r"mixed_long_shifts.*(<=|==) 2 - boundary_long"),
     ("SEMANA_CARGA_MAXIMA", r"<= \(minutes_limit if complete_boundary"),
     ("ABSENCE_AUX", r"absence_week\.py"),

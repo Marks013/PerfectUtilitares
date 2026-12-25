@@ -34,6 +34,7 @@ const RULE_CODES = {
   SEMANA_DIAS_TRABALHO: WEEK_COUNT,
   SEMANA_FOLGAS: WEEK_COUNT,
   SEMANA_PARCIAL_DIAS: ["FIVE_BY_TWO", "WORK_STREAK"],
+  SEMANA_CORTADA_FOLGAS: WEEK_COUNT,
   SEMANA_CARGA_EXATA: ["WEEKLY_MINUTES", "WEEKLY_LIMIT", "MIXED_42_WEEK"],
   SEMANA_CARGA_MAXIMA: ["WEEKLY_LIMIT"],
   MISTA42_DOIS_LONGOS: ["MIXED_42_WEEK"],
@@ -120,7 +121,7 @@ const KNOWN_DIFFERENCES = {
   FOLGA_A_MAIS_DE_FERIADO_APROVADO: found =>
     approvedHolidayRest(found.record.input) &&
     found.warnings.includes("HOLIDAY_WEEK") &&
-    solverStricter(found, "SEMANA_DIAS_TRABALHO", "SEMANA_FOLGAS", "SEMANA_CARGA_EXATA"),
+    solverStricter(found, "SEMANA_DIAS_TRABALHO", "SEMANA_FOLGAS", "SEMANA_CARGA_EXATA", "SEMANA_CORTADA_FOLGAS"),
   // Três folgas na virada do mês: o período mensal corta a semana no dia 1 só para o verificador.
   TRES_FOLGAS_NA_VIRADA_DO_MES: found =>
     found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
