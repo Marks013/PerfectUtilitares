@@ -74,6 +74,23 @@ describe("semana que o período corta continua com duas folgas", () => {
     expect(excess(input)).toHaveLength(1);
   });
 
+  it("cobra aqui a folga que os dias seguintes não comportam", () => {
+    // 1º de maio de 2027 é sábado, e a geração não cria folga nesse dia.
+    const input = april(["2027-04-25"]);
+    input.restRulesVersion = 3;
+    expect(excess(input)).toEqual([expect.objectContaining({ severity: "ERROR", message: expect.stringContaining("marque ao menos 2 folgas") })]);
+    const fixed = april(["2027-04-25"], { offMode: "MIXED", fixedOffDays: [5] });
+    fixed.restRulesVersion = 3;
+    expect(excess(fixed)).toEqual([]);
+    const enough = april(["2027-04-25", "2027-04-26"]);
+    enough.restRulesVersion = 3;
+    expect(excess(enough)).toEqual([]);
+    // Antes da versão 2 o sábado seguinte ainda pode ser a segunda folga.
+    const open = april(["2027-04-25"]);
+    open.restRulesVersion = 1;
+    expect(excess(open)).toEqual([]);
+  });
+
   it("não cobra a geração só de horários, que preserva a grade salva", () => {
     const input = april(["2027-04-25", "2027-04-26", "2027-04-27"]);
     input.generationMode = "HOURS_ONLY";

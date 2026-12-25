@@ -72,6 +72,26 @@ class CutWeekTests(unittest.TestCase):
         data["assignments"] = [{"employeeId": "p0", "date": "2027-04-29", "kind": "ABSENCE"}]
         self.assertLessEqual(rests_between(self.solved(data), "2027-04-25", "2027-04-30"), 2)
 
+    def test_what_the_days_after_the_period_cannot_hold_is_due_inside_it(self):
+        # May 1st 2027 is a Saturday: no new rest there, so April takes both.
+        april = month("2027-04-01", "2027-04-30", "PREFER_CONSECUTIVE", rests=(2, 3))
+        result = self.solved(april)
+        self.assertEqual(rests_between(result, "2027-04-25", "2027-04-30"), 2)
+        self.solved(next_month(april, result, "2027-05-01", "2027-05-31"))
+
+    def test_locked_work_and_clock_only_runs_are_not_asked_for_missing_rests(self):
+        data = month("2027-04-01", "2027-04-30", "ANY")
+        data["assignments"] = [{"employeeId": "p0", "date": f"2027-04-{day}", "kind": "WORK", "shiftId": "day",
+                                "locked": True} for day in range(26, 31)]
+        self.assertEqual(rests_between(self.solved(data), "2027-04-25", "2027-04-30"), 1)
+        saved = month("2027-04-01", "2027-04-30", "ANY")
+        result = self.solved(saved)
+        saved.update(generationMode="HOURS_ONLY", assignments=[
+            dict(entry) if entry["date"] != "2027-04-26" or entry["kind"] != "OFF"
+            else {"employeeId": "p0", "date": entry["date"], "kind": "WORK", "shiftId": "day"}
+            for entry in result["assignments"]])
+        self.solved(saved)
+
     def test_every_month_turn_of_2027_keeps_two_rests_a_week(self):
         data = month("2027-01-01", "2027-01-31", "ANY")
         result = self.solved(data)

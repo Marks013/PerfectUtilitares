@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 
 from consecutive_rests import _regular_rest
+from hints import december_holiday_rest_forbidden, holiday_rest_forbidden, saturday_rest_forbidden
 from holiday_week import published_holiday_counts, settled_previous_week
 from planning_calendar import planning_week_end, planning_week_start
 from policy_reference import effective_weekly_minutes
@@ -9,14 +10,18 @@ from rest_configuration import single_rest_december_transition_week
 from roster_records import days_between
 
 
-def _cap_cut_week_rests(state, context, group, neighbors, holidays, holiday_rests):
+def _cut_week_rests(state, context, group, neighbors, holidays, holiday_rests):
     """A week the period cuts still has two rests, counting those already known next to it.
 
-    Rests the registration or a saved grid imposes stay: the cap only stops the
-    search from adding another one.
+    Rests the registration or a saved grid imposes stay: the limit only stops the
+    search from adding another one. The part inside the period also takes the
+    rests the unplanned days after it cannot hold.
     """
     person, pid, boundary = context.person, context.pid, context.boundary
-    baseline, off, closed = state.baseline, state.off, state.closed_dates
+    baseline, off, policy, closed = state.baseline, state.off, state.policy, state.closed_dates
+
+    def fixed_or_closed(day):
+        return day in closed or date.fromisoformat(day).weekday() in person['fixedOffDays']
 
     def imposed(day):
         old = baseline.get((pid, day), {})
@@ -26,19 +31,24 @@ def _cap_cut_week_rests(state, context, group, neighbors, holidays, holiday_rest
                                          or state.data.get('generationMode') == 'HOURS_ONLY'):
             return True
         return day not in state.workbook_history and (
-            day in closed or date.fromisoformat(day).weekday() in person['fixedOffDays']
-            or not context.untimed and not state.choices[pid, day])
+            fixed_or_closed(day) or not context.untimed and not state.choices[pid, day])
 
     def known(day):
         return day in boundary and _regular_rest(day, boundary[day], context.approved_rest_days)
 
-    used = 0
-    for day in neighbors:
-        if day < person['activeFrom'] or person.get('activeUntil') and day > person['activeUntil']:
-            continue
-        # A fixed rest or closure after the period is already one of the two.
-        used += known(day) or (day > state.dates[-1] and day not in boundary and day not in state.operational_holidays
-                               and (day in closed or date.fromisoformat(day).weekday() in person['fixedOffDays']))
+    def may_rest(day):
+        old = baseline.get((pid, day))
+        return not (holiday_rest_forbidden(policy, day) or saturday_rest_forbidden(policy, day, person, old)
+                    or december_holiday_rest_forbidden(policy, person, day, old)
+                    or day in state.workbook_history
+                    or old and old.get('locked') and old['kind'] in ('WORK', 'DUTY'))
+
+    employed = [day for day in neighbors
+                if person['activeFrom'] <= day <= (person.get('activeUntil') or day)]
+    unplanned = [day for day in employed if day > state.dates[-1] and day not in boundary
+                 and day not in state.operational_holidays]
+    # A fixed rest or closure after the period is already one of the two.
+    used = sum(map(known, employed)) + sum(map(fixed_or_closed, unplanned))
     forced = {day for day in group if imposed(day)}
     rests = forced | (holidays.intersection(group) & holiday_rests)
     lone = 0
@@ -49,8 +59,18 @@ def _cap_cut_week_rests(state, context, group, neighbors, holidays, holiday_rest
             lone += not any(other in rests or known(other) for other in beside)
     free = [day for day in group if day not in forced and day not in holidays
             and baseline.get((pid, day), {}).get('kind') != 'ABSENCE']
-    state.conflicts.track(state.model.add(sum(off[pid, d] for d in free) <= max(0, 2 - len(rests) - used, lone)),
-                          "DAYS_WORKED")
+    taken = sum(off[pid, day] for day in free)
+    state.conflicts.track(state.model.add(taken <= max(0, 2 - len(rests) - used, lone)), "DAYS_WORKED")
+    absent = (any(baseline.get((pid, day), {}).get('kind') == 'ABSENCE' for day in group)
+              or any(boundary.get(day, {}).get('kind') == 'ABSENCE' for day in employed))
+    # An absence already replaces a rest, fixed rests are all a FIXED registration
+    # allows and clock-only runs keep every saved day.
+    if absent or person['offMode'] == 'FIXED' or state.data.get('generationMode') == 'HOURS_ONLY':
+        return
+    room = sum(may_rest(day) and not fixed_or_closed(day) for day in unplanned)
+    due = min(2 - len(rests) - used - room, sum(map(may_rest, free)))
+    if due > 0:
+        state.conflicts.track(state.model.add(taken >= due), "DAYS_WORKED")
 
 
 def add_weekly_rules(state, context, sunday_holidays):
@@ -157,8 +177,8 @@ def add_weekly_rules(state, context, sunday_holidays):
         else:
             conflicts.track(model.add(sum(work[pid, d] for d in group) <= 5 - len(boundary_work)), "DAYS_WORKED")
             if len(week['dates']) < 7:
-                _cap_cut_week_rests(state, context, group, boundary_days, holidays_in_group - set(absences),
-                                    sunday_holidays | approved_rest_days)
+                _cut_week_rests(state, context, group, boundary_days, holidays_in_group - set(absences),
+                                sunday_holidays | approved_rest_days)
         if absences and (complete_week or first_cutover_week or complete_boundary):
             absent = set(absences)
             # A holiday covered by the absence reduces the week only once.

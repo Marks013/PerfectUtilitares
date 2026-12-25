@@ -17,14 +17,15 @@ type BoundaryContext = {
 const civilWeek = ({ planningWeekStartsOn }: EscalaInput) => ({ planningWeekStartsOn });
 
 /** Ordinary rests the generation never chooses; mirrors the processor. */
-function restRefused(input: EscalaInput, person: EscalaEmployee, day: string): boolean {
+export function restRefused(input: EscalaInput, person: EscalaEmployee, day: string): boolean {
   const weekday = dayOfWeek(day);
   const openHoliday =
     weekday !== 6 && input.policy.holidayDates.includes(day) && (!input.policy.holidayRestAllowed || input.policy.normativeProfile === SUPERMARKET_CCT);
   if (openHoliday) return true;
   if (input.policy.closedDates.includes(day) || person.fixedOffDays.includes(weekday)) return false;
   if ((input.restRulesVersion ?? 1) >= 2 && weekday === 5) return true;
-  return decemberHolidayRestDates(input).has(day) && !(weekday === 5 && closedHolidayDates(input).has(addDays(day, 1)));
+  const pairsWithClosure = weekday === 5 && person.offPattern === "CONSECUTIVE" && closedHolidayDates(input).has(addDays(day, 1));
+  return decemberHolidayRestDates(input).has(day) && !pairsWithClosure;
 }
 
 /** `day` may take a weekly rest: nothing later in that week already imposes the other one. */

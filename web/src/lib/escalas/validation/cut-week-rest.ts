@@ -1,5 +1,6 @@
 import { addDays, dayOfWeek } from "../dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
+import { restRefused } from "./consecutive-boundary";
 
 type CutWeek = {
   /** Days of the civil week inside the period and the employment. */
@@ -15,7 +16,10 @@ type CutWeek = {
   outsideWorkbook: (date: string) => boolean;
 };
 
-/** A week the period cuts still has two rests, counting those already known next to it; mirrors the processor. */
+/**
+ * A week the period cuts still has two rests, counting those already known next to it, and takes here
+ * the rests the unplanned days after it cannot hold. Mirrors the processor.
+ */
 export function cutWeekRestProblem(input: EscalaInput, person: EscalaEmployee, week: CutWeek): string | null {
   const { byDate, approvedHolidayRests, holidayUsesSundayRest, outsideWorkbook } = week;
   const closed = new Set(input.policy.closedDates);
@@ -46,9 +50,35 @@ export function cutWeekRestProblem(input: EscalaInput, person: EscalaEmployee, w
     lone = [...rests].filter(day => !beside(addDays(day, -1)) && !beside(addDays(day, 1))).length;
   }
   const allowed = Math.max(0, 2 - forced.length - sundayHolidays - known, lone);
-  if (chosen <= allowed) return null;
+  if (chosen <= allowed) return missingRestProblem(input, person, week, forced, chosen, imposedByCalendar);
   const elsewhere = forced.length + sundayHolidays + known;
   return `A semana tem só parte neste período e continua com 2 folgas: há ${chosen} ${chosen === 1 ? "folga escolhida" : "folgas escolhidas"} aqui${
     elsewhere ? ` além de ${elsewhere} já ${elsewhere === 1 ? "definida" : "definidas"}` : ""
   }. Cabem no máximo ${allowed}.`;
+}
+
+function missingRestProblem(
+  input: EscalaInput,
+  person: EscalaEmployee,
+  week: CutWeek,
+  forced: readonly string[],
+  chosen: number,
+  imposedByCalendar: (day: string) => boolean,
+): string | null {
+  const { byDate } = week;
+  const kind = (day: string) => byDate.get(day)?.kind;
+  // An absence already replaces a rest, and fixed rests are all a FIXED registration allows.
+  if (person.offMode === "FIXED" || [...week.inside, ...week.outside].some(day => kind(day) === "ABSENCE")) return null;
+  const holidayRest = (day: string) => kind(day) === "HOLIDAY" && (week.holidayUsesSundayRest(day) || week.approvedHolidayRests.has(day));
+  const unplanned = week.outside.filter(day => day > input.endDate && !byDate.has(day) && !week.closedHolidays.has(day));
+  const known = week.outside.filter(day => kind(day) === "OFF" || holidayRest(day)).length + unplanned.filter(imposedByCalendar).length;
+  const room = unplanned.filter(day => !imposedByCalendar(day) && !restRefused(input, person, day)).length;
+  const open = week.inside.filter(day => {
+    const entry = byDate.get(day);
+    if (forced.includes(day) || entry?.kind === "HOLIDAY" || week.outsideWorkbook(day) || restRefused(input, person, day)) return false;
+    return !((entry?.kind === "WORK" || entry?.kind === "DUTY") && week.isLocked(entry));
+  }).length;
+  const due = Math.min(2 - forced.length - week.inside.filter(holidayRest).length - known - room, open);
+  if (chosen >= due) return null;
+  return `A semana tem só parte neste período e os dias seguintes não comportam a folga que falta: marque ao menos ${due} ${due === 1 ? "folga" : "folgas"} aqui.`;
 }
