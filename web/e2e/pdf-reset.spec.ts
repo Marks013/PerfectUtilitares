@@ -63,7 +63,9 @@ for (const tool of ["comprimir", "editar", "anotar"] as const) {
 }
 
 test("JPG para PDF: limpar revoga previews e permite novas imagens", async ({ page }) => {
-  const buffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: "white" } }).png().toBuffer();
+  const buffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: "white" } })
+    .png()
+    .toBuffer();
   await open(page, "jpg-para-pdf");
   await page.locator('input[type="file"]').setInputFiles({ name: "primeira.png", mimeType: "image/png", buffer });
   await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(1);
@@ -72,9 +74,16 @@ test("JPG para PDF: limpar revoga previews e permite novas imagens", async ({ pa
   await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(1);
   await reset(page);
   await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(0);
-  expect(await page.evaluate(async (url) => {
-    try { await fetch(url!); return true; } catch { return false; }
-  }, preview)).toBe(false);
+  expect(
+    await page.evaluate(async url => {
+      try {
+        await fetch(url!);
+        return true;
+      } catch {
+        return false;
+      }
+    }, preview),
+  ).toBe(false);
   await page.locator('input[type="file"]').setInputFiles({ name: "segunda.png", mimeType: "image/png", buffer });
   await expect(page.getByText("segunda.png", { exact: true })).toBeVisible();
 });
@@ -108,13 +117,17 @@ for (const [tool, extension, mimeType] of [
 test("editor: limpar durante a criação impede upload e resposta tardia", async ({ page }) => {
   await open(page, "editar");
   let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
   let started = false;
   let uploads = 0;
   const downloads: string[] = [];
-  page.on("download", (download) => downloads.push(download.suggestedFilename()));
-  page.on("request", (request) => { if (/\/api\/pdf\/jobs\/late-job\/files$/.test(request.url())) uploads += 1; });
-  await page.route("**/api/pdf/jobs", async (route) => {
+  page.on("download", download => downloads.push(download.suggestedFilename()));
+  page.on("request", request => {
+    if (/\/api\/pdf\/jobs\/late-job\/files$/.test(request.url())) uploads += 1;
+  });
+  await page.route("**/api/pdf/jobs", async route => {
     started = true;
     await held;
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ job: { id: "late-job" } }) }).catch(() => undefined);

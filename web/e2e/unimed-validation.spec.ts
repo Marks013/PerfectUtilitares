@@ -14,28 +14,47 @@ for (const width of [1280, 390]) {
     });
     expect(unlock.status()).toBe(200);
 
-    await page.route("**/api/unimed/beneficiaries?**", (route) => route.fulfill({
-      json: {
-        beneficiaries: [{
-          id: "feedback-holder", registration: "4954", fullName: "Titular de teste",
-          cpf: "12345678901", birthDate: "1990-01-01", inclusionDate: "2026-08-01",
-          category: "HOLDER", relationship: null, planCode: "01", planName: "Unimed",
-          accommodation: "Enfermaria", hasAddon: false, branch: null,
-          pricing: { status: "RESOLVED", age: 36, planCode: "01", companyAmount: "210.00", employeeAmount: "61.26" },
-          dependents: [{
-            id: "feedback-dependent", fullName: "Dependente de teste", birthDate: "2010-01-01",
-            inclusionDate: "2026-08-01", planCode: "01", hasAddon: false,
-            pricing: { status: "RESOLVED", age: 16, planCode: "01", companyAmount: "150.00", employeeAmount: "0" },
-          }],
-        }],
-        pricingContext: { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] },
-      },
-    }));
+    await page.route("**/api/unimed/beneficiaries?**", route =>
+      route.fulfill({
+        json: {
+          beneficiaries: [
+            {
+              id: "feedback-holder",
+              registration: "4954",
+              fullName: "Titular de teste",
+              cpf: "12345678901",
+              birthDate: "1990-01-01",
+              inclusionDate: "2026-08-01",
+              category: "HOLDER",
+              relationship: null,
+              planCode: "01",
+              planName: "Unimed",
+              accommodation: "Enfermaria",
+              hasAddon: false,
+              branch: null,
+              pricing: { status: "RESOLVED", age: 36, planCode: "01", companyAmount: "210.00", employeeAmount: "61.26" },
+              dependents: [
+                {
+                  id: "feedback-dependent",
+                  fullName: "Dependente de teste",
+                  birthDate: "2010-01-01",
+                  inclusionDate: "2026-08-01",
+                  planCode: "01",
+                  hasAddon: false,
+                  pricing: { status: "RESOLVED", age: 16, planCode: "01", companyAmount: "150.00", employeeAmount: "0" },
+                },
+              ],
+            },
+          ],
+          pricingContext: { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] },
+        },
+      }),
+    );
     let requests = 0;
     let fail = false;
     let holdManualPricing = false;
     let releasePricing: (() => void) | undefined;
-    await page.route("**/api/unimed/calculation", async (route) => {
+    await page.route("**/api/unimed/calculation", async route => {
       requests += 1;
       if (fail) return route.fulfill({ status: 503, json: { error: "Detalhe interno do teste" } });
       const input = route.request().postDataJSON() as {
@@ -43,16 +62,21 @@ for (const width of [1280, 390]) {
         manualDependents: Array<{ clientId: string; birthDate: string; inclusionDate?: string }>;
       };
       if (holdManualPricing && input.manualDependents.length) {
-        await new Promise<void>((resolve) => { releasePricing = resolve; });
+        await new Promise<void>(resolve => {
+          releasePricing = resolve;
+        });
       }
       const officialInput = {
-        reasonCode: 1, exclusionDate: "2026-08-20", planEnrollmentDate: "2026-08-01",
+        reasonCode: 1,
+        exclusionDate: "2026-08-20",
+        planEnrollmentDate: "2026-08-01",
         billingClosure: "OPEN" as const,
         holder: { invoicePlanAmount: 210, payrollPlanAmount: 61.26, addonAmount: 0 },
         dependents: [
-          ...input.dependentIds.map((clientId) => ({ clientId, invoicePlanAmount: 150, addonAmount: 0 })),
-          ...input.manualDependents.map((item) => ({
-            clientId: item.clientId, planEnrollmentDate: item.inclusionDate,
+          ...input.dependentIds.map(clientId => ({ clientId, invoicePlanAmount: 150, addonAmount: 0 })),
+          ...input.manualDependents.map(item => ({
+            clientId: item.clientId,
+            planEnrollmentDate: item.inclusionDate,
             invoicePlanAmount: item.birthDate === "2009-01-01" ? 175 : 150,
             addonAmount: 0,
           })),

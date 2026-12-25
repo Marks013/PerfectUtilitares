@@ -1,7 +1,17 @@
 import { expect, test, type Page } from "./fixtures";
 import {
-  clearPdfWork, download, gate, jobBody, mockPdfApi, openPdfScreen, outputArtifact, type PdfCall,
-  pdfUpload, recordDownloads, reportHalfUpload, textUpload,
+  clearPdfWork,
+  download,
+  gate,
+  jobBody,
+  mockPdfApi,
+  openPdfScreen,
+  outputArtifact,
+  type PdfCall,
+  pdfUpload,
+  recordDownloads,
+  reportHalfUpload,
+  textUpload,
 } from "./pdf-screens-support";
 
 const input = (page: Page) => page.getByLabel("Selecionar arquivos PDF");
@@ -24,7 +34,7 @@ test("PDF para JPG: valida, envia, salva a ordem e a qualidade, conclui e baixa 
   const finish = gate();
   let queued = false;
   const keep = draft("org", "PDF_TO_JPG");
-  const api = await mockPdfApi(page, async (call) => {
+  const api = await mockPdfApi(page, async call => {
     if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("org", "DRAFT") };
     if (call.path === "/org/files") {
       await upload.closed;
@@ -37,10 +47,12 @@ test("PDF para JPG: valida, envia, salva a ordem e a qualidade, conclui e baixa 
     if (call.path === "/org/outputs/zip") return download;
     if (!queued) return keep(call);
     await finish.closed;
-    return { json: jobBody("org", "SUCCEEDED", {
-      progress: 100,
-      artifacts: [outputArtifact("um", "pagina-1.jpg"), outputArtifact("dois", "pagina-2.jpg")],
-    }) };
+    return {
+      json: jobBody("org", "SUCCEEDED", {
+        progress: 100,
+        artifacts: [outputArtifact("um", "pagina-1.jpg"), outputArtifact("dois", "pagina-2.jpg")],
+      }),
+    };
   });
   await openPdfScreen(page, "/pdf/para-jpg");
 
@@ -75,8 +87,14 @@ test("PDF para JPG: valida, envia, salva a ordem e a qualidade, conclui e baixa 
   await expect(footer(page)).toHaveText("Alterações salvas");
 
   const saved = () => api.sent("PATCH", "/org").at(-1)?.body as { jpg: unknown; manifest: { pages: Array<Record<string, unknown>> } };
-  await expect.poll(() => saved().manifest.pages.map((item) => [item.sourcePage, item.rotation]))
-    .toEqual([[3, 0], [1, 90], [1, 90], [2, 0]]);
+  await expect
+    .poll(() => saved().manifest.pages.map(item => [item.sourcePage, item.rotation]))
+    .toEqual([
+      [3, 0],
+      [1, 90],
+      [1, 90],
+      [2, 0],
+    ]);
   expect(saved().jpg).toEqual({ dpi: 300, quality: 75 });
   expect(saved().manifest.pages[0]).toEqual({ id: expect.any(String), artifactId: "in", sourcePage: 3, rotation: 0 });
 
@@ -98,7 +116,7 @@ test("Organizar: mostra a recusa, a falha de conexão, a falha do processamento 
   let saves = 0;
   let queued = false;
   const keep = draft("j3");
-  const api = await mockPdfApi(page, (call) => {
+  const api = await mockPdfApi(page, call => {
     if (call.path === "" && call.method === "POST") {
       attempt += 1;
       if (attempt === 1) return { status: 429, json: { error: { message: "Limite de trabalhos abertos." } } };
@@ -181,7 +199,7 @@ test("Organizar: inverte e seleciona por página, repete o salvamento e não mar
   const older = gate();
   let saves = 0;
   const keep = draft("org");
-  const api = await mockPdfApi(page, async (call) => {
+  const api = await mockPdfApi(page, async call => {
     if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("org", "DRAFT") };
     if (call.path === "/org/files") return { status: 201, json: { artifactId: "in" } };
     if (call.method === "PATCH") {
@@ -202,7 +220,7 @@ test("Organizar: inverte e seleciona por página, repete o salvamento e não mar
   await expect(footer(page)).toHaveText("Alterações não salvas");
   await page.getByRole("button", { name: "Tentar salvar novamente" }).click();
   await expect(footer(page)).toHaveText("Alterações salvas");
-  const bodies = api.sent("PATCH", "/org").map((call) => JSON.stringify(call.body));
+  const bodies = api.sent("PATCH", "/org").map(call => JSON.stringify(call.body));
   expect(bodies[2]).toBe(bodies[1]);
 
   // Shift extends from the page that was clicked, wherever it moved.
@@ -233,10 +251,13 @@ test("Organizar: reabre um rascunho cheio sem regravar e não duplica além do l
       await held.closed;
       return { json: jobBody("full", "DRAFT", { operation: "ORGANIZE", artifacts, options: { manifest: { version: 1, pages } } }) };
     }
-    return { json: jobBody("partial", "DRAFT", {
-      operation: "ORGANIZE", artifacts,
-      options: { manifest: { version: 1, pages: [pages[0], { ...pages[1], artifactId: "missing" }] } },
-    }) };
+    return {
+      json: jobBody("partial", "DRAFT", {
+        operation: "ORGANIZE",
+        artifacts,
+        options: { manifest: { version: 1, pages: [pages[0], { ...pages[1], artifactId: "missing" }] } },
+      }),
+    };
   });
   await page.goto("/pdf/organizar?job=full");
   await expect(page.getByText("Reabrindo organização")).toBeVisible({ timeout: 30_000 });
@@ -258,7 +279,7 @@ test("Organizar: reabre um rascunho cheio sem regravar e não duplica além do l
 
 test("Juntar: ao passar do limite por envio, adiciona os primeiros e explica o que ficou de fora", async ({ page }) => {
   const keep = draft("many", "MERGE");
-  const api = await mockPdfApi(page, (call) => {
+  const api = await mockPdfApi(page, call => {
     if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("many", "DRAFT") };
     if (call.path === "/many/files") return { status: 201, json: { artifactId: crypto.randomUUID() } };
     return keep(call);
@@ -272,7 +293,7 @@ test("Juntar: ao passar do limite por envio, adiciona os primeiros e explica o q
 
 test("Recortar: campos, teclado, arraste e troca de página mantêm a área de cada uma", async ({ page }) => {
   const keep = draft("crop", "CROP");
-  const api = await mockPdfApi(page, (call) => {
+  const api = await mockPdfApi(page, call => {
     if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("crop", "DRAFT") };
     if (call.path === "/crop/files") return { status: 201, json: { artifactId: "in" } };
     return keep(call);
@@ -282,7 +303,7 @@ test("Recortar: campos, teclado, arraste e troca de página mantêm a área de c
   await expect(cards(page)).toHaveCount(2);
   const margin = (name: string) => page.getByRole("spinbutton", { name: `${name} %`, exact: true });
   const sides = ["Superior", "Direita", "Inferior", "Esquerda"];
-  const values = () => Promise.all(sides.map((side) => margin(side).inputValue()));
+  const values = () => Promise.all(sides.map(side => margin(side).inputValue()));
 
   await margin("Superior").fill("10");
   await margin("Esquerda").fill("200");
@@ -296,7 +317,7 @@ test("Recortar: campos, teclado, arraste e troca de página mantêm a área de c
   await expect(margin("Direita")).toHaveValue("5");
   // The preview is taller than the default window and the fixed header would cover the top handle.
   await page.setViewportSize({ width: 1280, height: 1600 });
-  await page.locator('[data-testid="pdf-visual-crop__stage"]').evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await page.locator('[data-testid="pdf-visual-crop__stage"]').evaluate(element => element.scrollIntoView({ block: "center" }));
   const box = await page.getByRole("button", { name: "Redimensionar canto superior esquerdo" }).boundingBox();
   const area = await page.locator('[data-testid="pdf-visual-crop__stage"]').boundingBox();
   if (!box || !area) throw new Error("Área de recorte sem tamanho");
@@ -321,5 +342,10 @@ test("Recortar: campos, teclado, arraste e troca de página mantêm a área de c
   await page.getByRole("button", { name: "Girar", exact: true }).click();
   await expect(margin("Esquerda")).toHaveValue("30");
   const saved = () => api.sent("PATCH", "/crop").at(-1)?.body as { manifest: { pages: Array<{ crop?: unknown; rotation: number }> } };
-  await expect.poll(() => saved().manifest.pages.map((item) => [item.rotation, Boolean(item.crop)])).toEqual([[90, true], [0, false]]);
+  await expect
+    .poll(() => saved().manifest.pages.map(item => [item.rotation, Boolean(item.crop)]))
+    .toEqual([
+      [90, true],
+      [0, false],
+    ]);
 });

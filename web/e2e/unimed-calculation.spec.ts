@@ -9,10 +9,19 @@ test.beforeEach(() => {
 });
 
 const holder = {
-  id: "calc-holder", registration: "4954", fullName: "Titular de teste",
-  cpf: "12345678901", birthDate: "1990-01-01", inclusionDate: "2026-08-01",
-  category: "HOLDER", relationship: null, planCode: "01", planName: "Unimed",
-  accommodation: "Enfermaria", hasAddon: false, branch: null,
+  id: "calc-holder",
+  registration: "4954",
+  fullName: "Titular de teste",
+  cpf: "12345678901",
+  birthDate: "1990-01-01",
+  inclusionDate: "2026-08-01",
+  category: "HOLDER",
+  relationship: null,
+  planCode: "01",
+  planName: "Unimed",
+  accommodation: "Enfermaria",
+  hasAddon: false,
+  branch: null,
   pricing: { status: "RESOLVED", age: 36, planCode: "01", companyAmount: "210.00", employeeAmount: "61.26" },
   dependents: [],
 };
@@ -21,16 +30,23 @@ type Input = { reasonCode: number; exclusionDate: string; planEnrollmentDate: st
 
 function answer(input: Input) {
   const officialInput = {
-    reasonCode: input.reasonCode, exclusionDate: input.exclusionDate, planEnrollmentDate: input.planEnrollmentDate,
+    reasonCode: input.reasonCode,
+    exclusionDate: input.exclusionDate,
+    planEnrollmentDate: input.planEnrollmentDate,
     billingClosure: input.billingClosure,
-    holder: { invoicePlanAmount: 210, payrollPlanAmount: 61.26, addonAmount: 0 }, dependents: [],
+    holder: { invoicePlanAmount: 210, payrollPlanAmount: 61.26, addonAmount: 0 },
+    dependents: [],
   };
   return { calculation: calculateUnimed(officialInput), officialInput };
 }
 
-const refundDays = (exclusionDate: string) => answer({
-  reasonCode: 8, exclusionDate, planEnrollmentDate: "2026-08-01", billingClosure: "OPEN",
-}).calculation.totalRefundDays;
+const refundDays = (exclusionDate: string) =>
+  answer({
+    reasonCode: 8,
+    exclusionDate,
+    planEnrollmentDate: "2026-08-01",
+    billingClosure: "OPEN",
+  }).calculation.totalRefundDays;
 
 async function openCalculation(page: Page) {
   await page.goto("/unimed/acesso");
@@ -39,19 +55,23 @@ async function openCalculation(page: Page) {
     data: { password },
   });
   expect(response.status()).toBe(200);
-  await page.route("**/api/unimed/beneficiaries?**", (route) => route.fulfill({
-    json: {
-      beneficiaries: [holder],
-      pricingContext: { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] },
-    },
-  }));
+  await page.route("**/api/unimed/beneficiaries?**", route =>
+    route.fulfill({
+      json: {
+        beneficiaries: [holder],
+        pricingContext: { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] },
+      },
+    }),
+  );
   const requests: Input[] = [];
   const hold: { date: string; release?: () => void } = { date: "" };
-  await page.route("**/api/unimed/calculation", async (route) => {
+  await page.route("**/api/unimed/calculation", async route => {
     const input = route.request().postDataJSON() as Input;
     requests.push(input);
     if (input.exclusionDate === hold.date) {
-      await new Promise<void>((resolve) => { hold.release = resolve; });
+      await new Promise<void>(resolve => {
+        hold.release = resolve;
+      });
     }
     await route.fulfill({ json: answer(input) }).catch(() => {});
   });
@@ -75,10 +95,17 @@ test("calculation runs by itself and keeps only the newest answer", async ({ pag
   const { requests, hold } = await openCalculation(page);
   await chooseHolder(page);
   await expect(total(page, refundDays("2026-08-20"))).toBeVisible();
-  expect(requests).toEqual([{
-    beneficiaryId: "calc-holder", dependentIds: [], manualDependents: [],
-    reasonCode: 8, exclusionDate: "2026-08-20", planEnrollmentDate: "2026-08-01", billingClosure: "OPEN",
-  }]);
+  expect(requests).toEqual([
+    {
+      beneficiaryId: "calc-holder",
+      dependentIds: [],
+      manualDependents: [],
+      reasonCode: 8,
+      exclusionDate: "2026-08-20",
+      planEnrollmentDate: "2026-08-01",
+      billingClosure: "OPEN",
+    },
+  ]);
 
   hold.date = "2026-08-21";
   await page.locator("#unimed-exclusion").fill("2026-08-21");
@@ -102,8 +129,14 @@ test("calculation runs by itself and keeps only the newest answer", async ({ pag
   await chooseHolder(page);
   await expect(page.getByLabel("Incluir Empréstimo Consignado no PDF")).not.toBeChecked();
   expect(requests.length).toBe(sent + 1);
-  await page.locator("summary").filter({ hasText: /^Valores e dependentes$/ }).click();
-  await page.locator("summary").filter({ hasText: /^Titular/ }).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^Valores e dependentes$/ })
+    .click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^Titular/ })
+    .click();
   const payroll = page.locator("#unimed-payroll");
   await payroll.fill("75,5");
   await payroll.blur();
@@ -118,7 +151,7 @@ test("e-mail repeats the same confirmation key until the outcome is known", asyn
     "offline",
     { status: 200, json: { sent: { recipients: 1, rejectedRecipients: 1 } } },
   ];
-  await page.route("**/api/unimed/email", (route) => {
+  await page.route("**/api/unimed/email", route => {
     sent.push(route.request().postDataJSON() as Record<string, unknown>);
     const next = answers.shift() ?? "offline";
     return next === "offline" ? route.abort("connectionrefused") : route.fulfill(next);
@@ -139,7 +172,7 @@ test("e-mail repeats the same confirmation key until the outcome is known", asyn
   await expect(page.getByText(/Envio parcial\. O servidor aceitou 1 destinatário/)).toBeVisible();
   expect(sent).toHaveLength(3);
   expect(sent[0]).toEqual({ beneficiaryId: "calc-holder", idempotencyKey: expect.any(String), confirmed: true });
-  expect(new Set(sent.map((body) => body.idempotencyKey)).size).toBe(1);
+  expect(new Set(sent.map(body => body.idempotencyKey)).size).toBe(1);
 
   // Recalculating changes nothing in the form, so what is known about that send stays on screen.
   await page.getByRole("button", { name: "Recalcular exclusão" }).click();
@@ -153,12 +186,12 @@ test("document follows the queue, opens the PDF and is discarded when the form c
   let polls = 0;
   let fail = false;
   let stall = false;
-  await page.route("**/api/unimed/documents", (route) => {
+  await page.route("**/api/unimed/documents", route => {
     posted.push(route.request().postDataJSON());
     if (fail) return route.fulfill({ status: 422, json: { error: { message: "CPF incompleto no cadastro." } } });
     return route.fulfill({ status: 202, json: { job: { id: "job-1", progress: 10, status: "QUEUED" } } });
   });
-  await page.route("**/api/unimed/documents/job-1", (route) => {
+  await page.route("**/api/unimed/documents/job-1", route => {
     polls += 1;
     if (stall || polls === 1) return route.fulfill({ status: 202, json: { job: { id: "job-1", progress: 50, status: "RUNNING" } } });
     return route.fulfill({ status: 200, contentType: "application/pdf", body: Buffer.from("%PDF-1.4\n%%EOF\n") });
@@ -172,9 +205,15 @@ test("document follows the queue, opens the PDF and is discarded when the form c
   await expect(page.getByRole("progressbar", { name: "Progresso da geração do documento" })).toBeVisible();
   await expect(preview).toHaveTitle("Termo de Inativo - Titular de teste.pdf");
   await expect(page.getByRole("button", { name: "Abrir PDF em nova aba" })).toBeEnabled();
-  expect(posted).toEqual([{
-    beneficiaryId: "calc-holder", dependentIds: [], manualDependents: [], reasonCode: 8, confirmed: true,
-  }]);
+  expect(posted).toEqual([
+    {
+      beneficiaryId: "calc-holder",
+      dependentIds: [],
+      manualDependents: [],
+      reasonCode: 8,
+      confirmed: true,
+    },
+  ]);
   await preview.close();
 
   await page.locator("#unimed-exclusion").fill("2026-08-25");

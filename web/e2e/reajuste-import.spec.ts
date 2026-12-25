@@ -9,23 +9,29 @@ const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sh
 
 function workbook(rows: Array<Array<string | number | null>>) {
   const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-  const sheetData = rows.map((row, index) => {
-    const cells = row.map((value, column) => {
-      if (value === null) return "";
-      const reference = `${String.fromCharCode(65 + column)}${index + 1}`;
-      return typeof value === "number"
-        ? `<c r="${reference}"><v>${value}</v></c>`
-        : `<c r="${reference}" t="inlineStr"><is><t>${escape(value)}</t></is></c>`;
-    }).join("");
-    return `<row r="${index + 1}">${cells}</row>`;
-  }).join("");
-  return Buffer.from(zipSync({
-    "[Content_Types].xml": strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
-    "_rels\\.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'),
-    "xl\\workbook.xml": strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
-    "xl\\_rels\\workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>'),
-    "xl\\sheet1.xml": strToU8(`<worksheet><sheetData>${sheetData}</sheetData></worksheet>`),
-  }));
+  const sheetData = rows
+    .map((row, index) => {
+      const cells = row
+        .map((value, column) => {
+          if (value === null) return "";
+          const reference = `${String.fromCharCode(65 + column)}${index + 1}`;
+          return typeof value === "number"
+            ? `<c r="${reference}"><v>${value}</v></c>`
+            : `<c r="${reference}" t="inlineStr"><is><t>${escape(value)}</t></is></c>`;
+        })
+        .join("");
+      return `<row r="${index + 1}">${cells}</row>`;
+    })
+    .join("");
+  return Buffer.from(
+    zipSync({
+      "[Content_Types].xml": strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
+      "_rels\\.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'),
+      "xl\\workbook.xml": strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
+      "xl\\_rels\\workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>'),
+      "xl\\sheet1.xml": strToU8(`<worksheet><sheetData>${sheetData}</sheetData></worksheet>`),
+    }),
+  );
 }
 
 async function fixture(name: string, rows: Array<Array<string | number | null>>) {
@@ -35,12 +41,8 @@ async function fixture(name: string, rows: Array<Array<string | number | null>>)
 }
 
 async function assertPdfDownload(page: Page, buttonName: string) {
-  const endpoint = buttonName === "Gerar PDF de reajuste"
-    ? "/api/reajuste-salarial/reajuste/gerar"
-    : "/api/reajuste-salarial/gerar";
-  const responsePromise = page.waitForResponse(response =>
-    response.request().method() === "POST" && new URL(response.url()).pathname === endpoint,
-  );
+  const endpoint = buttonName === "Gerar PDF de reajuste" ? "/api/reajuste-salarial/reajuste/gerar" : "/api/reajuste-salarial/gerar";
+  const responsePromise = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === endpoint);
   const pending = page.waitForEvent("download");
   // A rejected HTTP response never creates a download. Report the HTTP error first.
   void pending.catch(() => undefined);
@@ -72,14 +74,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("monthly payroll imports and generates the salary advance PDF", async ({ page }) => {
-  const files = await Promise.all([6, 7, 8].map(month => fixture(`0${month}-2026.xlsx`, [
-    ["0001", "EMPRESA TESTE", "Pág.:", 1],
-    ["FOLHA DE PAGAMENTO"],
-    ["Local:", "08  TIRADENTES"],
-    ["Colaborador:", "001 - ANA TESTE"],
-    ["Salário Base:", 1_000],
-    ["INSS Proc:", "2.000,00"],
-  ])));
+  const files = await Promise.all(
+    [6, 7, 8].map(month =>
+      fixture(`0${month}-2026.xlsx`, [
+        ["0001", "EMPRESA TESTE", "Pág.:", 1],
+        ["FOLHA DE PAGAMENTO"],
+        ["Local:", "08  TIRADENTES"],
+        ["Colaborador:", "001 - ANA TESTE"],
+        ["Salário Base:", 1_000],
+        ["INSS Proc:", "2.000,00"],
+      ]),
+    ),
+  );
   await page.locator("#salary-adjustment-files").setInputFiles(files);
   await page.getByLabel("Percentual restante a pagar (%)").fill("4,42");
   await assertPdfDownload(page, "Detalhado");

@@ -37,9 +37,7 @@ function check() {
   const directory = mkdtempSync(path.join(buildDirectory, "check-"));
   try {
     emit(directory);
-    const stale = contractFiles.filter(
-      file => readFileSync(path.join(directory, file), "utf8") !== readFileSync(path.join(contractDirectory, file), "utf8"),
-    );
+    const stale = contractFiles.filter(file => readFileSync(path.join(directory, file), "utf8") !== readFileSync(path.join(contractDirectory, file), "utf8"));
     if (stale.length) {
       console.error(`Contrato do Prisma 8 desatualizado (${stale.join(", ")}). Execute npm run contract:emit e versione o resultado.`);
       process.exitCode = 1;

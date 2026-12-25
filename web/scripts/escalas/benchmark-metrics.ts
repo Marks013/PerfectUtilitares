@@ -6,22 +6,28 @@ export function independentShortage(input: EscalaInput) {
   const records: { id: string; sector: string; role: string; start: number; end: number }[] = [];
   for (const item of input.assignments) {
     if (item.kind !== "WORK") continue;
-    const person = people.get(item.employeeId), shift = shifts.get(item.shiftId || "");
+    const person = people.get(item.employeeId),
+      shift = shifts.get(item.shiftId || "");
     if (!person || !shift) throw new Error("BENCHMARK_REFERENCE_FAILED");
     const midnight = Date.parse(item.date + "T00:00:00-03:00") / 60000;
-    for (const segment of shift.segments) if (segment.kind === "WORK")
-      records.push({ id: person.id, sector: person.sector, role: person.role, start: midnight + segment.start, end: midnight + segment.end });
+    for (const segment of shift.segments)
+      if (segment.kind === "WORK")
+        records.push({ id: person.id, sector: person.sector, role: person.role, start: midnight + segment.start, end: midnight + segment.end });
   }
   let shortage = 0;
   const bySector: Record<string, number> = {};
   for (const demand of input.demands) {
     if (!demand.estimated || !demand.minimum) continue;
     const midnight = Date.parse(demand.date + "T00:00:00-03:00") / 60000;
-    const start = midnight + demand.start, end = midnight + demand.end;
-    const matches = records.filter(item => item.sector === demand.sector && (!demand.role || item.role === demand.role) && item.start < end && item.end > start);
+    const start = midnight + demand.start,
+      end = midnight + demand.end;
+    const matches = records.filter(
+      item => item.sector === demand.sector && (!demand.role || item.role === demand.role) && item.start < end && item.end > start,
+    );
     const edges = [...new Set([start, end, ...matches.flatMap(item => [Math.max(start, item.start), Math.min(end, item.end)])])].sort((a, b) => a - b);
     for (let index = 1; index < edges.length; index++) {
-      const left = edges[index - 1], right = edges[index];
+      const left = edges[index - 1],
+        right = edges[index];
       const count = new Set(matches.filter(item => item.start <= left && item.end >= right).map(item => item.id)).size;
       const deficit = (right - left) * Math.max(0, demand.minimum - count);
       shortage += deficit;
@@ -52,30 +58,48 @@ export function weekendMetrics(input: EscalaInput) {
       }
       return dates;
     };
-    const currentOccupied = occupied(assignments), priorOccupied = occupied(prior);
+    const currentOccupied = occupied(assignments),
+      priorOccupied = occupied(prior);
     const score = (weekday: number) => {
       const pythonWeekday = (weekday + 6) % 7;
-      const available = assignments.filter(item => weekdayOf(item.date) === weekday && item.kind !== "ABSENCE"
-        && !(item.kind === "OFF" && item.locked) && !person.fixedOffDays.includes(pythonWeekday)
-        && !input.policy.closedDates.includes(item.date)
-        && !(input.policy.holidayDates.includes(item.date) && !input.policy.authorizedHolidayDates.includes(item.date) && !input.simulation));
+      const available = assignments.filter(
+        item =>
+          weekdayOf(item.date) === weekday &&
+          item.kind !== "ABSENCE" &&
+          !(item.kind === "OFF" && item.locked) &&
+          !person.fixedOffDays.includes(pythonWeekday) &&
+          !input.policy.closedDates.includes(item.date) &&
+          !(input.policy.holidayDates.includes(item.date) && !input.policy.authorizedHolidayDates.includes(item.date) && !input.simulation),
+      );
       if (!available.length) return undefined;
       const historicWork = [...priorOccupied].filter(day => firstHistoryDay <= day && day < input.startDate && weekdayOf(day) === weekday);
-      const known = new Set([...prior.filter(item => firstHistoryDay <= item.date && item.date < input.startDate
-        && weekdayOf(item.date) === weekday && ["WORK", "DUTY", "OFF"].includes(item.kind)).map(item => item.date), ...historicWork]);
-      return Math.floor(10000 * (available.filter(item => currentOccupied.has(item.date)).length + historicWork.length) / (available.length + known.size));
+      const known = new Set([
+        ...prior
+          .filter(
+            item =>
+              firstHistoryDay <= item.date && item.date < input.startDate && weekdayOf(item.date) === weekday && ["WORK", "DUTY", "OFF"].includes(item.kind),
+          )
+          .map(item => item.date),
+        ...historicWork,
+      ]);
+      return Math.floor((10000 * (available.filter(item => currentOccupied.has(item.date)).length + historicWork.length)) / (available.length + known.size));
     };
     const untimed = ["MISSING", "UNTIMED"].includes(person.scheduleMode || "");
-    const key = JSON.stringify([person.sector, untimed, untimed ? [] : person.weeklyHours,
-      Math.min(person.maxConsecutiveSundays, person.sundayRestRule === "COMMERCE" ? 2 : 1)]);
+    const key = JSON.stringify([
+      person.sector,
+      untimed,
+      untimed ? [] : person.weeklyHours,
+      Math.min(person.maxConsecutiveSundays, person.sundayRestRule === "COMMERCE" ? 2 : 1),
+    ]);
     const group = groups.get(key) || [];
     group.push({ sector: person.sector, saturday: score(6), sunday: score(0) });
     groups.set(key, group);
   }
-  const spread = (key: "saturday" | "sunday") => [...groups.values()].reduce((sum, group) => {
-    const scores = group.map(item => item[key]).filter((value): value is number => value !== undefined);
-    return sum + (scores.length > 1 ? Math.max(...scores) - Math.min(...scores) : 0);
-  }, 0);
+  const spread = (key: "saturday" | "sunday") =>
+    [...groups.values()].reduce((sum, group) => {
+      const scores = group.map(item => item[key]).filter((value): value is number => value !== undefined);
+      return sum + (scores.length > 1 ? Math.max(...scores) - Math.min(...scores) : 0);
+    }, 0);
   const sectors: Record<string, number> = {};
   for (const group of groups.values()) {
     const scores = group.map(item => item.sunday).filter((value): value is number => value !== undefined);

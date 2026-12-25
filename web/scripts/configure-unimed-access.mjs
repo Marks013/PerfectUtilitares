@@ -3,9 +3,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 
-const target =
-  process.env.UNIMED_ACCESS_ENV_FILE ??
-  "/home/ubuntu/perfectutilitares-config/unimed/access.env";
+const target = process.env.UNIMED_ACCESS_ENV_FILE ?? "/home/ubuntu/perfectutilitares-config/unimed/access.env";
 const temporary = `${target}.${process.pid}.tmp`;
 
 async function readStdin() {
@@ -26,10 +24,7 @@ try {
     throw new Error("As senhas dos perfis devem ser diferentes.");
   }
 
-  const [standardHash, adminHash] = await Promise.all([
-    bcrypt.hash(standardPassword, 12),
-    bcrypt.hash(adminPassword, 12),
-  ]);
+  const [standardHash, adminHash] = await Promise.all([bcrypt.hash(standardPassword, 12), bcrypt.hash(adminPassword, 12)]);
   const cookieSecret = randomBytes(48).toString("base64url");
   const reajusteCookieSecret = randomBytes(48).toString("base64url");
   const contents = [

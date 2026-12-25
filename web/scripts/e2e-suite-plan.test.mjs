@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanupPhase, listedCases, nominalSpecs, parseSuiteArguments, phaseEnvironment, phaseSelection, selectedPhases, suitePhases } from "./e2e-suite-plan.mjs";
+import {
+  cleanupPhase,
+  listedCases,
+  nominalSpecs,
+  parseSuiteArguments,
+  phaseEnvironment,
+  phaseSelection,
+  selectedPhases,
+  suitePhases,
+} from "./e2e-suite-plan.mjs";
 
 test("every spec belongs to exactly one phase, with one explicit nominal list", () => {
   assert.deepEqual(suitePhases, ["general", "nominal"]);
@@ -17,7 +26,16 @@ test("every spec belongs to exactly one phase, with one explicit nominal list", 
 });
 
 test("seed stays principal; only nominal app/test receives the new, unseeded tenant", () => {
-  const inherited = Object.freeze({ ADMIN_EMAIL: "foreign", ADMIN_PASSWORD: "foreign", SEED_ADMIN_EMAIL: "foreign", SEED_ADMIN_PASSWORD: "foreign", DEFAULT_TENANT_SLUG: "foreign", E2E_EXCLUSIVE_SCOPED_TENANT_SLUG: "foreign", E2E_ARTIFACT_DIR: "foreign", CI: "true" });
+  const inherited = Object.freeze({
+    ADMIN_EMAIL: "foreign",
+    ADMIN_PASSWORD: "foreign",
+    SEED_ADMIN_EMAIL: "foreign",
+    SEED_ADMIN_PASSWORD: "foreign",
+    DEFAULT_TENANT_SLUG: "foreign",
+    E2E_EXCLUSIVE_SCOPED_TENANT_SLUG: "foreign",
+    E2E_ARTIFACT_DIR: "foreign",
+    CI: "true",
+  });
   const general = phaseEnvironment(inherited, "general", { runId: "run-1", adminPassword: "general-secret" });
   const nominal = phaseEnvironment(inherited, "nominal", { runId: "run-1", adminPassword: "nominal-secret" });
   for (const phase of [general, nominal]) {
@@ -44,12 +62,43 @@ test("seed stays principal; only nominal app/test receives the new, unseeded ten
 });
 
 test("focused positional, line, grep and project selectors are preserved", () => {
-  const args = ["e2e/escalas-scoped-access.spec.ts:42", "--grep=scope", "--grep-invert", "slow", "--project", "chromium", "--headed", "--workers=1", "--retries", "0"];
-  assert.deepEqual(parseSuiteArguments([...args, "--list"]), { args: [args[0], "--grep", "scope", "--grep-invert", "slow", "--project", "chromium", "--headed", "--workers", "1", "--retries", "0"], list: true });
+  const args = [
+    "e2e/escalas-scoped-access.spec.ts:42",
+    "--grep=scope",
+    "--grep-invert",
+    "slow",
+    "--project",
+    "chromium",
+    "--headed",
+    "--workers=1",
+    "--retries",
+    "0",
+  ];
+  assert.deepEqual(parseSuiteArguments([...args, "--list"]), {
+    args: [args[0], "--grep", "scope", "--grep-invert", "slow", "--project", "chromium", "--headed", "--workers", "1", "--retries", "0"],
+    list: true,
+  });
 });
 
 test("conflicting parallelism and selection/config/report bypasses are rejected", () => {
-  for (const args of [["--workers=2"], ["-j", "50%"], ["-j2"], ["--fully-parallel"], ["--repeat-each=2"], ["--retries=1"], ["--config=other.ts"], ["-c", "other.ts"], ["--pass-with-no-tests"], ["--shard=1/2"], ["--test-list=other"], ["--last-failed"], ["--output=other"], ["--reporter=html"], ["--grep"]]) assert.throws(() => parseSuiteArguments(args), args.join(" "));
+  for (const args of [
+    ["--workers=2"],
+    ["-j", "50%"],
+    ["-j2"],
+    ["--fully-parallel"],
+    ["--repeat-each=2"],
+    ["--retries=1"],
+    ["--config=other.ts"],
+    ["-c", "other.ts"],
+    ["--pass-with-no-tests"],
+    ["--shard=1/2"],
+    ["--test-list=other"],
+    ["--last-failed"],
+    ["--output=other"],
+    ["--reporter=html"],
+    ["--grep"],
+  ])
+    assert.throws(() => parseSuiteArguments(args), args.join(" "));
 });
 
 test("collection errors fail; filtered phases skip without accepting an empty suite", () => {
@@ -67,11 +116,31 @@ test("collection errors fail; filtered phases skip without accepting an empty su
 
 test("cleanup attempts all exact resources after partial failure and reports failures", async () => {
   const calls = [];
-  await assert.rejects(cleanupPhase([
-    ["solver-id", async () => { calls.push("solver-id"); throw new Error("failed"); }],
-    ["owned-database", async () => { calls.push("owned-database"); throw new Error("failed"); }],
-    ["mail-server", async () => { calls.push("mail-server"); }],
-  ]), /solver-id, owned-database/);
+  await assert.rejects(
+    cleanupPhase([
+      [
+        "solver-id",
+        async () => {
+          calls.push("solver-id");
+          throw new Error("failed");
+        },
+      ],
+      [
+        "owned-database",
+        async () => {
+          calls.push("owned-database");
+          throw new Error("failed");
+        },
+      ],
+      [
+        "mail-server",
+        async () => {
+          calls.push("mail-server");
+        },
+      ],
+    ]),
+    /solver-id, owned-database/,
+  );
   assert.deepEqual(calls, ["solver-id", "owned-database", "mail-server"]);
   await cleanupPhase([]);
 });

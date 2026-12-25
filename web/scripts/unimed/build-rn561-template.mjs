@@ -4,16 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-const ORIGINAL_SHA256 =
-  "ab93d1bc9403250e11c10b876b146146698b85f261d60671ad3c8b5faa1733ab";
-const DEFAULT_SOURCE =
-  "G:/Samuel/00 - UNIMED/MODELO_RN561_FORMULARIO _EXCLUSAO.docx";
+const ORIGINAL_SHA256 = "ab93d1bc9403250e11c10b876b146146698b85f261d60671ad3c8b5faa1733ab";
+const DEFAULT_SOURCE = "G:/Samuel/00 - UNIMED/MODELO_RN561_FORMULARIO _EXCLUSAO.docx";
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_OUTPUT = path.join(
-  scriptDirectory,
-  "templates",
-  "MODELO_RN561_FORMULARIO _EXCLUSAO.docx",
-);
+const DEFAULT_OUTPUT = path.join(scriptDirectory, "templates", "MODELO_RN561_FORMULARIO _EXCLUSAO.docx");
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -35,9 +29,7 @@ function cloneDependentRow(row, dependentNumber) {
 function compactDependentRow(row) {
   return row
     .replace(/<w:trHeight w:val="\d+"\/>/, '<w:trHeight w:val="280"/>')
-    .replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g, (paragraph) =>
-      paragraph.includes("<w:r") ? paragraph : "",
-    );
+    .replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g, paragraph => (paragraph.includes("<w:r") ? paragraph : ""));
 }
 
 function addDependentRows(documentXml) {
@@ -46,46 +38,29 @@ function addDependentRows(documentXml) {
   }
 
   const rows = [...documentXml.matchAll(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/g)];
-  const dependentRows = rows.filter((match) =>
-    /MERGEFIELD "DEPENDENTE[1-4]"/.test(match[0]),
-  );
-  const source = dependentRows.find((match) =>
-    match[0].includes('MERGEFIELD "DEPENDENTE4"'),
-  );
+  const dependentRows = rows.filter(match => /MERGEFIELD "DEPENDENTE[1-4]"/.test(match[0]));
+  const source = dependentRows.find(match => match[0].includes('MERGEFIELD "DEPENDENTE4"'));
   if (!source) {
     throw new Error("Linha de DEPENDENTE4 não encontrada no modelo RN561.");
   }
   if (dependentRows.length !== 4) {
-    throw new Error(
-      `Esperadas 4 linhas de dependentes; encontradas ${dependentRows.length}.`,
-    );
+    throw new Error(`Esperadas 4 linhas de dependentes; encontradas ${dependentRows.length}.`);
   }
 
   const compactSource = compactDependentRow(source[0]);
-  const extraRows = [5, 6]
-    .map((number) => cloneDependentRow(compactSource, number))
-    .join("");
+  const extraRows = [5, 6].map(number => cloneDependentRow(compactSource, number)).join("");
   let output = documentXml;
   for (const dependentRow of dependentRows) {
     const compact = compactDependentRow(dependentRow[0]);
-    output = output.replace(
-      dependentRow[0],
-      dependentRow === source ? `${compact}${extraRows}` : compact,
-    );
+    output = output.replace(dependentRow[0], dependentRow === source ? `${compact}${extraRows}` : compact);
   }
   return output;
 }
 
 function fixFooter(footerXml) {
   const replacements = [
-    [
-      "<wp:posOffset>6328659</wp:posOffset>",
-      "<wp:posOffset>6096000</wp:posOffset>",
-    ],
-    [
-      "<wp:posOffset>9454794</wp:posOffset>",
-      "<wp:posOffset>9284000</wp:posOffset>",
-    ],
+    ["<wp:posOffset>6328659</wp:posOffset>", "<wp:posOffset>6096000</wp:posOffset>"],
+    ["<wp:posOffset>9454794</wp:posOffset>", "<wp:posOffset>9284000</wp:posOffset>"],
     ["margin-left:498.3pt", "margin-left:480pt"],
     ["margin-top:744.45pt", "margin-top:731.02pt"],
   ];
@@ -101,13 +76,9 @@ function fixFooter(footerXml) {
 }
 
 function unifyDocumentSections(documentXml) {
-  const sections = [
-    ...documentXml.matchAll(/<w:sectPr(?:\s[^>]*)?>[\s\S]*?<\/w:sectPr>/g),
-  ];
+  const sections = [...documentXml.matchAll(/<w:sectPr(?:\s[^>]*)?>[\s\S]*?<\/w:sectPr>/g)];
   if (sections.length !== 2) {
-    throw new Error(
-      `Esperadas 2 seções no RN561; encontradas ${sections.length}.`,
-    );
+    throw new Error(`Esperadas 2 seções no RN561; encontradas ${sections.length}.`);
   }
 
   const first = sections[0][0];
@@ -115,32 +86,20 @@ function unifyDocumentSections(documentXml) {
   const header = first.match(/<w:headerReference[^>]*\/>/)?.[0];
   const footer = first.match(/<w:footerReference[^>]*\/>/)?.[0];
   if (!header || !footer) {
-    throw new Error(
-      "Referências de cabeçalho/rodapé da primeira seção não encontradas.",
-    );
+    throw new Error("Referências de cabeçalho/rodapé da primeira seção não encontradas.");
   }
 
-  const unifiedLast = last.replace(
-    /^(<w:sectPr(?:\s[^>]*)?>)/,
-    `$1${header}${footer}`,
-  );
+  const unifiedLast = last.replace(/^(<w:sectPr(?:\s[^>]*)?>)/, `$1${header}${footer}`);
   return documentXml.replace(first, "").replace(last, unifiedLast);
 }
 
 const DATE_PLACEHOLDER = "______/______/________";
 
 function fixDatePlaceholder(documentXml) {
-  const paragraphs = [
-    ...documentXml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g),
-  ];
-  const matches = paragraphs.filter(
-    (match) =>
-      match[0].includes("<w:t>DATA</w:t>") && match[0].includes("<w:t>/</w:t>"),
-  );
+  const paragraphs = [...documentXml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g)];
+  const matches = paragraphs.filter(match => match[0].includes("<w:t>DATA</w:t>") && match[0].includes("<w:t>/</w:t>"));
   if (matches.length !== 1) {
-    throw new Error(
-      `Expected one RN561 DATA placeholder; found ${matches.length}.`,
-    );
+    throw new Error(`Expected one RN561 DATA placeholder; found ${matches.length}.`);
   }
 
   const paragraph = matches[0][0];
@@ -155,15 +114,10 @@ function fixDatePlaceholder(documentXml) {
     `<w:t xml:space="preserve"> ${DATE_PLACEHOLDER}</w:t>`,
     "</w:r>",
   ].join("");
-  const fixedParagraph =
-    paragraph.slice(0, labelEndIndex + labelEnd.length) +
-    deterministicRun +
-    "</w:p>";
+  const fixedParagraph = paragraph.slice(0, labelEndIndex + labelEnd.length) + deterministicRun + "</w:p>";
   const output = documentXml.replace(paragraph, fixedParagraph);
   if ((output.match(new RegExp(DATE_PLACEHOLDER, "g")) ?? []).length !== 1) {
-    throw new Error(
-      "RN561 DATA placeholder replacement was not deterministic.",
-    );
+    throw new Error("RN561 DATA placeholder replacement was not deterministic.");
   }
   return output;
 }
@@ -176,32 +130,25 @@ function compactContinuation(documentXml) {
   }
 
   let leadRemoved = 0;
-  const before = documentXml
-    .slice(0, markerIndex)
-    .replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g, (paragraph) => {
-      if (!paragraph.includes("<w:r") && paragraph.includes("<w:spacing")) {
-        leadRemoved += 1;
-        return "";
-      }
-      return paragraph;
-    });
+  const before = documentXml.slice(0, markerIndex).replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g, paragraph => {
+    if (!paragraph.includes("<w:r") && paragraph.includes("<w:spacing")) {
+      leadRemoved += 1;
+      return "";
+    }
+    return paragraph;
+  });
   if (leadRemoved !== 2) {
-    throw new Error(
-      `Esperados 2 espaçadores antes da continuação: ${leadRemoved}.`,
-    );
+    throw new Error(`Esperados 2 espaçadores antes da continuação: ${leadRemoved}.`);
   }
   const after = documentXml.slice(markerIndex);
   let removed = 0;
-  const compacted = after.replace(
-    /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g,
-    (paragraph) => {
-      if (!paragraph.includes("<w:r") && paragraph.includes("<w:spacing")) {
-        removed += 1;
-        return "";
-      }
-      return paragraph;
-    },
-  );
+  const compacted = after.replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g, paragraph => {
+    if (!paragraph.includes("<w:r") && paragraph.includes("<w:spacing")) {
+      removed += 1;
+      return "";
+    }
+    return paragraph;
+  });
   if (removed < 3) {
     throw new Error(`Poucos espaçadores removidos da continuação: ${removed}.`);
   }
@@ -214,9 +161,7 @@ async function main() {
   const source = await readFile(sourcePath);
   const sourceHash = sha256(source);
   if (sourceHash !== ORIGINAL_SHA256) {
-    throw new Error(
-      `Modelo RN561 de origem não aprovado: ${sourceHash}. Esperado: ${ORIGINAL_SHA256}.`,
-    );
+    throw new Error(`Modelo RN561 de origem não aprovado: ${sourceHash}. Esperado: ${ORIGINAL_SHA256}.`);
   }
 
   // A integridade do modelo de origem já foi conferida pelo SHA-256 acima.
@@ -227,13 +172,7 @@ async function main() {
     throw new Error("Modelo RN561 sem document.xml ou footer1.xml.");
   }
 
-  const documentXml = fixDatePlaceholder(
-    compactContinuation(
-      unifyDocumentSections(
-        addDependentRows(strFromU8(documentPart)),
-      ),
-    ),
-  );
+  const documentXml = fixDatePlaceholder(compactContinuation(unifyDocumentSections(addDependentRows(strFromU8(documentPart)))));
   files["word/document.xml"] = strToU8(documentXml);
   files["word/footer1.xml"] = strToU8(fixFooter(strFromU8(footerPart)));
 
@@ -257,7 +196,7 @@ async function main() {
   );
 }
 
-main().catch((error) => {
+main().catch(error => {
   process.stderr.write(`${error instanceof Error ? error.message : error}\n`);
   process.exitCode = 1;
 });

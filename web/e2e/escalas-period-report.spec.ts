@@ -30,21 +30,30 @@ test("downloads one sector-paginated ENC PDF for two saved drafts", async ({ pag
         ["0003", "Álvaro ENC", "Açougue", "UNTIMED"],
         ["0004", "Bia ENC", "Caixa", "UNTIMED"],
       ].map(([registration, name, sector, mode]) => ({
-        ...newEmployee(40, shiftId), id: registration, registration, name, sector, role: "Repositor",
-        scheduleMode: mode as "TIMED" | "UNTIMED", activeFrom: "2020-01-01",
+        ...newEmployee(40, shiftId),
+        id: registration,
+        registration,
+        name,
+        sector,
+        role: "Repositor",
+        scheduleMode: mode as "TIMED" | "UNTIMED",
+        activeFrom: "2020-01-01",
         shiftIds: mode === "UNTIMED" ? [] : [shiftId],
       }));
       const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
       expect(created.status()).toBe(201);
-      sources.push(await created.json() as EscalaWorkspace);
+      sources.push((await created.json()) as EscalaWorkspace);
     }
     await page.goto("/escala");
     await selectEscalasWorkspace(page, sources[0]);
     await discardOpeningPreview(page);
     await openEscalasArea(page, "files");
-    const panel = page.locator("#escala-area-files details").filter({
-      has: page.getByText("Relatório de 21 a 20", { exact: true }),
-    }).filter({ has: page.getByLabel("Outro planejamento da filial") });
+    const panel = page
+      .locator("#escala-area-files details")
+      .filter({
+        has: page.getByText("Relatório de 21 a 20", { exact: true }),
+      })
+      .filter({ has: page.getByLabel("Outro planejamento da filial") });
     await expect(panel).toHaveCount(1);
     await panel.locator(":scope > summary").click();
     await panel.getByLabel("Outro planejamento da filial").selectOption(sources[1].id);
@@ -88,29 +97,37 @@ test("downloads one sector-paginated ENC PDF for two saved drafts", async ({ pag
       try {
         const document = await task.promise;
         expect(document.numPages).toBe(2);
-        const pages = await Promise.all([1, 2].map(async index => {
-          const content = await (await document.getPage(index)).getTextContent();
-          return content.items.flatMap(item => "str" in item ? [item.str] : []).join(" ");
-        }));
+        const pages = await Promise.all(
+          [1, 2].map(async index => {
+            const content = await (await document.getPage(index)).getTextContent();
+            return content.items.flatMap(item => ("str" in item ? [item.str] : [])).join(" ");
+          }),
+        );
         expect(pages[0]).toContain("Setor: Açougue");
         expect(pages[1]).toContain("Setor: Caixa");
         expect(pages[0].indexOf("Álvaro ENC")).toBeGreaterThanOrEqual(0);
         expect(pages[0].indexOf("Álvaro ENC")).toBeLessThan(pages[0].indexOf("Zélia ENC"));
         expect(pages.join(" ")).not.toContain("Tereza Horário");
-      } finally { await task.destroy(); }
-    } finally { await download.delete(); }
+      } finally {
+        await task.destroy();
+      }
+    } finally {
+      await download.delete();
+    }
     for (const source of sources) {
-      const current = await page.request.get("/api/escalas?id=" + source.id).then(response => response.json()) as EscalaWorkspace;
+      const current = (await page.request.get("/api/escalas?id=" + source.id).then(response => response.json())) as EscalaWorkspace;
       expect(current.revision).toBe(source.revision);
       expect(current.status).toBe("DRAFT");
     }
     expect(repeatedKeys).toEqual([]);
   } finally {
     for (const source of sources) {
-      const current = await page.request.get("/api/escalas?id=" + source.id).then(response => response.json()) as EscalaWorkspace;
+      const current = (await page.request.get("/api/escalas?id=" + source.id).then(response => response.json())) as EscalaWorkspace;
       expect(current.input.branchCode).toBe(branch);
       expect(current.status).toBe("DRAFT");
-      expect((await page.request.delete("/api/escalas", { headers, data: { workspaceId: current.id, expectedRevision: current.revision } })).status()).toBe(200);
+      expect((await page.request.delete("/api/escalas", { headers, data: { workspaceId: current.id, expectedRevision: current.revision } })).status()).toBe(
+        200,
+      );
     }
   }
 });
@@ -124,15 +141,31 @@ test("records distinct ENC and ordinary holiday hours without changing the saved
   const input = newInput(branch, "Filial sintética ENC", "2027-01", 42);
   const date = "2027-01-01";
   input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date], paidHolidayDates: [date] };
-  const employee = { ...newEmployee(42, input.shifts[0].id), id: "enc-teste", registration: "0001",
-    activeFrom: date, name: "Encarregada de teste", role: "ENC. CAIXA", sector: "Caixa", scheduleMode: "UNTIMED" as const, shiftIds: [] };
-  const colleague = { ...employee, id: "pessoa-teste", registration: "0002", name: "Colaborador de teste",
-    role: "CAIXA", scheduleMode: "TIMED" as const, shiftIds: [input.shifts[0].id] };
+  const employee = {
+    ...newEmployee(42, input.shifts[0].id),
+    id: "enc-teste",
+    registration: "0001",
+    activeFrom: date,
+    name: "Encarregada de teste",
+    role: "ENC. CAIXA",
+    sector: "Caixa",
+    scheduleMode: "UNTIMED" as const,
+    shiftIds: [],
+  };
+  const colleague = {
+    ...employee,
+    id: "pessoa-teste",
+    registration: "0002",
+    name: "Colaborador de teste",
+    role: "CAIXA",
+    scheduleMode: "TIMED" as const,
+    shiftIds: [input.shifts[0].id],
+  };
   input.employees = [employee, colleague];
   input.assignments = input.employees.map(person => ({ employeeId: person.id, date, kind: "HOLIDAY" }));
   const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201);
-  const source = await created.json() as EscalaWorkspace;
+  const source = (await created.json()) as EscalaWorkspace;
   try {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, source);
@@ -159,22 +192,22 @@ test("records distinct ENC and ordinary holiday hours without changing the saved
     await expect(page.getByRole("button", { name: /Colaborador de teste, 01\/01\/2027: feriado fechado, T trabalho registrado/ })).toBeVisible();
     const read = await page.request.get(`/api/escalas?id=${source.id}`);
     expect(read.status()).toBe(200);
-    expect(await read.json()).toMatchObject({ revision: source.revision, status: "DRAFT",
-      input: { assignments: source.input.assignments } });
+    expect(await read.json()).toMatchObject({ revision: source.revision, status: "DRAFT", input: { assignments: source.input.assignments } });
   } finally {
     // Drafts with active holiday entries are protected from deletion, even after a partial test run.
     const endpoint = "/api/escalas/holiday-work-hours";
     const scope = { id: source.id, revision: source.revision };
     const hours = await page.request.get(endpoint, { params: scope });
     expect(hours.status()).toBe(200);
-    const { entries } = await hours.json() as { entries: HolidayWorkEntry[] };
+    const { entries } = (await hours.json()) as { entries: HolidayWorkEntry[] };
     for (const entry of entries) {
       if (entry.date !== date || ![employee.id, colleague.id].includes(entry.employeeId)) continue;
-      const removed = await page.request.post(endpoint, { headers,
-        data: { ...scope, employeeId: entry.employeeId, date, expectedVersion: entry.version, value: null } });
+      const removed = await page.request.post(endpoint, {
+        headers,
+        data: { ...scope, employeeId: entry.employeeId, date, expectedVersion: entry.version, value: null },
+      });
       expect(removed.status()).toBe(200);
     }
-    expect((await page.request.delete("/api/escalas", { headers,
-      data: { workspaceId: source.id, expectedRevision: source.revision } })).status()).toBe(200);
+    expect((await page.request.delete("/api/escalas", { headers, data: { workspaceId: source.id, expectedRevision: source.revision } })).status()).toBe(200);
   }
 });

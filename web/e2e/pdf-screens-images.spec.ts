@@ -1,7 +1,16 @@
 import { expect, test, type Page } from "./fixtures";
 import {
-  clearPdfWork, download, gate, imageUpload, jobBody, mockPdfApi, openPdfScreen, outputArtifact,
-  recordDownloads, reportHalfUpload, textUpload,
+  clearPdfWork,
+  download,
+  gate,
+  imageUpload,
+  jobBody,
+  mockPdfApi,
+  openPdfScreen,
+  outputArtifact,
+  recordDownloads,
+  reportHalfUpload,
+  textUpload,
 } from "./pdf-screens-support";
 
 const input = (page: Page) => page.getByLabel("Selecionar imagens para o PDF");
@@ -73,8 +82,10 @@ test("JPG para PDF: valida a seleção, envia os ajustes e a ordem, mostra o ava
 
   expect(api.sent("POST", "")[0]?.body).toEqual({ operation: "JPG_TO_PDF", options: { imageMode: "PRINT", margin: 40, pageSize: "IMAGE" } });
   const uploads = api.sent("POST", "/img/images");
-  expect(uploads.map((call) => [call.headers["x-file-name"], call.headers["content-type"]]))
-    .toEqual([["segunda.png", "image/png"], ["primeira.png", "image/png"]]);
+  expect(uploads.map(call => [call.headers["x-file-name"], call.headers["content-type"]])).toEqual([
+    ["segunda.png", "image/png"],
+    ["primeira.png", "image/png"],
+  ]);
   expect(api.sent("POST", "/img/queue")).toHaveLength(1);
 });
 
@@ -102,7 +113,7 @@ test("JPG para PDF: mostra a recusa do servidor, a falha de conexão e descarta 
   await expect(alert(page)).toContainText("Imagem recusada.");
   await create(page).click();
   await expect(alert(page)).toContainText("Não foi possível criar o PDF.");
-  await expect.poll(() => api.sent("DELETE", /^\/j\d$/).map((call) => call.path)).toEqual(["/j3", "/j4"]);
+  await expect.poll(() => api.sent("DELETE", /^\/j\d$/).map(call => call.path)).toEqual(["/j3", "/j4"]);
   await expect(create(page)).toBeEnabled();
 });
 

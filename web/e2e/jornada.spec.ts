@@ -12,7 +12,7 @@ test.beforeEach(() => {
 /** Body of the next request of this method to this path, as the page sent it. */
 async function sentBody(page: Page, method: string, path: string, action: () => Promise<unknown>) {
   const [request] = await Promise.all([
-    page.waitForRequest((candidate) => candidate.method() === method && new URL(candidate.url()).pathname.startsWith(path)),
+    page.waitForRequest(candidate => candidate.method() === method && new URL(candidate.url()).pathname.startsWith(path)),
     action(),
   ]);
   return request.postData() ?? "";
@@ -71,7 +71,7 @@ test("validation sends the same request for each mode and manages the history", 
   });
   await expect(diagnostic.getByRole("heading", { name: "Segunda jornada" })).toBeVisible();
 
-  await page.route("**/api/jornada/validar", (route) => route.abort("connectionfailed"));
+  await page.route("**/api/jornada/validar", route => route.abort("connectionfailed"));
   await submit.click();
   await expect(diagnostic.getByRole("alert")).toContainText(OFFLINE_MESSAGE);
   await page.unroute("**/api/jornada/validar");
@@ -84,8 +84,7 @@ test("validation sends the same request for each mode and manages the history", 
   await history.getByLabel("Matrícula (opcional)").fill("123");
   await history.getByLabel("Data de alteração").fill("2026-12-20");
   const download = page.waitForEvent("download");
-  const exported = await sentBody(page, "POST", "/api/jornada/historico/exportar",
-    () => history.getByRole("button", { name: "Gerar PDF" }).click());
+  const exported = await sentBody(page, "POST", "/api/jornada/historico/exportar", () => history.getByRole("button", { name: "Gerar PDF" }).click());
   expect(JSON.parse(exported)).toEqual({
     entries: [{ ids: expect.any(Array), nome: "Pessoa do PDF", matricula: "123", dataAlteracao: "2026-12-20" }],
   });
@@ -110,14 +109,29 @@ test("batch spreadsheet sends the chosen options and shows the report", async ({
   await expect(validate).toBeDisabled();
   await expect(report).toBeDisabled();
 
-  await page.route("**/api/jornada/validar-lote", async (route) => {
+  await page.route("**/api/jornada/validar-lote", async route => {
     const body = route.request().postData() ?? "";
     if (body.includes('name="formato"')) return route.fulfill({ contentType: "application/pdf", body: "%PDF-1.4\n%%EOF\n" });
     await route.fulfill({
       json: {
-        arquivoOrigem: "lote.xlsx", nomePlanilha: "Plan1", totalLinhas: 3, validos: 2, erros: 1, avisos: 0, linhas: [],
-        linhasComErro: [{ numeroLinha: 5, matricula: "77", nome: "", cargo: "", horariosOriginais: "", jornadaCompleta: "08:00 12:00",
-          resultado: { valido: false, mensagem: "Jornada incompleta", horasSemanais: 0, horasMensais: 0 } }],
+        arquivoOrigem: "lote.xlsx",
+        nomePlanilha: "Plan1",
+        totalLinhas: 3,
+        validos: 2,
+        erros: 1,
+        avisos: 0,
+        linhas: [],
+        linhasComErro: [
+          {
+            numeroLinha: 5,
+            matricula: "77",
+            nome: "",
+            cargo: "",
+            horariosOriginais: "",
+            jornadaCompleta: "08:00 12:00",
+            resultado: { valido: false, mensagem: "Jornada incompleta", horasSemanais: 0, horasMensais: 0 },
+          },
+        ],
         jornadasRepetidas: { "08:00 17:00": 2 },
       },
     });
@@ -129,11 +143,20 @@ test("batch spreadsheet sends the chosen options and shows the report", async ({
   await batch.getByRole("checkbox", { name: /^Horários agrupados/ }).check();
   const validated = await sentBody(page, "POST", "/api/jornada/validar-lote", () => validate.click());
   expect({
-    validarPeriodos: field(validated, "validarPeriodos"), validarJornada: field(validated, "validarJornada"),
-    validarIntervalos: field(validated, "validarIntervalos"), usarHorariosAgrupados: field(validated, "usarHorariosAgrupados"),
-    formato: field(validated, "formato"), pdfDetalhado: field(validated, "pdfDetalhado"),
-  }).toEqual({ validarPeriodos: "false", validarJornada: "true", validarIntervalos: "true", usarHorariosAgrupados: "true",
-    formato: undefined, pdfDetalhado: undefined });
+    validarPeriodos: field(validated, "validarPeriodos"),
+    validarJornada: field(validated, "validarJornada"),
+    validarIntervalos: field(validated, "validarIntervalos"),
+    usarHorariosAgrupados: field(validated, "usarHorariosAgrupados"),
+    formato: field(validated, "formato"),
+    pdfDetalhado: field(validated, "pdfDetalhado"),
+  }).toEqual({
+    validarPeriodos: "false",
+    validarJornada: "true",
+    validarIntervalos: "true",
+    usarHorariosAgrupados: "true",
+    formato: undefined,
+    pdfDetalhado: undefined,
+  });
   await expect(batch.getByRole("cell", { name: "Jornada incompleta" })).toBeVisible();
   await expect(batch.getByText("08:00 17:00 - 2")).toBeVisible();
 
@@ -146,8 +169,10 @@ test("batch spreadsheet sends the chosen options and shows the report", async ({
   // Validating again while the report is still being built keeps it pending and reports its failure.
   await page.unroute("**/api/jornada/validar-lote");
   let failReport = () => {};
-  const reportHeld = new Promise<void>((resolve) => { failReport = resolve; });
-  await page.route("**/api/jornada/validar-lote", async (route) => {
+  const reportHeld = new Promise<void>(resolve => {
+    failReport = resolve;
+  });
+  await page.route("**/api/jornada/validar-lote", async route => {
     if ((route.request().postData() ?? "").includes('name="formato"')) {
       await reportHeld;
       return route.abort("connectionfailed");
@@ -162,7 +187,7 @@ test("batch spreadsheet sends the chosen options and shows the report", async ({
   await expect(batch.getByRole("alert")).toHaveCount(2);
 
   await page.unroute("**/api/jornada/validar-lote");
-  await page.route("**/api/jornada/validar-lote", (route) => route.abort("connectionfailed"));
+  await page.route("**/api/jornada/validar-lote", route => route.abort("connectionfailed"));
   await validate.click();
   // The two earlier messages stay on screen for an instant after the click.
   await expect(batch.getByRole("alert")).toHaveCount(1);
@@ -184,7 +209,7 @@ test("payroll codes, rules and authorized exceptions", async ({ page }) => {
 
   await codeField.fill(code);
   await hours.fill("07:10 11:10 12:10 16:10");
-  await page.route("**/api/jornada/codigos", (route) => (route.request().method() === "POST" ? route.abort("connectionfailed") : route.continue()));
+  await page.route("**/api/jornada/codigos", route => (route.request().method() === "POST" ? route.abort("connectionfailed") : route.continue()));
   await save.click();
   await expect(page.getByText(OFFLINE_MESSAGE, { exact: false })).toBeVisible();
   await page.unroute("**/api/jornada/codigos");
@@ -204,8 +229,10 @@ test("payroll codes, rules and authorized exceptions", async ({ page }) => {
 
   // Saving one code must not wipe the editor of another one opened while it was being saved.
   let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/jornada/codigos", async (route) => {
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route("**/api/jornada/codigos", async route => {
     if (route.request().method() !== "POST") return route.continue();
     await held;
     await route.continue();
@@ -214,7 +241,7 @@ test("payroll codes, rules and authorized exceptions", async ({ page }) => {
   await hours.fill("06:00 10:00 11:00 15:00");
   await save.click();
   await row.getByRole("button", { name: "Editar" }).click();
-  const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/jornada/codigos"));
+  const saved = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/jornada/codigos"));
   release();
   await saved;
   await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeEnabled();
@@ -226,12 +253,13 @@ test("payroll codes, rules and authorized exceptions", async ({ page }) => {
 
   const importButton = page.getByRole("button", { name: "Importar" });
   await page.getByLabel("Arquivo de códigos").setInputFiles({
-    name: "codigos.json", mimeType: "application/json",
+    name: "codigos.json",
+    mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify([{ codigo: code, horarios: "07:30 11:30 12:30 16:30" }])),
   });
   await importButton.click();
   await expect(page.getByRole("status").filter({ hasText: "1 lidas" })).toBeVisible();
-  await page.route("**/api/jornada/codigos/import", (route) => route.abort("connectionfailed"));
+  await page.route("**/api/jornada/codigos/import", route => route.abort("connectionfailed"));
   await importButton.click();
   await expect(page.getByText(OFFLINE_MESSAGE, { exact: false })).toBeVisible();
   // The previous file's summary must not look like the result of the failed one.
@@ -249,8 +277,17 @@ test("payroll codes, rules and authorized exceptions", async ({ page }) => {
   await page.getByLabel("Intervalo máximo").fill("60");
   const ruleSave = page.getByRole("button", { name: "Salvar", exact: true });
   const rule = JSON.parse(await sentBody(page, "POST", "/api/jornada/regras", () => ruleSave.click()));
-  expect(rule).toEqual({ nome: ruleName, duracaoMinutos: 361, horasSemanais: 36, horasMensais: 180, intervaloMin: 15,
-    intervaloMax: 60, limitePeriodoMinutos: 240, diasValidos: ["util"], active: true });
+  expect(rule).toEqual({
+    nome: ruleName,
+    duracaoMinutos: 361,
+    horasSemanais: 36,
+    horasMensais: 180,
+    intervaloMin: 15,
+    intervaloMax: 60,
+    limitePeriodoMinutos: 240,
+    diasValidos: ["util"],
+    active: true,
+  });
   const ruleRow = page.getByRole("row").filter({ hasText: ruleName });
   await ruleRow.getByRole("button", { name: "Editar" }).click();
   await expect(page.getByLabel("Horas semanais")).toHaveValue("36");
@@ -276,7 +313,7 @@ test("the history loads when the connection returns", async ({ page }) => {
   await loginAsAdmin(page);
   let down = true;
   let reads = 0;
-  await page.route("**/api/jornada/historico**", (route) => {
+  await page.route("**/api/jornada/historico**", route => {
     reads += 1;
     return down ? route.abort("connectionfailed") : route.fallback();
   });
@@ -286,6 +323,9 @@ test("the history loads when the connection returns", async ({ page }) => {
   await expect.poll(() => reads, { timeout: 20_000 }).toBe(4);
   await page.waitForTimeout(500);
   down = false;
-  await page.evaluate(() => { window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online")); });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
   await expect.poll(() => reads, { timeout: 10_000 }).toBe(5);
 });

@@ -17,8 +17,9 @@ async function unlock(page: Page) {
 }
 
 function body(page: Page, method: string, path: string) {
-  return page.waitForRequest((request) => request.method() === method && new URL(request.url()).pathname === path)
-    .then((request) => (request.postData() ? (request.postDataJSON() as unknown) : null));
+  return page
+    .waitForRequest(request => request.method() === method && new URL(request.url()).pathname === path)
+    .then(request => (request.postData() ? (request.postDataJSON() as unknown) : null));
 }
 
 test("module access unlocks with the password and locks again", async ({ page }) => {
@@ -31,7 +32,7 @@ test("module access unlocks with the password and locks again", async ({ page })
   expect(await rejected).toEqual({ password: "senha-errada" });
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toBeVisible();
 
-  await page.route("**/api/unimed/access/session", (route) => route.abort("connectionrefused"), { times: 1 });
+  await page.route("**/api/unimed/access/session", route => route.abort("connectionrefused"), { times: 1 });
   await page.getByRole("button", { name: "Desbloquear módulo" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Falha de conexão. Tente novamente." })).toBeVisible();
 
@@ -41,7 +42,7 @@ test("module access unlocks with the password and locks again", async ({ page })
 
   const lock = page.getByRole("button", { name: "Bloquear módulo Unimed" });
   await waitForHydration(lock);
-  await page.route("**/api/unimed/access/session", (route) => route.abort("connectionrefused"), { times: 1 });
+  await page.route("**/api/unimed/access/session", route => route.abort("connectionrefused"), { times: 1 });
   await lock.click();
   await expect(page.getByRole("alert").filter({ hasText: "Não foi possível bloquear o módulo Unimed." })).toBeVisible();
   await lock.click();
@@ -51,7 +52,7 @@ test("module access unlocks with the password and locks again", async ({ page })
 test("beneficiary search waits for typing, explains failures and empty answers", async ({ page }) => {
   await unlock(page);
   const asked: string[] = [];
-  page.on("request", (request) => {
+  page.on("request", request => {
     const url = new URL(request.url());
     if (url.pathname === "/api/unimed/beneficiaries") asked.push(url.search);
   });
@@ -63,7 +64,7 @@ test("beneficiary search waits for typing, explains failures and empty answers",
   await expect(page.getByText("Pesquisa identificada: nome.")).toBeVisible();
   expect(asked).toEqual(["?q=Zzz%20inexistente"]);
 
-  await page.route("**/api/unimed/beneficiaries?**", (route) => route.abort("connectionrefused"), { times: 1 });
+  await page.route("**/api/unimed/beneficiaries?**", route => route.abort("connectionrefused"), { times: 1 });
   await search.fill("987654");
   await expect(page.getByRole("alert").filter({ hasText: "Não foi possível pesquisar beneficiários. Tente novamente." })).toBeVisible();
   await expect(page.getByText("Pesquisa identificada: matrícula exata.")).toBeVisible();
@@ -77,17 +78,29 @@ test("beneficiary search waits for typing, explains failures and empty answers",
 test("an earlier answer never stands in for a later search", async ({ page }) => {
   await unlock(page);
   const person = {
-    id: "search-holder", registration: "4954", fullName: "Ana Anterior", cpf: "12345678901",
-    birthDate: "1990-01-01", inclusionDate: "2026-08-01", category: "HOLDER", relationship: null,
-    planCode: "01", planName: "Unimed", accommodation: "Enfermaria", hasAddon: false, branch: null,
+    id: "search-holder",
+    registration: "4954",
+    fullName: "Ana Anterior",
+    cpf: "12345678901",
+    birthDate: "1990-01-01",
+    inclusionDate: "2026-08-01",
+    category: "HOLDER",
+    relationship: null,
+    planCode: "01",
+    planName: "Unimed",
+    accommodation: "Enfermaria",
+    hasAddon: false,
+    branch: null,
     pricing: { status: "RESOLVED", age: 36, planCode: "01", companyAmount: "210.00", employeeAmount: "61.26" },
     dependents: [],
   };
   const pricingContext = { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] };
   let down = false;
   let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/unimed/beneficiaries?**", async (route) => {
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route("**/api/unimed/beneficiaries?**", async route => {
     const term = new URL(route.request().url()).searchParams.get("q");
     if (down || term === "anax") return route.abort("connectionrefused");
     if (term === "bruno") await held;
@@ -104,7 +117,7 @@ test("an earlier answer never stands in for a later search", async ({ page }) =>
   await search.fill("anax");
   await expect(failure).toBeVisible();
   await expect(earlier).toHaveCount(0);
-  const asked = page.waitForRequest((request) => request.url().includes("q=bruno"));
+  const asked = page.waitForRequest(request => request.url().includes("q=bruno"));
   await search.fill("bruno");
   await asked;
   await expect(earlier).toHaveCount(0);
@@ -129,9 +142,9 @@ test("an earlier answer never stands in for a later search", async ({ page }) =>
 
 test("a spreadsheet authorization list that cannot be read is never shown as empty", async ({ page }) => {
   await unlock(page);
-  await page.route("**/api/unimed/excel/devices", (route) => route.request().method() === "GET"
-    ? route.fulfill({ contentType: "text/html", body: "<html>portal</html>" })
-    : route.fallback());
+  await page.route("**/api/unimed/excel/devices", route =>
+    route.request().method() === "GET" ? route.fulfill({ contentType: "text/html", body: "<html>portal</html>" }) : route.fallback(),
+  );
   await page.goto("/unimed/configuracoes");
   const section = page.locator("#config-excel-section");
   await expect(section.getByRole("alert")).toHaveText("Não foi possível concluir esta ação.");
@@ -139,9 +152,7 @@ test("a spreadsheet authorization list that cannot be read is never shown as emp
   // A new authorization is listed even though the first read failed.
   await page.unroute("**/api/unimed/excel/devices");
   let down = true;
-  await page.route("**/api/unimed/excel/devices", (route) => down && route.request().method() === "GET"
-    ? route.abort("connectionrefused")
-    : route.fallback());
+  await page.route("**/api/unimed/excel/devices", route => (down && route.request().method() === "GET" ? route.abort("connectionrefused") : route.fallback()));
   await page.reload();
   const name = section.getByLabel("Nome desta planilha");
   await waitForHydration(name);
@@ -166,9 +177,9 @@ test("spreadsheet authorizations are created, listed and revoked", async ({ page
   await section.getByLabel("Validade em dias").fill("90");
   await section.getByLabel(/Autorizar dados completos/).check();
 
-  await page.route("**/api/unimed/excel/devices", (route) => route.request().method() === "POST"
-    ? route.abort("connectionrefused")
-    : route.fallback(), { times: 1 });
+  await page.route("**/api/unimed/excel/devices", route => (route.request().method() === "POST" ? route.abort("connectionrefused") : route.fallback()), {
+    times: 1,
+  });
   await section.getByRole("button", { name: "Autorizar planilha" }).click();
   await expect(section.getByRole("alert")).toHaveText("A conexão com o servidor falhou. Confira a internet e tente novamente.");
 
@@ -189,9 +200,13 @@ test("spreadsheet authorizations are created, listed and revoked", async ({ page
 test("uncertain e-mail deliveries are checked and recorded", async ({ page }) => {
   await unlock(page);
   const endpoint = "**/api/unimed/email/reconciliacao";
-  await page.route(endpoint, (route) => route.fulfill(route.request().method() === "GET"
-    ? { json: { attempts: [{ id: "envio-teste-1", updatedAt: "2026-12-01T12:00:00.000Z", subjectSequence: 2 }] } }
-    : { json: { reconciled: true } }));
+  await page.route(endpoint, route =>
+    route.fulfill(
+      route.request().method() === "GET"
+        ? { json: { attempts: [{ id: "envio-teste-1", updatedAt: "2026-12-01T12:00:00.000Z", subjectSequence: 2 }] } }
+        : { json: { reconciled: true } },
+    ),
+  );
   await page.goto("/unimed/configuracoes");
   const section = page.getByRole("region", { name: "Envios de e-mail a conferir" });
   const load = section.getByRole("button", { name: "Consultar envios" });

@@ -19,38 +19,55 @@ async function seedBase(page: Page, branch: string, registration: string) {
   await ensureSyntheticFpre136Clock(page, ["07:10", "11:10", "12:10", "15:30"]);
   const prior = await page.request.get(`${workforce}?branchCode=${branch}`);
   expect(prior.status()).toBe(200);
-  const { sourceCompanyCode = "1" } = await prior.json() as { sourceCompanyCode?: string };
-  const buffer = Buffer.from([
-    `"${sourceCompanyCode}","-","Empresa sintética","Pág.:","1"`, '"Quadro de Horários"', '"","Nome","Cargo","Horário"',
-    `"${branch}.01 , FILIAL, Loja"`, '"Horário:","101","-","Curto"',
-    `"${registration}","-","Pessoa base ${registration}","Atendente","07:10","-","11:10","12:10","-","15:30"`,
-    '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
-  ].join("\r\n"), "utf8");
+  const { sourceCompanyCode = "1" } = (await prior.json()) as { sourceCompanyCode?: string };
+  const buffer = Buffer.from(
+    [
+      `"${sourceCompanyCode}","-","Empresa sintética","Pág.:","1"`,
+      '"Quadro de Horários"',
+      '"","Nome","Cargo","Horário"',
+      `"${branch}.01 , FILIAL, Loja"`,
+      '"Horário:","101","-","Curto"',
+      `"${registration}","-","Pessoa base ${registration}","Atendente","07:10","-","11:10","12:10","-","15:30"`,
+      '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
+    ].join("\r\n"),
+    "utf8",
+  );
   const employeeDetails = [{ branchCode: branch, registration, sex: "F", activeFrom: "2020-01-01" }];
-  const send = (command: Record<string, unknown>) => page.request.post(workforce, { headers, multipart: {
-    command: JSON.stringify({ purpose: "EMPLOYEES", sourceCompanyCode, employeeDetails, ...command }),
-    file: { name: "equipe-sintetica.csv", mimeType: "text/csv", buffer },
-  } });
+  const send = (command: Record<string, unknown>) =>
+    page.request.post(workforce, {
+      headers,
+      multipart: {
+        command: JSON.stringify({ purpose: "EMPLOYEES", sourceCompanyCode, employeeDetails, ...command }),
+        file: { name: "equipe-sintetica.csv", mimeType: "text/csv", buffer },
+      },
+    });
   const response = await send({ action: "IMPORT_PREVIEW" });
   expect(response.status()).toBe(200);
-  const { preview } = await response.json() as { preview: { revision: number; impactHash: string; changed: boolean; requiresRemovalConfirmation?: boolean } };
+  const { preview } = (await response.json()) as { preview: { revision: number; impactHash: string; changed: boolean; requiresRemovalConfirmation?: boolean } };
   if (preview.changed) {
-    const applied = await send({ action: "IMPORT_APPLY", expectedRevision: preview.revision, impactHash: preview.impactHash,
-      ...(preview.requiresRemovalConfirmation ? { confirmRemovals: true } : {}) });
+    const applied = await send({
+      action: "IMPORT_APPLY",
+      expectedRevision: preview.revision,
+      impactHash: preview.impactHash,
+      ...(preview.requiresRemovalConfirmation ? { confirmRemovals: true } : {}),
+    });
     expect(applied.status()).toBe(200);
   }
   return headers;
 }
 
-const written = (page: Page) => page.waitForResponse(response => response.request().method() === "POST"
-  && new URL(response.url()).pathname === workforce);
-const refuse = (page: Page, message: string) => page.route(`**${workforce}`, route => route.request().method() === "POST"
-  ? route.fulfill({ status: 409, json: { error: { code: "E2E", message } } }) : route.fallback());
+const written = (page: Page) => page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === workforce);
+const refuse = (page: Page, message: string) =>
+  page.route(`**${workforce}`, route =>
+    route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: { code: "E2E", message } } }) : route.fallback(),
+  );
 
 test("grid absences go to the branch base and the default clock is searched, reviewed and saved", async ({ page }) => {
   await page.goto("/escala");
   const stamp = String(Date.now()).slice(-6);
-  const branch = "73", registration = `73${stamp}`, name = `Pessoa base ${registration}`;
+  const branch = "73",
+    registration = `73${stamp}`,
+    name = `Pessoa base ${registration}`;
   const headers = await seedBase(page, branch, registration);
   // The monthly creation brings the branch team from the base into the draft.
   const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE_MONTH", branchCode: branch, month: "2027-02" } });
@@ -58,9 +75,17 @@ test("grid absences go to the branch base and the default clock is searched, rev
   let workspace = await responseWorkspace(created, created.status());
   const [person] = workspace.input.employees;
   expect(person.registration).toBe(registration);
-  workspace = await responseWorkspace(await page.request.post("/api/escalas/rascunho", { headers, data: { action: "SAVE", id: workspace.id,
-    expectedRevision: workspace.revision, input: { ...workspace.input,
-      assignments: [{ employeeId: person.id, date: "2027-02-01", kind: "OFF", locked: false }] } } }));
+  workspace = await responseWorkspace(
+    await page.request.post("/api/escalas/rascunho", {
+      headers,
+      data: {
+        action: "SAVE",
+        id: workspace.id,
+        expectedRevision: workspace.revision,
+        input: { ...workspace.input, assignments: [{ employeeId: person.id, date: "2027-02-01", kind: "OFF", locked: false }] },
+      },
+    }),
+  );
   const commands: Record<string, unknown>[] = [];
   page.on("request", request => {
     if (request.method() === "POST" && new URL(request.url()).pathname === workforce) commands.push(request.postDataJSON());
@@ -73,8 +98,9 @@ test("grid absences go to the branch base and the default clock is searched, rev
     const cell = (date: number) => page.getByRole("button", { name: new RegExp(`^${name}, ${String(date).padStart(2, "0")}/02/2027:`) });
     const editor = page.locator("#escala-day-editor");
     let failRead = true;
-    await page.route(`**${workforce}?*`, route => failRead
-      ? route.fulfill({ status: 409, json: { error: { code: "E2E", message: "Base indisponível no teste." } } }) : route.fallback());
+    await page.route(`**${workforce}?*`, route =>
+      failRead ? route.fulfill({ status: 409, json: { error: { code: "E2E", message: "Base indisponível no teste." } } }) : route.fallback(),
+    );
     await cell(10).click();
     await page.getByText("Lançar afastamento", { exact: true }).click();
     const details = page.locator("details").filter({ has: page.getByText("Lançar afastamento", { exact: true }) });
@@ -95,22 +121,46 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await expect(reason).toHaveValue("VACATION");
     await page.unroute(`**${workforce}`);
     let response = written(page);
-    await save.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await save.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
     expect((await response).status()).toBe(200);
     expect(commands).toHaveLength(2);
-    expect(commands[1]).toMatchObject({ action: "SET_ABSENCE", branchCode: branch, registration, startDate: "2027-02-10", endDate: "2027-02-12", reason: "VACATION" });
+    expect(commands[1]).toMatchObject({
+      action: "SET_ABSENCE",
+      branchCode: branch,
+      registration,
+      startDate: "2027-02-10",
+      endDate: "2027-02-12",
+      reason: "VACATION",
+    });
 
     // A period that already exists in the base comes back filled in, is corrected and then removed.
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     if (await editor.isVisible()) await editor.getByRole("button", { name: /^(Cancelar edição|Fechar consulta)$/ }).click();
-    const revision = (await (await page.request.get(`${workforce}?branchCode=${branch}`)).json() as { revision: number }).revision;
-    expect((await page.request.post(workforce, { headers, data: { action: "SET_ABSENCE", branchCode: branch, expectedRevision: revision,
-      registration, startDate: "2027-02-24", endDate: "2027-02-25", reason: "VACATION" } })).status()).toBe(200);
+    const revision = ((await (await page.request.get(`${workforce}?branchCode=${branch}`)).json()) as { revision: number }).revision;
+    expect(
+      (
+        await page.request.post(workforce, {
+          headers,
+          data: {
+            action: "SET_ABSENCE",
+            branchCode: branch,
+            expectedRevision: revision,
+            registration,
+            startDate: "2027-02-24",
+            endDate: "2027-02-25",
+            reason: "VACATION",
+          },
+        })
+      ).status(),
+    ).toBe(200);
     const openBase = async () => {
-      if (!await editor.isVisible()) await cell(24).click();
+      if (!(await editor.isVisible())) await cell(24).click();
       const summary = editor.locator("xpath=..").getByText("Lançar afastamento", { exact: true });
       await expect(summary).toBeVisible();
-      if (!await absence.isVisible()) await summary.click();
+      if (!(await absence.isVisible())) await summary.click();
       await expect(absence).toBeVisible();
     };
     await openBase();
@@ -128,8 +178,13 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await expect(end).toHaveValue("2027-02-26");
     response = written(page);
     await save.click();
-    expect((await response).request().postDataJSON()).toMatchObject({ action: "SET_ABSENCE", startDate: "2027-02-24",
-      endDate: "2027-02-26", previousStartDate: "2027-02-24", reason: "VACATION" });
+    expect((await response).request().postDataJSON()).toMatchObject({
+      action: "SET_ABSENCE",
+      startDate: "2027-02-24",
+      endDate: "2027-02-26",
+      previousStartDate: "2027-02-24",
+      reason: "VACATION",
+    });
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     if (await editor.isVisible()) await editor.getByRole("button", { name: /^(Cancelar edição|Fechar consulta)$/ }).click();
 
@@ -141,9 +196,11 @@ test("grid absences go to the branch base and the default clock is searched, rev
     // A period the base already holds inside the selection is reported and nothing is written.
     await page.route(`**${workforce}?*`, async route => {
       const current = await route.fetch();
-      const body = await current.json() as { absences: Record<string, unknown>[] };
-      await route.fulfill({ response: current, json: { ...body,
-        absences: [...body.absences, { registration, startDate: "2027-02-18", endDate: null, source: "FPHI105" }] } });
+      const body = (await current.json()) as { absences: Record<string, unknown>[] };
+      await route.fulfill({
+        response: current,
+        json: { ...body, absences: [...body.absences, { registration, startDate: "2027-02-18", endDate: null, source: "FPHI105" }] },
+      });
     });
     const review = page.getByRole("button", { name: "Conferir dias selecionados", exact: true });
     await review.click();
@@ -164,8 +221,16 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await page.unroute(`**${workforce}`);
     const before = commands.length;
     response = written(page);
-    await confirm.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
-    expect((await response).request().postDataJSON()).toMatchObject({ action: "SET_ABSENCE", startDate: "2027-02-17", endDate: "2027-02-19", reason: "VACATION" });
+    await confirm.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    expect((await response).request().postDataJSON()).toMatchObject({
+      action: "SET_ABSENCE",
+      startDate: "2027-02-17",
+      endDate: "2027-02-19",
+      reason: "VACATION",
+    });
     await expect(bulk).toHaveCount(0);
     expect(commands).toHaveLength(before + 1);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
@@ -220,7 +285,12 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await page.unroute(`**${workforce}`);
     response = written(page);
     await confirmClock.click();
-    expect((await response).request().postDataJSON()).toMatchObject({ action: "SET_PERSON_SHIFT", registration, catalogCode: added.code, expectedMarkings: [...marks] });
+    expect((await response).request().postDataJSON()).toMatchObject({
+      action: "SET_PERSON_SHIFT",
+      registration,
+      catalogCode: added.code,
+      expectedMarkings: [...marks],
+    });
     await expect(drawer.getByRole("status").filter({ hasText: "Horário padrão salvo." })).toBeVisible();
     await expect(confirmClock).toHaveCount(0);
     expect(searches.length).toBeLessThanOrEqual(4);
@@ -232,8 +302,11 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await page.route(/\/api\/escalas\/turnos\?/, route => {
       const url = new URL(route.request().url());
       pages.push(url.search);
-      return route.fulfill({ json: url.searchParams.has("cursor") ? { entries: [entry(9002)], pageSize: 100, nextCursor: null }
-        : { entries: [entry(9001), entry(9003, true)], pageSize: 100, nextCursor: "9001" } });
+      return route.fulfill({
+        json: url.searchParams.has("cursor")
+          ? { entries: [entry(9002)], pageSize: 100, nextCursor: null }
+          : { entries: [entry(9001), entry(9003, true)], pageSize: 100, nextCursor: "9001" },
+      });
     });
     const paged = (code: number) => hours.getByRole("radio", { name: new RegExp(`^${code} · `) });
     await search.fill("900");
@@ -266,7 +339,11 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await check.click();
     response = written(page);
     await drawer.getByRole("button", { name: "Confirmar cadastro do horário", exact: true }).click();
-    expect((await response).request().postDataJSON()).toMatchObject({ action: "CREATE_BRANCH_SHIFT", markings: ["09:00", "13:00", "14:00", "18:00"], confirm: true });
+    expect((await response).request().postDataJSON()).toMatchObject({
+      action: "CREATE_BRANCH_SHIFT",
+      markings: ["09:00", "13:00", "14:00", "18:00"],
+      confirm: true,
+    });
     await expect(creation).toHaveValue("");
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -280,8 +357,18 @@ test("a clock change from a date is searched, previewed and applied once for the
   const marks = ["08:00", "12:00", "14:00", "18:24"] as const;
   const added = await ensureSyntheticFpre136Clock(page, [...marks]);
   const input = newInput(`E2E-GRADE-TROCA-${Date.now().toString(36)}`, "Troca sintética", "2027-01", 42);
-  input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "troca", registration: "T-1", name: "Pessoa da troca",
-    sector: "Loja", role: "Atendente", activeFrom: "2020-01-01", sex: "F" }];
+  input.employees = [
+    {
+      ...newEmployee(42, input.shifts[0].id),
+      id: "troca",
+      registration: "T-1",
+      name: "Pessoa da troca",
+      sector: "Loja",
+      role: "Atendente",
+      activeFrom: "2020-01-01",
+      sex: "F",
+    },
+  ];
   input.assignments = [{ employeeId: "troca", date: "2027-01-06", kind: "WORK", shiftId: input.shifts[0].id }];
   const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   try {
@@ -289,14 +376,21 @@ test("a clock change from a date is searched, previewed and applied once for the
     await selectEscalasWorkspace(page, workspace);
     await discardOpeningPreview(page);
     await openEscalasArea(page, "roster");
-    let failOptions = true, hold = false, release: (() => void) | undefined, refusePreview = true;
+    let failOptions = true,
+      hold = false,
+      release: (() => void) | undefined,
+      refusePreview = true;
     const posted: Record<string, unknown>[] = [];
-    await page.route(/\/api\/escalas\/turnos\/opcoes/, route => failOptions
-      ? route.fulfill({ status: 500, json: { error: { code: "E2E", message: "Turnos indisponíveis no teste." } } }) : route.fallback());
+    await page.route(/\/api\/escalas\/turnos\/opcoes/, route =>
+      failOptions ? route.fulfill({ status: 500, json: { error: { code: "E2E", message: "Turnos indisponíveis no teste." } } }) : route.fallback(),
+    );
     await page.route(/\/api\/escalas\/turnos$/, async route => {
       if (route.request().method() !== "POST") return route.fallback();
       posted.push(route.request().postDataJSON());
-      if (hold) await new Promise<void>(resolve => { release = resolve; });
+      if (hold)
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
       if (refusePreview) return route.fulfill({ status: 409, json: { error: { code: "E2E", message: "Revisão recusada no teste." } } }).catch(() => undefined);
       return route.fallback();
     });
@@ -309,7 +403,9 @@ test("a clock change from a date is searched, previewed and applied once for the
     // Cancelling the wait for the list leaves the retry available.
     let releaseOptions: (() => void) | undefined;
     const slow = async (route: Route) => {
-      await new Promise<void>(resolve => { releaseOptions = resolve; });
+      await new Promise<void>(resolve => {
+        releaseOptions = resolve;
+      });
       await route.fallback().catch(() => undefined);
     };
     await page.route(/\/api\/escalas\/turnos\/opcoes/, slow);
@@ -334,10 +430,12 @@ test("a clock change from a date is searched, previewed and applied once for the
       const next = url.searchParams.get("cursor") !== "0";
       url.searchParams.set("cursor", "0");
       const current = await route.fetch({ url: url.toString() });
-      const body = await current.json() as { entries: { code: number }[]; validatorEntries?: unknown[] };
+      const body = (await current.json()) as { entries: { code: number }[]; validatorEntries?: unknown[] };
       const [first] = body.entries;
-      await route.fulfill({ response: current, json: { ...body, nextCursor: next ? null : "1", ...(next
-        ? { validatorEntries: [], entries: [repeated ? first : { ...first, code: 9999 }] } : {}) } });
+      await route.fulfill({
+        response: current,
+        json: { ...body, nextCursor: next ? null : "1", ...(next ? { validatorEntries: [], entries: [repeated ? first : { ...first, code: 9999 }] } : {}) },
+      });
     };
     await page.route(options, paginate);
     const byCode = String(added.code);
@@ -378,7 +476,8 @@ test("a clock change from a date is searched, previewed and applied once for the
     await expect(swap.getByRole("status").filter({ hasText: "Conferindo efeito da atribuição…" })).toBeVisible();
     await swap.getByRole("button", { name: "Cancelar espera", exact: true }).click();
     await expect(alert).toContainText("Espera cancelada.");
-    hold = false; refusePreview = false;
+    hold = false;
+    refusePreview = false;
     release?.();
     await expect(swap.getByRole("heading", { name: "Conferir troca de turno", exact: true })).toHaveCount(0);
     await preview.click();
@@ -392,11 +491,21 @@ test("a clock change from a date is searched, previewed and applied once for the
     await expect(review).toBeFocused();
     const before = posted.length;
     const apply = swap.getByRole("button", { name: "Salvar troca de turno", exact: true });
-    await apply.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await apply.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
     await expect(swap).toHaveCount(0);
     expect(posted).toHaveLength(before + 1);
-    expect(posted.at(-1)).toMatchObject({ action: "APPLY_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision,
-      employeeId: "troca", catalogCode: added.code, effectiveFrom: "2027-01-08", confirm: true });
+    expect(posted.at(-1)).toMatchObject({
+      action: "APPLY_SWAP",
+      workspaceId: workspace.id,
+      expectedRevision: workspace.revision,
+      employeeId: "troca",
+      catalogCode: added.code,
+      effectiveFrom: "2027-01-08",
+      confirm: true,
+    });
     const saved = await responseWorkspace(await page.request.get(`/api/escalas?id=${workspace.id}`));
     expect(saved.revision).toBe(workspace.revision + 1);
     expect(saved.input.employees[0].manualShiftOverrides).toMatchObject([{ catalogCode: added.code, effectiveFrom: "2027-01-08" }]);
@@ -409,7 +518,7 @@ test("a clock change from a date is searched, previewed and applied once for the
     // A review of another period is never offered for confirmation.
     const otherPeriod = async (route: Route) => {
       const current = await route.fetch();
-      await route.fulfill({ response: current, json: { ...await current.json(), effectiveFrom: "2027-01-09" } });
+      await route.fulfill({ response: current, json: { ...(await current.json()), effectiveFrom: "2027-01-09" } });
     };
     await page.route(/\/api\/escalas\/turnos$/, otherPeriod);
     await restore.click();

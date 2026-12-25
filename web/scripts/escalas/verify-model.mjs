@@ -14,33 +14,76 @@ if (!runtime || (runtime === "--docker" && !image)) {
 }
 
 function saturdayParityInput() {
-  const oldShift = { id: "parity-old-42", name: "Synthetic 42h", segments: [
-    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
-    { start: 780, end: 1044, kind: "WORK" },
-  ] };
+  const oldShift = {
+    id: "parity-old-42",
+    name: "Synthetic 42h",
+    segments: [
+      { start: 480, end: 720, kind: "WORK" },
+      { start: 720, end: 780, kind: "BREAK" },
+      { start: 780, end: 1044, kind: "WORK" },
+    ],
+  };
   const preparedShift = structuredClone(oldShift);
   preparedShift.id = "parity-prepared-40";
   preparedShift.name = "Synthetic 40h";
   preparedShift.segments[2].end = 1020;
   const input = {
-    schemaVersion: 1, branchCode: "PARITY", branchName: "Synthetic parity",
-    startDate: "2026-10-26", endDate: "2026-12-06", visibleMonth: "2026-11",
-    defaultWeeklyHours: 40, generationMode: "DAYS_AND_HOURS", timeZone: "America/Sao_Paulo",
-    policy: { source: "Synthetic reference", validFrom: "2026-01-01", validUntil: "2026-12-31",
-      reviewed: true, reviewedBy: "Synthetic", weeklyLimit: 44, dailyLimitMinutes: 528,
-      compensationAuthorized: true, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100,
-      minMealMinutes: 60, maxConsecutiveWorkDays: 5, closedDates: [], holidayDates: [],
-      authorizedHolidayDates: [], holidayRestAllowed: false, nightWorkReviewed: false },
-    shifts: [oldShift, preparedShift], demands: [],
-    employees: [{ id: "parity-person", registration: "001", name: "Synthetic person",
-      sector: "Synthetic sector", role: "Repositor", weeklyHours: 40, weeklyHoursMode: "BRANCH",
-      shiftIds: [preparedShift.id], activeFrom: "", planningEnabled: true, offMode: "VARIABLE",
-      fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1, sundayRestRule: "PROTECTIVE",
-      preferredOffDays: [], historyKnown: false, history: [] }],
+    schemaVersion: 1,
+    branchCode: "PARITY",
+    branchName: "Synthetic parity",
+    startDate: "2026-10-26",
+    endDate: "2026-12-06",
+    visibleMonth: "2026-11",
+    defaultWeeklyHours: 40,
+    generationMode: "DAYS_AND_HOURS",
+    timeZone: "America/Sao_Paulo",
+    policy: {
+      source: "Synthetic reference",
+      validFrom: "2026-01-01",
+      validUntil: "2026-12-31",
+      reviewed: true,
+      reviewedBy: "Synthetic",
+      weeklyLimit: 44,
+      dailyLimitMinutes: 528,
+      compensationAuthorized: true,
+      minInterShiftMinutes: 660,
+      minWeeklyRestMinutes: 2100,
+      minMealMinutes: 60,
+      maxConsecutiveWorkDays: 5,
+      closedDates: [],
+      holidayDates: [],
+      authorizedHolidayDates: [],
+      holidayRestAllowed: false,
+      nightWorkReviewed: false,
+    },
+    shifts: [oldShift, preparedShift],
+    demands: [],
+    employees: [
+      {
+        id: "parity-person",
+        registration: "001",
+        name: "Synthetic person",
+        sector: "Synthetic sector",
+        role: "Repositor",
+        weeklyHours: 40,
+        weeklyHoursMode: "BRANCH",
+        shiftIds: [preparedShift.id],
+        activeFrom: "",
+        planningEnabled: true,
+        offMode: "VARIABLE",
+        fixedOffDays: [],
+        offPattern: "ANY",
+        maxConsecutiveSundays: 1,
+        sundayRestRule: "PROTECTIVE",
+        preferredOffDays: [],
+        historyKnown: false,
+        history: [],
+      },
+    ],
     assignments: dateRange("2026-10-26", "2026-12-06").map(date => ({
-      employeeId: "parity-person", date,
-      ...(dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5
-        ? { kind: "WORK", shiftId: oldShift.id } : { kind: "OFF" }),
+      employeeId: "parity-person",
+      date,
+      ...(dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? { kind: "WORK", shiftId: oldShift.id } : { kind: "OFF" }),
     })),
   };
   const before = structuredClone(input);
@@ -201,21 +244,32 @@ person["planningFuture"] = [{"employeeId": "p0", "date": "2026-11-09", "kind": "
 data["assignments"] = [{"employeeId": "p0", "date": data["endDate"], "kind": "WORK", "shiftId": "night", "locked": True}]
 scenarios.append(("current-overnight-cannot-occupy-future-rest", data, {"infeasible": "OFF_OCCUPIED"}))
 
-${properties ? "" : `data = json.loads(${JSON.stringify(JSON.stringify(saturdayParityInput()))})
+${
+  properties
+    ? ""
+    : `data = json.loads(${JSON.stringify(JSON.stringify(saturdayParityInput()))})
 scenarios.append(("saturday-v3-full-horizon-42-to-40", data, {"saturdayParity": True}))
-`}
+`
+}
 
-${properties ? `from property_cases import cases
+${
+  properties
+    ? `from property_cases import cases
 scenarios = []  # Base scenarios already run separately; generated checks must not repeat them.
 generated = cases()
 assert len(generated) == 30, 'All deterministic property cases must be generated'
 for index, generated_input in enumerate(generated):
     scenarios.append((f"generated-property-{index}", generated_input, {}))
-` : ""}
+`
+    : ""
+}
 
-${properties ? "" : "from test_sunday_week_integration import locked_roster\ndata = fixture(40, weeks=2, start_date=\"2026-11-01\")\ndata[\"planningWeekStartsOn\"] = \"SUNDAY\"\nlocked_roster(data, {\"2026-11-02\", \"2026-11-05\", \"2026-11-08\", \"2026-11-11\"})\nscenarios.append((\"sunday-week-timed-no-previous-week-credit\", data, {\"sundayWeeks\": True}))\nuntimed = copy.deepcopy(data)\nmake_untimed(untimed[\"employees\"][0])\nlocked_roster(untimed, {\"2026-11-02\", \"2026-11-05\", \"2026-11-08\", \"2026-11-11\"})\nscenarios.append((\"sunday-week-untimed-no-fictitious-hours\", untimed, {\"sundayWeeks\": True}))\ninvalid = copy.deepcopy(data)\nlocked_roster(invalid, {\"2026-11-01\", \"2026-11-02\", \"2026-11-05\", \"2026-11-11\"})\nscenarios.append((\"sunday-week-rejects-borrowed-sunday\", invalid, {\"infeasible\": \"FIVE_BY_TWO\"}))\n\n"}
+${properties ? "" : 'from test_sunday_week_integration import locked_roster\ndata = fixture(40, weeks=2, start_date="2026-11-01")\ndata["planningWeekStartsOn"] = "SUNDAY"\nlocked_roster(data, {"2026-11-02", "2026-11-05", "2026-11-08", "2026-11-11"})\nscenarios.append(("sunday-week-timed-no-previous-week-credit", data, {"sundayWeeks": True}))\nuntimed = copy.deepcopy(data)\nmake_untimed(untimed["employees"][0])\nlocked_roster(untimed, {"2026-11-02", "2026-11-05", "2026-11-08", "2026-11-11"})\nscenarios.append(("sunday-week-untimed-no-fictitious-hours", untimed, {"sundayWeeks": True}))\ninvalid = copy.deepcopy(data)\nlocked_roster(invalid, {"2026-11-01", "2026-11-02", "2026-11-05", "2026-11-11"})\nscenarios.append(("sunday-week-rejects-borrowed-sunday", invalid, {"infeasible": "FIVE_BY_TWO"}))\n\n'}
 
-${properties ? "" : `from test_explicit_rest_solver import scenario as explicit_rest_scenario
+${
+  properties
+    ? ""
+    : `from test_explicit_rest_solver import scenario as explicit_rest_scenario
 
 data = explicit_rest_scenario()
 make_untimed(data["employees"][1])
@@ -228,7 +282,8 @@ scenarios.append(("explicit-fixed-slots-and-disabled-dates", data, {"sundayWeeks
 data = explicit_rest_scenario(weeks=2)
 data["assignments"] = [{"employeeId": "p0", "date": data["startDate"], "kind": "ABSENCE"}]
 scenarios.append(("branch02-absence-is-not-sunday-off-credit", data, {"explicitRest": True}))
-`}
+`
+}
 
 for name, data, expectations in scenarios:
     before = copy.deepcopy(data) if expectations.get("saturdayParity") or expectations.get("explicitRest") else None
@@ -238,13 +293,36 @@ for name, data, expectations in scenarios:
     print(json.dumps({"name": name, "input": data, "result": solved, "expectations": expectations}))
 `;
 const command = runtime === "--docker" ? "docker" : runtime;
-const args = runtime === "--docker" ? [
-  "run", "--rm", "-i", "--pull=never", "--network", "none", "--read-only",
-  "--cpus=1", "--memory=1536m", "--mount", `type=bind,src=${directory},dst=/model,readonly`,
-  "--workdir", "/model", "--env", "PYTHONDONTWRITEBYTECODE=1", "--entrypoint", "python", image, "-",
-] : ["-"];
+const args =
+  runtime === "--docker"
+    ? [
+        "run",
+        "--rm",
+        "-i",
+        "--pull=never",
+        "--network",
+        "none",
+        "--read-only",
+        "--cpus=1",
+        "--memory=1536m",
+        "--mount",
+        `type=bind,src=${directory},dst=/model,readonly`,
+        "--workdir",
+        "/model",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "--entrypoint",
+        "python",
+        image,
+        "-",
+      ]
+    : ["-"];
 const result = spawnSync(command, args, {
-  cwd: directory, input: source, encoding: "utf8", timeout: 120_000, maxBuffer: 8 * 1024 * 1024,
+  cwd: directory,
+  input: source,
+  encoding: "utf8",
+  timeout: 120_000,
+  maxBuffer: 8 * 1024 * 1024,
 });
 if (result.error || result.status !== 0) {
   throw new Error("A execução dos cenários sintéticos no processador falhou.");
@@ -256,18 +334,24 @@ for (const line of result.stdout.trim().split("\n")) {
     assert.equal(solved.status, "INFEASIBLE", name);
     assert.deepEqual(solved.assignments, [], name);
     const validation = validateEscala(input);
-    assert(validation.issues.some((issue) => issue.code === expectations.infeasible && issue.severity === "ERROR"), name);
+    assert(
+      validation.issues.some(issue => issue.code === expectations.infeasible && issue.severity === "ERROR"),
+      name,
+    );
   } else {
     assert(["FEASIBLE", "OPTIMAL"].includes(solved.status), name);
-    const expected = input.employees.filter((person) => person.planningEnabled !== false).flatMap((person) =>
-      dateRange(input.startDate, input.endDate)
-        .filter((day) => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil))
-        .map((day) => `${person.id}\0${day}`),
-    ).sort();
-    const actual = solved.assignments.map((entry) => `${entry.employeeId}\0${entry.date}`).sort();
+    const expected = input.employees
+      .filter(person => person.planningEnabled !== false)
+      .flatMap(person =>
+        dateRange(input.startDate, input.endDate)
+          .filter(day => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil))
+          .map(day => `${person.id}\0${day}`),
+      )
+      .sort();
+    const actual = solved.assignments.map(entry => `${entry.employeeId}\0${entry.date}`).sort();
     assert.deepEqual(actual, expected, `${name}: resposta completa, sem datas ausentes ou duplicadas`);
-    for (const previous of input.assignments.filter((entry) => entry.locked || entry.kind === "ABSENCE")) {
-      const proposed = solved.assignments.find((entry) => entry.employeeId === previous.employeeId && entry.date === previous.date);
+    for (const previous of input.assignments.filter(entry => entry.locked || entry.kind === "ABSENCE")) {
+      const proposed = solved.assignments.find(entry => entry.employeeId === previous.employeeId && entry.date === previous.date);
       assert.equal(proposed?.kind, previous.kind, name);
       assert.equal(proposed?.shiftId, previous.shiftId, name);
       if (previous.locked) assert(proposed?.locked, name);
@@ -276,24 +360,50 @@ for (const line of result.stdout.trim().split("\n")) {
     if (expectations.explicitRest) {
       for (const person of input.employees) {
         const records = solved.assignments.filter(day => day.employeeId === person.id);
-        assert(records.filter(day => dayOfWeek(day.date) === 6).every(day => ["OFF", "ABSENCE", "HOLIDAY"].includes(day.kind)), name);
-        for (const weekday of person.fixedOffDays) assert(records.filter(day => dayOfWeek(day.date) === weekday).every(day => ["OFF", "ABSENCE", "HOLIDAY"].includes(day.kind)), name);
+        assert(
+          records.filter(day => dayOfWeek(day.date) === 6).every(day => ["OFF", "ABSENCE", "HOLIDAY"].includes(day.kind)),
+          name,
+        );
+        for (const weekday of person.fixedOffDays)
+          assert(
+            records.filter(day => dayOfWeek(day.date) === weekday).every(day => ["OFF", "ABSENCE", "HOLIDAY"].includes(day.kind)),
+            name,
+          );
       }
       // An independently forged recurring pair must be rejected, not accepted as fixed.
       const repeated = structuredClone(input);
-      repeated.assignments = input.employees.flatMap(person => dateRange(input.startDate, input.endDate).map(date => ({
-        employeeId: person.id, date, ...(dayOfWeek(date) === 2 || dayOfWeek(date) === 6
-          ? { kind: "OFF" } : person.scheduleMode === "UNTIMED" ? { kind: "DUTY" } : { kind: "WORK", shiftId: person.shiftIds[0] }),
-      })));
+      repeated.assignments = input.employees.flatMap(person =>
+        dateRange(input.startDate, input.endDate).map(date => ({
+          employeeId: person.id,
+          date,
+          ...(dayOfWeek(date) === 2 || dayOfWeek(date) === 6
+            ? { kind: "OFF" }
+            : person.scheduleMode === "UNTIMED"
+              ? { kind: "DUTY" }
+              : { kind: "WORK", shiftId: person.shiftIds[0] }),
+        })),
+      );
       const rejection = validateEscala(repeated, { solverProposal: true });
-      assert(rejection.issues.some(issue => issue.code === "VARIABLE_REST_PATTERN_FIXED" && issue.severity === "ERROR"), name);
+      assert(
+        rejection.issues.some(issue => issue.code === "VARIABLE_REST_PATTERN_FIXED" && issue.severity === "ERROR"),
+        name,
+      );
     }
-    assert(validation.valid, `${name}: ${validation.issues.filter((issue) => issue.severity === "ERROR").map((issue) => issue.code).join(", ")}`);
+    assert(
+      validation.valid,
+      `${name}: ${validation.issues
+        .filter(issue => issue.severity === "ERROR")
+        .map(issue => issue.code)
+        .join(", ")}`,
+    );
     if (expectations.restBoundaryWarning) {
       const warnings = validation.issues.filter(issue => issue.code === "CONSECUTIVE_REST_WEEK_BOUNDARY");
       assert.equal(warnings.length, 1, name);
       assert.equal(warnings[0].severity, "WARNING", name);
-      assert(expectations.restBoundaryWarning.some(([first, last]) => warnings[0].date === first && warnings[0].periodEnd === last), name);
+      assert(
+        expectations.restBoundaryWarning.some(([first, last]) => warnings[0].date === first && warnings[0].periodEnd === last),
+        name,
+      );
       assert(!validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT"), name);
     }
     if (expectations.sundayWeeks) {
@@ -314,33 +424,68 @@ for (const line of result.stdout.trim().split("\n")) {
       for (const date of saturdays) {
         assert.equal(solved.assignments.find(day => day.date === date)?.kind, "WORK", `${name}: Saturday ${date}`);
       }
-      assert(solved.assignments.every(day => day.kind !== "WORK" || day.shiftId !== "parity-old-42"), name);
+      assert(
+        solved.assignments.every(day => day.kind !== "WORK" || day.shiftId !== "parity-old-42"),
+        name,
+      );
     }
-    if (expectations.publishable) assert(validation.readyToPublish, `${name}: ${[...new Set(validation.issues.filter(issue => issue.severity !== "WARNING").map(issue => issue.code))].join(", ")}`);
+    if (expectations.publishable)
+      assert(
+        validation.readyToPublish,
+        `${name}: ${[...new Set(validation.issues.filter(issue => issue.severity !== "WARNING").map(issue => issue.code))].join(", ")}`,
+      );
     if (expectations.missing) {
       assert(!validation.readyToPublish, name);
-      assert(validation.issues.some((issue) => issue.code === "MISSING_SCHEDULE"), name);
-      assert(solved.assignments.every((entry) => entry.kind !== "WORK" && !entry.shiftId), name);
-      assert(validation.summaries.every((summary) => summary.workedMinutes === 0), name);
+      assert(
+        validation.issues.some(issue => issue.code === "MISSING_SCHEDULE"),
+        name,
+      );
+      assert(
+        solved.assignments.every(entry => entry.kind !== "WORK" && !entry.shiftId),
+        name,
+      );
+      assert(
+        validation.summaries.every(summary => summary.workedMinutes === 0),
+        name,
+      );
     }
     if (expectations.firstOff) {
-      assert(solved.assignments.filter((entry) => entry.date === input.startDate).every((entry) => entry.kind === "OFF"), name);
+      assert(
+        solved.assignments.filter(entry => entry.date === input.startDate).every(entry => entry.kind === "OFF"),
+        name,
+      );
     }
     if (expectations.lastOff) {
-      assert(solved.assignments.filter((entry) => entry.date === input.endDate).every((entry) => entry.kind === "OFF"), name);
+      assert(
+        solved.assignments.filter(entry => entry.date === input.endDate).every(entry => entry.kind === "OFF"),
+        name,
+      );
     }
     if (expectations.lastNotShift) {
-      assert(solved.assignments.filter((entry) => entry.date === input.endDate).every((entry) => entry.shiftId !== expectations.lastNotShift), name);
+      assert(
+        solved.assignments.filter(entry => entry.date === input.endDate).every(entry => entry.shiftId !== expectations.lastNotShift),
+        name,
+      );
     }
     if (expectations.currentDays) {
-      assert(validation.summaries.every((summary) => summary.workDays + summary.offDays === expectations.currentDays), name);
+      assert(
+        validation.summaries.every(summary => summary.workDays + summary.offDays === expectations.currentDays),
+        name,
+      );
     }
     if (expectations.totalMinutes) {
-      assert.equal(validation.summaries.reduce((sum, summary) => sum + summary.workedMinutes, 0), expectations.totalMinutes, name);
+      assert.equal(
+        validation.summaries.reduce((sum, summary) => sum + summary.workedMinutes, 0),
+        expectations.totalMinutes,
+        name,
+      );
     }
     if (expectations.visibleDays) {
       assert.equal(visibleDates(input).length, expectations.visibleDays, name);
-      assert(validation.summaries.every((summary) => summary.workDays + summary.offDays === expectations.visibleDays), name);
+      assert(
+        validation.summaries.every(summary => summary.workDays + summary.offDays === expectations.visibleDays),
+        name,
+      );
     }
   }
   passed++;

@@ -16,9 +16,7 @@ async function persistAdminPassword(value: string) {
 
   const source = await readFile(target, "utf8");
   const line = `ADMIN_PASSWORD=${value}`;
-  const updated = /^ADMIN_PASSWORD=.*$/m.test(source)
-    ? source.replace(/^ADMIN_PASSWORD=.*$/m, line)
-    : `${source.trimEnd()}\n${line}\n`;
+  const updated = /^ADMIN_PASSWORD=.*$/m.test(source) ? source.replace(/^ADMIN_PASSWORD=.*$/m, line) : `${source.trimEnd()}\n${line}\n`;
   const temporary = `${target}.tmp-${randomUUID()}`;
 
   try {
@@ -32,9 +30,7 @@ async function persistAdminPassword(value: string) {
 
 async function main() {
   const email = (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
-  const password = validateBootstrapAdminPassword(
-    process.env.ROTATE_ADMIN_PASSWORD,
-  );
+  const password = validateBootstrapAdminPassword(process.env.ROTATE_ADMIN_PASSWORD);
 
   if (!email) {
     throw new Error("ADMIN_EMAIL é obrigatório para rotação.");
@@ -48,9 +44,7 @@ async function main() {
   }
 
   const passwordHash = await hash(password, 12);
-  requireRecord(
-    await users.where({ id: user.id }).select("id").updateFirst({ passwordHash }),
-  );
+  requireRecord(await users.where({ id: user.id }).select("id").updateFirst({ passwordHash }));
   await persistAdminPassword(password);
   console.log("Senha administrativa rotacionada e ambiente protegido atualizado.");
 }
@@ -59,7 +53,7 @@ main()
   .then(async () => {
     await db.close();
   })
-  .catch(async (error) => {
+  .catch(async error => {
     console.error(error instanceof Error ? error.message : error);
     await db.close();
     process.exit(1);

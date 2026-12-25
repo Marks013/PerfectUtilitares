@@ -12,23 +12,28 @@ test("MediaPipe assets are same-origin, cacheable and have measurable browser re
   await page.goto("/mediapipe/face-detection-frame.html");
   await expect(page).toHaveURL(/\/mediapipe\/face-detection-frame\.html$/);
 
-  const measurements = await page.evaluate(async (paths) => {
+  const measurements = await page.evaluate(async paths => {
     performance.setResourceTimingBufferSize(200);
     performance.clearResourceTimings();
-    return Promise.all(paths.map(async (path) => {
-      const started = performance.now();
-      const response = await fetch(path, { cache: "reload", credentials: "same-origin" });
-      const bytes = await response.arrayBuffer();
-      const resource = performance.getEntriesByName(new URL(path, location.href).href, "resource").at(-1) as PerformanceResourceTiming | undefined;
-      return {
-        path, status: response.status, contentType: response.headers.get("content-type"),
-        cacheControl: response.headers.get("cache-control"),
-        bytes: bytes.byteLength, requestDurationMs: performance.now() - started,
-        resourceDurationMs: resource?.duration ?? null,
-        transferSize: resource?.transferSize ?? null,
-        validWasm: path.endsWith(".wasm") ? WebAssembly.validate(bytes) : null,
-      };
-    }));
+    return Promise.all(
+      paths.map(async path => {
+        const started = performance.now();
+        const response = await fetch(path, { cache: "reload", credentials: "same-origin" });
+        const bytes = await response.arrayBuffer();
+        const resource = performance.getEntriesByName(new URL(path, location.href).href, "resource").at(-1) as PerformanceResourceTiming | undefined;
+        return {
+          path,
+          status: response.status,
+          contentType: response.headers.get("content-type"),
+          cacheControl: response.headers.get("cache-control"),
+          bytes: bytes.byteLength,
+          requestDurationMs: performance.now() - started,
+          resourceDurationMs: resource?.duration ?? null,
+          transferSize: resource?.transferSize ?? null,
+          validWasm: path.endsWith(".wasm") ? WebAssembly.validate(bytes) : null,
+        };
+      }),
+    );
   }, assets);
 
   for (const resource of measurements) {

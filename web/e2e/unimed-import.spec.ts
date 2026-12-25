@@ -27,9 +27,10 @@ const xlsx = (name: string) => ({
 
 function fields(route: Route) {
   const raw = route.request().postDataBuffer()?.toString("utf8") ?? "";
-  return [...raw.matchAll(/name="([^"]+)"(?:; filename="([^"]+)")?\r\n(?:Content-Type: [^\r]+\r\n)?\r\n([^\r]*)/g)].map(
-    ([, name, file, value]) => [name, file ?? value],
-  );
+  return [...raw.matchAll(/name="([^"]+)"(?:; filename="([^"]+)")?\r\n(?:Content-Type: [^\r]+\r\n)?\r\n([^\r]*)/g)].map(([, name, file, value]) => [
+    name,
+    file ?? value,
+  ]);
 }
 
 const published = {
@@ -57,7 +58,7 @@ const published = {
 test("import validates the selection before sending anything", async ({ page }) => {
   await openImport(page);
   let sent = 0;
-  await page.route("**/api/unimed/imports**", (route) => {
+  await page.route("**/api/unimed/imports**", route => {
     sent += 1;
     return route.abort();
   });
@@ -75,15 +76,16 @@ test("import validates the selection before sending anything", async ({ page }) 
   await expect(alert).toContainText("Beneficiários e faturas aceitam somente arquivos CSV.");
 
   await page.getByRole("button", { name: "Importar consignados" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Consignados não importados" }))
-    .toContainText("Selecione uma planilha XLSX de empréstimo consignado.");
+  await expect(page.getByRole("alert").filter({ hasText: "Consignados não importados" })).toContainText(
+    "Selecione uma planilha XLSX de empréstimo consignado.",
+  );
   expect(sent).toBe(0);
 });
 
 test("import publishes the chosen sources and releases the files", async ({ page }) => {
   await openImport(page);
   let received: string[][] = [];
-  await page.route("**/api/unimed/imports", (route) => {
+  await page.route("**/api/unimed/imports", route => {
     received = fields(route);
     return route.fulfill({ status: 201, json: { import: published } });
   });
@@ -123,27 +125,36 @@ test("import shows the server reason, connection failures and can be cancelled",
   };
   const alert = page.getByRole("alert").filter({ hasText: "Importação não publicada" });
 
-  await page.route("**/api/unimed/imports", (route) => route.fulfill({
-    status: 422,
-    json: { error: { message: "Arquivo recusado.", details: [{ message: "Falta a coluna CODIGO." }] } },
-  }), { times: 1 });
+  await page.route(
+    "**/api/unimed/imports",
+    route =>
+      route.fulfill({
+        status: 422,
+        json: { error: { message: "Arquivo recusado.", details: [{ message: "Falta a coluna CODIGO." }] } },
+      }),
+    { times: 1 },
+  );
   await submit();
   await expect(alert).toContainText("Arquivo recusado.");
   await expect(alert).toContainText("Falta a coluna CODIGO.");
   await expect(page.getByRole("button", { name: "Remover loja-1.csv" })).toHaveCount(0);
 
-  await page.route("**/api/unimed/imports", (route) => route.abort("connectionrefused"), { times: 1 });
+  await page.route("**/api/unimed/imports", route => route.abort("connectionrefused"), { times: 1 });
   await submit();
   await expect(alert).toContainText("Falha de conexão durante a importação. Selecione os arquivos novamente.");
 
   let release: () => void = () => {};
-  const held = new Promise<void>((resolve) => {
+  const held = new Promise<void>(resolve => {
     release = resolve;
   });
-  await page.route("**/api/unimed/imports", async (route) => {
-    await held;
-    await route.fulfill({ status: 201, json: { import: published } }).catch(() => {});
-  }, { times: 1 });
+  await page.route(
+    "**/api/unimed/imports",
+    async route => {
+      await held;
+      await route.fulfill({ status: 201, json: { import: published } }).catch(() => {});
+    },
+    { times: 1 },
+  );
   await submit();
   await expect(page.getByRole("progressbar")).toBeVisible();
   await expect(page.getByRole("button", { name: "Importar consignados" })).toBeDisabled();
@@ -159,7 +170,7 @@ test("import shows the server reason, connection failures and can be cancelled",
 test("payroll loans import on their own", async ({ page }) => {
   await openImport(page);
   let received: string[][] = [];
-  await page.route("**/api/unimed/imports/payroll-loans", (route) => {
+  await page.route("**/api/unimed/imports/payroll-loans", route => {
     received = fields(route);
     return route.fulfill({
       status: 201,
@@ -191,6 +202,10 @@ test("payroll loans import on their own", async ({ page }) => {
 
   await expect(page.getByText("Consignados importados", { exact: true })).toBeVisible();
   await expect(page.getByText("2 alerta(s) de validação.")).toBeVisible();
-  expect(received).toEqual([["year", "2026"], ["month", "11"], ["payrollLoanFile", "consignados.xlsx"]]);
+  expect(received).toEqual([
+    ["year", "2026"],
+    ["month", "11"],
+    ["payrollLoanFile", "consignados.xlsx"],
+  ]);
   await expect(page.getByRole("button", { name: "Remover consignados.xlsx" })).toHaveCount(0);
 });

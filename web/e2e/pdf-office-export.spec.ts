@@ -25,7 +25,9 @@ async function firstPageText(bytes: Uint8Array) {
   try {
     const document = await task.promise;
     return (await (await document.getPage(1)).getTextContent()).items
-      .map((item) => "str" in item ? item.str : "").join(" ").normalize("NFC");
+      .map(item => ("str" in item ? item.str : ""))
+      .join(" ")
+      .normalize("NFC");
   } finally {
     await task.destroy();
   }
@@ -42,13 +44,11 @@ async function clearWorkspace(page: Page, accept: boolean) {
 
 for (const format of officeFormats) {
   test(`${format.extension}: converte pelo sandbox Office e baixa o PDF real`, async ({ page }) => {
-    test.skip(!process.env.E2E_PDF_WORKER_IMAGE && process.env.E2E_PDF_OFFICE_ISOLATED !== "1",
-      "The developer-native worker has no isolated Office runtime");
+    test.skip(!process.env.E2E_PDF_WORKER_IMAGE && process.env.E2E_PDF_OFFICE_ISOLATED !== "1", "The developer-native worker has no isolated Office runtime");
     expect(process.env.E2E_PDF_OFFICE_ISOLATED).toBe("1");
     await page.goto(`/pdf/${format.tool}`);
     await page.locator('input[type="file"]').setInputFiles(officeFile(format));
-    const created = page.waitForResponse((response) => response.request().method() === "POST"
-      && new URL(response.url()).pathname === "/api/pdf/jobs");
+    const created = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/pdf/jobs");
     const downloaded = page.waitForEvent("download", { timeout: 90_000 });
     await page.getByRole("button", { name: "Converter para PDF", exact: true }).click();
     const creation = await created;
@@ -78,8 +78,7 @@ for (const format of officeFormats) {
 }
 
 test("DOCX em lote: separa os dois PDFs no ZIP sem perder páginas ou acentos", async ({ page }) => {
-  test.skip(!process.env.E2E_PDF_WORKER_IMAGE && process.env.E2E_PDF_OFFICE_ISOLATED !== "1",
-    "The developer-native worker has no isolated Office runtime");
+  test.skip(!process.env.E2E_PDF_WORKER_IMAGE && process.env.E2E_PDF_OFFICE_ISOLATED !== "1", "The developer-native worker has no isolated Office runtime");
   expect(process.env.E2E_PDF_OFFICE_ISOLATED).toBe("1");
   const format = officeFormats[0];
   const files = [
@@ -87,9 +86,8 @@ test("DOCX em lote: separa os dois PDFs no ZIP sem perder páginas ou acentos", 
     { stem: "lote-beta", text: "Memória de poções" },
   ];
   await page.goto(`/pdf/${format.tool}`);
-  await page.locator('input[type="file"]').setInputFiles(files.map((file) => officeFile(format, file)));
-  const created = page.waitForResponse((response) => response.request().method() === "POST"
-    && new URL(response.url()).pathname === "/api/pdf/jobs");
+  await page.locator('input[type="file"]').setInputFiles(files.map(file => officeFile(format, file)));
+  const created = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/pdf/jobs");
   const downloaded = page.waitForEvent("download", { timeout: 90_000 });
   await page.getByRole("button", { name: "Converter para PDF", exact: true }).click();
   const creation = await created;
@@ -108,7 +106,7 @@ test("DOCX em lote: separa os dois PDFs no ZIP sem perder páginas ou acentos", 
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
     const actualText = await firstPageText(bytes);
     expect(actualText).toContain(text);
-    for (const other of files.filter((file) => file.stem !== stem)) {
+    for (const other of files.filter(file => file.stem !== stem)) {
       expect(actualText).not.toContain(other.text);
     }
   }
@@ -153,8 +151,7 @@ test("PDF para JPG: salva resolução e qualidade e restaura o padrão ao limpar
   await quality.fill("95");
   await expect(resolution).toHaveValue("300");
   await expect(quality).toHaveValue("95");
-  const saved = page.waitForResponse((response) => response.request().method() === "PATCH"
-    && /\/api\/pdf\/jobs\/[^/]+$/.test(new URL(response.url()).pathname));
+  const saved = page.waitForResponse(response => response.request().method() === "PATCH" && /\/api\/pdf\/jobs\/[^/]+$/.test(new URL(response.url()).pathname));
   await page.locator('input[type="file"]').setInputFiles(await pdfFile("imagem.pdf"));
   const response = await saved;
   expect(response.status()).toBe(200);

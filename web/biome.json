@@ -8,7 +8,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.css", "!src/generated/**"]
+    "includes": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.css", "e2e/**/*.ts", "scripts/**/*.ts", "scripts/**/*.mjs", "!src/generated/**"]
   },
   "formatter": {
     "enabled": true,

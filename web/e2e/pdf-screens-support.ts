@@ -9,7 +9,9 @@ export type PdfAnswer = { status?: number; json?: unknown; body?: Buffer; conten
 /** A promise the test resolves when the held answer may leave the mock. */
 export function gate() {
   let open!: () => void;
-  const closed = new Promise<void>((resolve) => { open = resolve; });
+  const closed = new Promise<void>(resolve => {
+    open = resolve;
+  });
   return { closed, open };
 }
 
@@ -19,7 +21,7 @@ export function gate() {
  */
 export async function mockPdfApi(page: Page, answer: (call: PdfCall) => PdfAnswer | Promise<PdfAnswer>) {
   const calls: PdfCall[] = [];
-  await page.route(/\/api\/pdf\/jobs(\/.*)?$/, async (route) => {
+  await page.route(/\/api\/pdf\/jobs(\/.*)?$/, async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/pdf/jobs", "");
     const json = request.headers()["content-type"] === "application/json";
@@ -30,7 +32,7 @@ export async function mockPdfApi(page: Page, answer: (call: PdfCall) => PdfAnswe
     await route.fulfill(next).catch(() => {});
   });
   const sent = (method: string, path: string | RegExp) =>
-    calls.filter((call) => call.method === method && (typeof path === "string" ? call.path === path : path.test(call.path)));
+    calls.filter(call => call.method === method && (typeof path === "string" ? call.path === path : path.test(call.path)));
   return { calls, sent };
 }
 
@@ -38,8 +40,14 @@ export function jobBody(id: string, status: string, extra: Record<string, unknow
   return { job: { id, status, progress: 0, errorCode: null, errorMessage: null, artifacts: [], ...extra } };
 }
 
-export const outputArtifact = (id: string, originalName: string, extra: Record<string, unknown> = {}) =>
-  ({ id, kind: "OUTPUT", originalName, sizeBytes: "2048", mimeType: "application/pdf", ...extra });
+export const outputArtifact = (id: string, originalName: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  kind: "OUTPUT",
+  originalName,
+  sizeBytes: "2048",
+  mimeType: "application/pdf",
+  ...extra,
+});
 
 export const download = { contentType: "application/octet-stream", body: Buffer.from("resultado") };
 
@@ -50,7 +58,9 @@ export async function pdfUpload(name: string, pages = 1) {
 }
 
 export async function imageUpload(name: string) {
-  const buffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: "white" } }).png().toBuffer();
+  const buffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: "white" } })
+    .png()
+    .toBuffer();
   return { name, mimeType: "image/png", buffer };
 }
 
@@ -84,6 +94,6 @@ export async function clearPdfWork(page: Page) {
 
 export function recordDownloads(page: Page) {
   const urls: string[] = [];
-  page.on("download", (item) => urls.push(new URL(item.url()).pathname));
+  page.on("download", item => urls.push(new URL(item.url()).pathname));
   return urls;
 }

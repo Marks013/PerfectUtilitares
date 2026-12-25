@@ -9,10 +9,16 @@ test.beforeEach(() => {
 
 const stored = {
   ageBrackets: [{ code: "ALL", label: "Todas", minAge: 0, maxAge: null, sortOrder: 1 }],
-  planPrices: [{
-    planCode: "UNIFIED", ageBracketCode: "ALL", companyAmount: "100.00",
-    employeeAmount: "80.00", validFrom: "2026-08-01", validTo: null,
-  }],
+  planPrices: [
+    {
+      planCode: "UNIFIED",
+      ageBracketCode: "ALL",
+      companyAmount: "100.00",
+      employeeAmount: "80.00",
+      validFrom: "2026-08-01",
+      validTo: null,
+    },
+  ],
   addonPrices: [],
   reasons: [{ code: 1, label: "Desligamento", documentKind: "NONE" }],
   priceHistory: [],
@@ -32,14 +38,15 @@ async function openConfiguration(page: Page, answers: { get?: Answer[]; put?: An
     data: { password },
   });
   expect(response.status()).toBe(200);
-  await page.route("**/api/unimed/configuration", async (route) => {
+  await page.route("**/api/unimed/configuration", async route => {
     const method = route.request().method();
     calls.push(method);
     if (method === "PUT") saved.push(route.request().postDataJSON() as Record<string, unknown>);
     const queue = method === "PUT" ? answers.put : answers.get;
-    const answer = method === "GET" && answers.unavailable
-      ? { status: 503, json: { error: { message: "Base indisponível." } } }
-      : queue?.shift() ?? { status: 200, json: method === "PUT" ? { validFrom: "2026-08-01" } : stored };
+    const answer =
+      method === "GET" && answers.unavailable
+        ? { status: 503, json: { error: { message: "Base indisponível." } } }
+        : (queue?.shift() ?? { status: 200, json: method === "PUT" ? { validFrom: "2026-08-01" } : stored });
     if (answer === "offline") return route.abort("connectionrefused");
     return route.fulfill(answer);
   });
@@ -132,7 +139,10 @@ test("brackets still without code keep their own prices", async ({ page }) => {
   const brackets = page.locator("#config-age-brackets-section");
   await brackets.getByRole("button", { name: "Adicionar faixa" }).click();
   await brackets.getByRole("button", { name: "Adicionar faixa" }).click();
-  for (const [row, code] of [[1, "59"], [2, "70"]] as const) {
+  for (const [row, code] of [
+    [1, "59"],
+    [2, "70"],
+  ] as const) {
     await brackets.locator('input[id^="age-code-"]').nth(row).fill(code);
     await brackets.locator('input[id^="age-label-"]').nth(row).fill(`Faixa ${code}`);
     await brackets.locator('input[id^="age-min-"]').nth(row).fill(code);

@@ -11,18 +11,62 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
   const origin = new URL(page.url()).origin;
   const input = newInput("POLISH-" + Date.now().toString(36), "Organização visual", "2026-11", 42);
   input.shifts = [
-    { id: "early", name: "Manhã", segments: [{ start: 450, end: 680, kind: "WORK" }, { start: 680, end: 800, kind: "BREAK" }, { start: 800, end: 1074, kind: "WORK" }] },
-    { id: "late", name: "Mais tarde", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" }] },
+    {
+      id: "early",
+      name: "Manhã",
+      segments: [
+        { start: 450, end: 680, kind: "WORK" },
+        { start: 680, end: 800, kind: "BREAK" },
+        { start: 800, end: 1074, kind: "WORK" },
+      ],
+    },
+    {
+      id: "late",
+      name: "Mais tarde",
+      segments: [
+        { start: 480, end: 720, kind: "WORK" },
+        { start: 720, end: 840, kind: "BREAK" },
+        { start: 840, end: 1104, kind: "WORK" },
+      ],
+    },
   ];
   const make = (id: string, name: string, sector: string, role: string, shiftId: string): EscalaInput["employees"][number] => ({
-    id, name, registration: id, sector, role, weeklyHours: 42, weeklyHoursMode: "BRANCH", shiftIds: [shiftId], activeFrom: "", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1, sundayRestRule: "PROTECTIVE", preferredOffDays: [], historyKnown: false, history: [],
+    id,
+    name,
+    registration: id,
+    sector,
+    role,
+    weeklyHours: 42,
+    weeklyHoursMode: "BRANCH",
+    shiftIds: [shiftId],
+    activeFrom: "",
+    offMode: "VARIABLE",
+    fixedOffDays: [],
+    offPattern: "ANY",
+    maxConsecutiveSundays: 1,
+    sundayRestRule: "PROTECTIVE",
+    preferredOffDays: [],
+    historyKnown: false,
+    history: [],
   });
-  input.employees = [make("3", "Zoe Horário", "Açougue", "Auxiliar", "late"), make("2", "Bia Horário", "Açougue", "Operador", "early"), make("1", "Ana Horário", "Açougue", "Operador", "early"),
-    make("4", "Lia Setor", "Zeladoria", "Auxiliar", "early"), make("5", "Aprendiz Teste", "Açougue", "AUX. DE SERVIÇOS EM SUPER", "early"),
-    make("7", "Aline Horário Tarde", "Açougue", "Operador", "late")];
+  input.employees = [
+    make("3", "Zoe Horário", "Açougue", "Auxiliar", "late"),
+    make("2", "Bia Horário", "Açougue", "Operador", "early"),
+    make("1", "Ana Horário", "Açougue", "Operador", "early"),
+    make("4", "Lia Setor", "Zeladoria", "Auxiliar", "early"),
+    make("5", "Aprendiz Teste", "Açougue", "AUX. DE SERVIÇOS EM SUPER", "early"),
+    make("7", "Aline Horário Tarde", "Açougue", "Operador", "late"),
+  ];
   const manager = make("6", "Encarregado Teste", "Zeladoria", "ENC. SETOR", "early");
-  manager.shiftIds = []; manager.scheduleMode = "MISSING";
-  manager.sourceSchedule = { report: "FPRE136", code: "0000", description: "Sem horário fixo", weekday: "00:00-00:00 / 00:00-00:00", saturday: "00:00-00:00 / 00:00-00:00" };
+  manager.shiftIds = [];
+  manager.scheduleMode = "MISSING";
+  manager.sourceSchedule = {
+    report: "FPRE136",
+    code: "0000",
+    description: "Sem horário fixo",
+    weekday: "00:00-00:00 / 00:00-00:00",
+    saturday: "00:00-00:00 / 00:00-00:00",
+  };
   input.employees.push(manager);
   const createdResponse = await page.request.post("/api/escalas/criacao", { headers: { origin }, data: { action: "CREATE", input } });
   expect(createdResponse.status()).toBe(201);
@@ -40,7 +84,11 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     await pause.check();
     await pause.uncheck();
     await openEscalasArea(page, "generate");
-    const generated = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
+    const generated = page.waitForResponse(
+      response =>
+        response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE",
+      { timeout: 40_000 },
+    );
     await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar folgas|Gerar nova proposta)$/ }).click();
     const response = await generated;
     expect(response.status()).toBe(200);
@@ -66,7 +114,8 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     if (!month) throw new Error("The saved ordering scenario must identify its visible month");
     // Independent oracle: explicit fixture sectors/roles and complete saved WORK geometries, not the production comparator.
     // Aline sorts after Ana/Bia despite her earlier name, while Zoe's earlier role wins over her later clock.
-    const early = [450, 680, 800, 1074], late = [480, 720, 840, 1104];
+    const early = [450, 680, 800, 1074],
+      late = [480, 720, 840, 1104];
     const expectedOrder = [
       { id: "3", name: "Zoe Horário", sector: "Açougue", role: "Auxiliar", clock: late },
       { id: "1", name: "Ana Horário", sector: "Açougue", role: "Operador", clock: early },
@@ -76,8 +125,12 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
       { id: "6", name: "Encarregado Teste", sector: "Zeladoria", role: "ENC. SETOR", clock: null },
     ];
     expect(names).toHaveLength(expectedOrder.length);
-    expect(saved.input.employees.filter(person => person.planningEnabled !== false).map(person => person.id).sort())
-      .toEqual(expectedOrder.map(person => person.id).sort());
+    expect(
+      saved.input.employees
+        .filter(person => person.planningEnabled !== false)
+        .map(person => person.id)
+        .sort(),
+    ).toEqual(expectedOrder.map(person => person.id).sort());
     for (const [index, expected] of expectedOrder.entries()) {
       const person = saved.input.employees.find(person => person.id === expected.id);
       expect(person).toMatchObject({ name: expected.name, sector: expected.sector, role: expected.role });
@@ -87,11 +140,13 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
         expect(work).toEqual([]);
       } else {
         expect(work.length).toBeGreaterThan(0);
-        const signatures = new Set(work.map(day => {
-          const shift = saved.input.shifts.find(shift => shift.id === day.shiftId);
-          if (!shift) throw new Error("Saved WORK has no shift in the ordering scenario");
-          return JSON.stringify(shift.segments.filter(segment => segment.kind === "WORK").flatMap(segment => [segment.start, segment.end]));
-        }));
+        const signatures = new Set(
+          work.map(day => {
+            const shift = saved.input.shifts.find(shift => shift.id === day.shiftId);
+            if (!shift) throw new Error("Saved WORK has no shift in the ordering scenario");
+            return JSON.stringify(shift.segments.filter(segment => segment.kind === "WORK").flatMap(segment => [segment.start, segment.end]));
+          }),
+        );
         expect([...signatures]).toEqual([JSON.stringify(expected.clock)]);
       }
     }
@@ -138,6 +193,8 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     await expect(review.getByRole("button", { name: /^(Desfalques|Informações) \(/ })).toHaveCount(0);
   } finally {
     const current: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(response => response.json());
-    expect((await page.request.delete("/api/escalas", { headers: { origin }, data: { workspaceId: current.id, expectedRevision: current.revision } })).status()).toBe(200);
+    expect(
+      (await page.request.delete("/api/escalas", { headers: { origin }, data: { workspaceId: current.id, expectedRevision: current.revision } })).status(),
+    ).toBe(200);
   }
 });

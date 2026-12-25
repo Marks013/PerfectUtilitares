@@ -24,8 +24,11 @@ function recordWrites(page: Page) {
   });
   return {
     async next(method: string, path: RegExp) {
-      await expect.poll(() => sent.some((item) => item.method === method && path.test(item.path)), { message: `${method} ${path}` }).toBe(true);
-      return sent.splice(sent.findIndex((item) => item.method === method && path.test(item.path)), 1)[0];
+      await expect.poll(() => sent.some(item => item.method === method && path.test(item.path)), { message: `${method} ${path}` }).toBe(true);
+      return sent.splice(
+        sent.findIndex(item => item.method === method && path.test(item.path)),
+        1,
+      )[0];
     },
   };
 }
@@ -170,12 +173,14 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   // Reopening the library reads it again: another administrator may have changed it.
   await editor.getByRole("button", { name: "Conteúdo" }).click();
   await editor.getByRole("button", { name: "Estilo" }).click();
-  const reread = page.waitForRequest((request) => request.method() === "GET" && models.test(request.url()), { timeout: 10_000 });
+  const reread = page.waitForRequest(request => request.method() === "GET" && models.test(request.url()), { timeout: 10_000 });
   await editor.getByText("Meus modelos").click();
   await reread;
 
   // Cover photo.
-  const photo = await sharp({ create: { width: 900, height: 600, channels: 3, background: "#7c3aed" } }).png().toBuffer();
+  const photo = await sharp({ create: { width: 900, height: 600, channels: 3, background: "#7c3aed" } })
+    .png()
+    .toBuffer();
   await editor.getByLabel("Arquivo de capa").setInputFiles({ name: "capa.png", mimeType: "image/png", buffer: photo });
   await expect(editor.getByText("Foto na prévia.")).toBeVisible();
   await editor.getByRole("button", { name: "Salvar alterações" }).click();
@@ -188,16 +193,18 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   const addGuest = page.getByRole("region", { name: "Adicionar convidado" });
   await addGuest.getByLabel("Nome").fill("Joana D'Ávila");
   await addGuest.getByLabel("E-mail (opcional)").fill("joana@example.test");
-  await page.route("**/api/admin/presencas/*/convidados", (route) => route.abort("connectionrefused"), { times: 1 });
+  await page.route("**/api/admin/presencas/*/convidados", route => route.abort("connectionrefused"), { times: 1 });
   await addGuest.getByRole("button", { name: "Gerar convite" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Falha de conexão." })).toBeVisible();
   await expect(addGuest.getByLabel("Nome")).toHaveValue("Joana D'Ávila");
   await writes.next("POST", /\/convidados$/);
   // The re-read after the invite is slow: whatever is typed next must survive it.
   let releaseReads = () => {};
-  const readsHeld = new Promise<void>((resolve) => { releaseReads = resolve; });
+  const readsHeld = new Promise<void>(resolve => {
+    releaseReads = resolve;
+  });
   const reads = /\/api\/admin\/presencas(\/[^/?]+|\?limit=\d+)$/;
-  await page.route(reads, async (route) => {
+  await page.route(reads, async route => {
     if (route.request().method() === "GET") await readsHeld;
     await route.fallback();
   });
@@ -267,8 +274,15 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   await gifts.getByLabel("Disponibilidade").selectOption("UNLIMITED");
   await gifts.getByRole("button", { name: "Adicionar presente" }).click();
   expect((await writes.next("POST", /\/presentes$/)).body).toEqual({
-    categoryId: null, emoji: "🎁", title: "Panelas", description: "", externalUrl: null,
-    quantity: null, reservedManually: false, reservedByGuestId: null, active: true,
+    categoryId: null,
+    emoji: "🎁",
+    title: "Panelas",
+    description: "",
+    externalUrl: null,
+    quantity: null,
+    reservedManually: false,
+    reservedByGuestId: null,
+    active: true,
   });
   await expect(gifts.getByText("Presente adicionado.")).toBeVisible();
   await expect(gifts.getByRole("button", { name: "Novo presente" })).toBeFocused();
@@ -280,8 +294,12 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   await gifts.getByLabel("Descrição (opcional)").fill("Antiaderente");
   await gifts.getByRole("button", { name: "Salvar presente" }).click();
   expect((await writes.next("PATCH", giftPath)).body).toEqual({
-    categoryId: null, emoji: "🎁", title: "Panelas", description: "Antiaderente",
-    externalUrl: "https://example.test/panelas", quantity: 3,
+    categoryId: null,
+    emoji: "🎁",
+    title: "Panelas",
+    description: "Antiaderente",
+    externalUrl: "https://example.test/panelas",
+    quantity: 3,
   });
   await expect(gifts.getByText("0 de 3 · 3 disponíveis")).toBeVisible();
 
@@ -330,8 +348,11 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   await invitation.getByRole("button", { name: "Adicionar criança" }).click();
 
   // A refresh that brings new data keeps the numbers the guest is still choosing.
-  const eventId = created.path && (await page.request.get("/api/admin/presencas?limit=200").then((r) => r.json()) as { id: string; eventSlug: string }[])
-    .find((item) => item.eventSlug === slug)?.id;
+  const eventId =
+    created.path &&
+    ((await page.request.get("/api/admin/presencas?limit=200").then(r => r.json())) as { id: string; eventSlug: string }[]).find(
+      item => item.eventSlug === slug,
+    )?.id;
   const origin = new URL(page.url()).origin;
   const renamed = await page.request.patch(`/api/admin/presencas/${eventId}`, { headers: { origin }, data: { title: `${title} final` } });
   expect(renamed.status()).toBe(200);
@@ -349,7 +370,7 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   expect((await answers.next("PATCH", confirmation)).body).toEqual({ status: "DECLINED", adultCount: 0, childCount: 0 });
   await expect(invitation.getByLabel("0 adultos")).toBeVisible();
 
-  await invitation.route("**/presentes/*/reserva", (route) => route.abort("connectionrefused"), { times: 1 });
+  await invitation.route("**/presentes/*/reserva", route => route.abort("connectionrefused"), { times: 1 });
   await invitation.getByRole("button", { name: "Escolher" }).click();
   await expect(invitation.getByText("A conexão falhou. Verifique sua internet e tente novamente.")).toBeVisible();
   await invitation.getByRole("button", { name: "Escolher" }).click();
@@ -377,8 +398,10 @@ test("a late answer for another event never replaces the one on screen", async (
   const first = await createEvent(page, `Primeiro ${stamp}`, `primeiro-${stamp}`);
   await createEvent(page, `Segundo ${stamp}`, `segundo-${stamp}`);
   let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(`**/api/admin/presencas/${first.id}`, async (route) => {
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/api/admin/presencas/${first.id}`, async route => {
     await held;
     await route.continue().catch(() => undefined);
   });
@@ -396,7 +419,7 @@ test("a late answer for another event never replaces the one on screen", async (
   await expect(page.getByRole("heading", { name: `Primeiro ${stamp}`, level: 2 })).toHaveCount(0);
 
   // A failed refresh keeps the event on screen and explains why.
-  await page.route("**/api/admin/presencas?limit=*", (route) => route.abort("connectionrefused"), { times: 1 });
+  await page.route("**/api/admin/presencas?limit=*", route => route.abort("connectionrefused"), { times: 1 });
   await page.getByRole("button", { name: "Atualizar", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Falha de conexão." })).toBeVisible();
   await expect(page.getByRole("heading", { name: `Segundo ${stamp}`, level: 2 })).toBeVisible();
@@ -408,7 +431,7 @@ test("an event that fails to load appears by itself once the server answers", as
   const stamp = Date.now();
   const event = await createEvent(page, `Instável ${stamp}`, `instavel-${stamp}`);
   // The first read and its retry fail.
-  await page.route(`**/api/admin/presencas/${event.id}`, (route) => route.abort("connectionrefused"), { times: 2 });
+  await page.route(`**/api/admin/presencas/${event.id}`, route => route.abort("connectionrefused"), { times: 2 });
   await page.goto("/admin/presencas");
   await page.getByText("Meus eventos", { exact: true }).click();
   await page.getByRole("button", { name: new RegExp(`Instável ${stamp}`) }).click();

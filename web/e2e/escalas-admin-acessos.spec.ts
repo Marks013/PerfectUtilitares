@@ -11,8 +11,10 @@ test("administration opens the branch team and manages an operator from creation
   // Only a branch that already has a planning can be granted to an operator.
   const branch = `AC-${Date.now().toString(36)}`.toUpperCase();
   const headers = { origin: new URL(page.url()).origin };
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao",
-    { headers, data: { action: "CREATE", input: newInput(branch, "Acessos sintéticos", "2026-12", 42) } }), 201);
+  const workspace = await responseWorkspace(
+    await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input: newInput(branch, "Acessos sintéticos", "2026-12", 42) } }),
+    201,
+  );
 
   // The branch base reads through the same query layer as the planning screens.
   const failures: string[] = [];
@@ -37,14 +39,19 @@ test("administration opens the branch team and manages an operator from creation
   const submit = panel.getByRole("button", { name: "Cadastrar operador e filiais", exact: true });
   await panel.getByLabel("Código da filial 1", { exact: true }).fill(branch);
   await panel.getByRole("checkbox", { name: `Consultar planejamentos · filial ${branch}`, exact: true }).check();
-  const written = () => page.waitForResponse(response => response.request().method() === "POST"
-    && new URL(response.url()).pathname === "/api/escalas/access/admin");
+  const written = () =>
+    page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/escalas/access/admin");
   let response = written();
   await submit.click();
   const created = await response;
   expect(created.status()).toBe(200);
-  expect(created.request().postDataJSON()).toMatchObject({ action: "CREATE_OPERATOR", username, displayName: `Operador ${stamp}`, active: true,
-    branchGrants: [{ branchCode: branch, active: true, capabilities: ["workspace.read"] }] });
+  expect(created.request().postDataJSON()).toMatchObject({
+    action: "CREATE_OPERATOR",
+    username,
+    displayName: `Operador ${stamp}`,
+    active: true,
+    branchGrants: [{ branchCode: branch, active: true, capabilities: ["workspace.read"] }],
+  });
 
   // The new operator stays open for editing.
   await expect(panel.getByRole("heading", { name: `Operador ${stamp}`, exact: true })).toBeVisible();
@@ -57,8 +64,11 @@ test("administration opens the branch team and manages an operator from creation
   await expect(panel.getByText("Salve primeiro o nome e a situação", { exact: false })).toBeVisible();
 
   // A refused save keeps what was typed.
-  await page.route("**/api/escalas/access/admin", route => route.request().method() === "POST"
-    ? route.fulfill({ status: 409, json: { error: { code: "E2E", message: "A lista mudou durante o teste." } } }) : route.fallback());
+  await page.route("**/api/escalas/access/admin", route =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 409, json: { error: { code: "E2E", message: "A lista mudou durante o teste." } } })
+      : route.fallback(),
+  );
   await saveProfile.click();
   await expect(panel.getByRole("alert").filter({ hasText: "As alterações abertas foram mantidas." })).toBeVisible();
   await expect(name).toHaveValue(`Operador ${stamp} revisado`);
@@ -76,8 +86,10 @@ test("administration opens the branch team and manages an operator from creation
   await saveGrants.click();
   const granted = await response;
   expect(granted.status()).toBe(200);
-  expect(granted.request().postDataJSON()).toMatchObject({ action: "REPLACE_BRANCH_GRANTS",
-    branchGrants: [{ branchCode: branch, capabilities: ["workspace.read", "workspace.save"] }] });
+  expect(granted.request().postDataJSON()).toMatchObject({
+    action: "REPLACE_BRANCH_GRANTS",
+    branchGrants: [{ branchCode: branch, capabilities: ["workspace.read", "workspace.save"] }],
+  });
   await expect(panel.getByText("Há alterações não salvas.", { exact: true })).toHaveCount(0);
 
   await panel.getByRole("checkbox", { name: "Acesso ativo", exact: true }).uncheck();

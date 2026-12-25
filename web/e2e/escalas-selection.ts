@@ -29,7 +29,7 @@ export async function selectEscalasWorkspace(page: Page, workspace: EscalaWorksp
   try {
     const branch = picker.getByLabel("Filial", { exact: true });
     if (await branch.count()) {
-      if (await branch.inputValue() !== code) await branch.selectOption(code);
+      if ((await branch.inputValue()) !== code) await branch.selectOption(code);
     } else {
       await expect(picker.getByText(`Filial ${code}`)).toBeVisible();
     }
@@ -37,14 +37,14 @@ export async function selectEscalasWorkspace(page: Page, workspace: EscalaWorksp
     const monthControl = picker.getByLabel("Mês", { exact: true });
     const year = month.slice(0, 4);
     await expect(yearControl).toBeEnabled();
-    if (await yearControl.inputValue() !== year) {
+    if ((await yearControl.inputValue()) !== year) {
       await yearControl.selectOption(year);
       await expect(monthControl).toBeEnabled();
       await expect(monthControl).toHaveValue("");
     }
-    if (await monthControl.inputValue() !== month.slice(5)) await monthControl.selectOption(month.slice(5));
+    if ((await monthControl.inputValue()) !== month.slice(5)) await monthControl.selectOption(month.slice(5));
     const matching = picker.getByLabel("Planejamento", { exact: true });
-    if (await matching.count() && await matching.inputValue() !== workspace.id) {
+    if ((await matching.count()) && (await matching.inputValue()) !== workspace.id) {
       await expect(page.getByRole("button", { name: "Abrir planejamento", exact: true })).toBeDisabled();
       await matching.selectOption(workspace.id);
     }
@@ -63,7 +63,7 @@ export async function selectEscalasWorkspace(page: Page, workspace: EscalaWorksp
       open.click(),
     ]);
     expect(response.ok()).toBe(true);
-    const opened = await response.json() as EscalaWorkspace;
+    const opened = (await response.json()) as EscalaWorkspace;
     expect(opened.id).toBe(workspace.id);
     await expect(heading).toHaveText(`Filial ${opened.input.branchCode} · ${opened.input.branchName}`);
     const scenario = page.getByRole("region", { name: `Filial ${opened.input.branchCode} · ${opened.input.branchName}`, exact: true });
@@ -77,9 +77,9 @@ export async function selectEscalasWorkspace(page: Page, workspace: EscalaWorksp
 /** Reveal the saved-plan controls from the planning bar before selecting a period. */
 export async function openPlanningPicker(page: Page) {
   const trigger = page.getByRole("button", { name: "Trocar planejamento", exact: true });
-  if (await trigger.count() && await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
+  if ((await trigger.count()) && (await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
   const existing = page.getByRole("button", { name: "Abrir existente", exact: true });
-  if (await existing.count() && await existing.isVisible() && await existing.getAttribute("aria-pressed") !== "true") await existing.click();
+  if ((await existing.count()) && (await existing.isVisible()) && (await existing.getAttribute("aria-pressed")) !== "true") await existing.click();
 }
 
 /** Mutating tests leave the uncommitted opening preview before exercising saved data. */
@@ -93,16 +93,23 @@ export async function discardOpeningPreview(page: Page) {
 export async function revealEscalasControl(control: Locator) {
   await control.waitFor({ state: "attached" });
   const ancestors = control.locator("xpath=ancestor::details");
-  for (let index = 0; index < await ancestors.count(); index++) {
+  for (let index = 0; index < (await ancestors.count()); index++) {
     const details = ancestors.nth(index);
-    if (!await details.evaluate(element => (element as HTMLDetailsElement).open)) await details.locator(":scope > summary").click();
+    if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
   }
 }
 
 export async function openEscalasArea(page: Page, area: "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments") {
   const mainArea = area === "coverage" ? "review" : area === "hours" ? "roster" : area;
   const nav = page.getByRole("navigation", { name: "Etapas do planejamento", exact: true });
-  const steps = { team: "Equipe", generate: "Montar escala", roster: "Grade", review: "Conferência", files: "Arquivos", adjustments: "Ajustes desta escala" } as const;
+  const steps = {
+    team: "Equipe",
+    generate: "Montar escala",
+    roster: "Grade",
+    review: "Conferência",
+    files: "Arquivos",
+    adjustments: "Ajustes desta escala",
+  } as const;
   if (await nav.isVisible()) {
     await nav.getByRole("button", { name: steps[mainArea], exact: true }).click();
   } else {
@@ -115,9 +122,9 @@ export async function openEscalasArea(page: Page, area: "team" | "generate" | "r
   if (area === "hours" || area === "roster") {
     const group = page.getByRole("group", { name: "Visualização da grade", exact: true });
     const toggle = group.getByRole("button", { name: area === "hours" ? "Horários" : "Folgas", exact: true });
-    if (await toggle.count() && await toggle.getAttribute("aria-pressed") !== "true") await toggle.click();
+    if ((await toggle.count()) && (await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   } else if (area === "coverage") {
     const summary = page.locator("#escala-coverage > summary");
-    if (await summary.count() && await summary.evaluate(element => !(element.parentElement as HTMLDetailsElement).open)) await summary.click();
+    if ((await summary.count()) && (await summary.evaluate(element => !(element.parentElement as HTMLDetailsElement).open))) await summary.click();
   }
 }

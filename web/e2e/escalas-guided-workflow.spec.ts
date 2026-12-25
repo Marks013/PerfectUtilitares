@@ -15,7 +15,9 @@ test.beforeEach(() => {
 
 function gate() {
   let release!: () => void;
-  const promise = new Promise<void>(resolve => { release = resolve; });
+  const promise = new Promise<void>(resolve => {
+    release = resolve;
+  });
   return { promise, release };
 }
 function isSave(route: Route, id: string) {
@@ -24,8 +26,24 @@ function isSave(route: Route, id: string) {
 }
 async function fixture(page: Page, suffix: string, hours: 40 | 42 = 42) {
   const input = newInput("GUI-" + Date.now().toString(36) + suffix, "Fluxo sintético " + suffix, "2027-02", hours);
-  input.employees = [{ ...newEmployee(hours, input.shifts[0].id), id: "person", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Repositor", weeklyHoursMode: "BRANCH", activeFrom: "" }];
-  input.assignments = dateRange(input.startDate, input.endDate).map(date => ({ employeeId: "person", date, kind: dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? "WORK" : "OFF", ...(dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? { shiftId: input.shifts[0].id } : {}) }));
+  input.employees = [
+    {
+      ...newEmployee(hours, input.shifts[0].id),
+      id: "person",
+      registration: "001",
+      name: "Pessoa sintética",
+      sector: "Loja",
+      role: "Repositor",
+      weeklyHoursMode: "BRANCH",
+      activeFrom: "",
+    },
+  ];
+  input.assignments = dateRange(input.startDate, input.endDate).map(date => ({
+    employeeId: "person",
+    date,
+    kind: dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? "WORK" : "OFF",
+    ...(dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? { shiftId: input.shifts[0].id } : {}),
+  }));
   // Warm the dev route with a read so cold compilation cannot expire the first write.
   expect((await page.request.get("/api/escalas", { timeout: 30_000 })).status()).toBe(200);
   const response = await page.request.post("/api/escalas/criacao", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } });
@@ -51,7 +69,14 @@ async function read(page: Page, id: string) {
 }
 async function cleanup(page: Page, id: string) {
   const current = await read(page, id);
-  expect((await page.request.delete("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { workspaceId: id, expectedRevision: current.revision } })).status()).toBe(200);
+  expect(
+    (
+      await page.request.delete("/api/escalas", {
+        headers: { origin: new URL(page.url()).origin },
+        data: { workspaceId: id, expectedRevision: current.revision },
+      })
+    ).status(),
+  ).toBe(200);
 }
 
 test("the three generation modes show relevant controls", async ({ page }) => {
@@ -75,21 +100,30 @@ test("the three generation modes show relevant controls", async ({ page }) => {
     await expect.poll(async () => (await read(page, workspace.id)).input.generationMode).toBe("HOURS_ONLY");
     await both.check();
     await expect.poll(async () => (await read(page, workspace.id)).input.generationMode).toBe("DAYS_AND_HOURS");
-  } finally { await cleanup(page, workspace.id); }
+  } finally {
+    await cleanup(page, workspace.id);
+  }
 });
 
 test("autosave serializes real writes and a delayed acknowledgement never replaces newer typing", async ({ page }) => {
   await loginAsAdmin(page);
   const workspace = await fixture(page, "slow");
-  const committed = gate(), release = gate();
+  const committed = gate(),
+    release = gate();
   const writes: { revision: number; hours: number }[] = [];
   try {
     await open(page, workspace);
     await page.route("**/api/escalas/rascunho", async route => {
       if (!isSave(route, workspace.id)) return route.continue();
-      const body = route.request().postDataJSON(); writes.push({ revision: body.expectedRevision, hours: body.input.defaultWeeklyHours });
-      if (writes.length === 1) { const response = await route.fetch(); expect(response.status()).toBe(200); committed.release(); await release.promise; await route.fulfill({ response }); }
-      else await route.continue();
+      const body = route.request().postDataJSON();
+      writes.push({ revision: body.expectedRevision, hours: body.input.defaultWeeklyHours });
+      if (writes.length === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        committed.release();
+        await release.promise;
+        await route.fulfill({ response });
+      } else await route.continue();
     });
     const journey = page.getByLabel("Jornada semanal", { exact: true });
     await journey.selectOption("40");
@@ -103,41 +137,59 @@ test("autosave serializes real writes and a delayed acknowledgement never replac
     const saved = await read(page, workspace.id);
     expect(saved.revision).toBe(workspace.revision + 2);
     expect(saved.status).toBe("DRAFT");
-    expect(writes).toEqual([{ revision: workspace.revision, hours: 40 }, { revision: workspace.revision + 1, hours: 42 }]);
+    expect(writes).toEqual([
+      { revision: workspace.revision, hours: 40 },
+      { revision: workspace.revision + 1, hours: 42 },
+    ]);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
     await discardOpeningPreview(page);
     await selectStep(page, "generate");
     await expect(journey).toHaveValue("42");
-  } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
+  } finally {
+    release.release();
+    await page.unrouteAll({ behavior: "wait" });
+    await cleanup(page, workspace.id);
+  }
 });
 
 test("a lost acknowledgement is reconciled by GET without duplicating a committed revision", async ({ page }) => {
   await loginAsAdmin(page);
   const workspace = await fixture(page, "ack");
-  let writes = 0, reads = 0;
+  let writes = 0,
+    reads = 0;
   try {
     await open(page, workspace);
     await page.route("**/api/escalas**", async route => {
-      if (route.request().method() === "GET" && new URL(route.request().url()).searchParams.get("id") === workspace.id) { reads++; return route.continue(); }
+      if (route.request().method() === "GET" && new URL(route.request().url()).searchParams.get("id") === workspace.id) {
+        reads++;
+        return route.continue();
+      }
       if (!isSave(route, workspace.id)) return route.continue();
       writes++;
-      if (writes === 1) { const response = await route.fetch(); expect(response.status()).toBe(200); await route.abort("connectionfailed"); }
-      else await route.continue();
+      if (writes === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort("connectionfailed");
+      } else await route.continue();
     });
     await page.getByLabel("Jornada semanal", { exact: true }).selectOption("40");
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     const saved = await read(page, workspace.id);
     expect(saved.input.defaultWeeklyHours).toBe(40);
     expect(saved.revision).toBe(workspace.revision + 1);
-    expect(writes).toBe(1); expect(reads).toBeGreaterThan(0);
+    expect(writes).toBe(1);
+    expect(reads).toBeGreaterThan(0);
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
     await discardOpeningPreview(page);
     await selectStep(page, "generate");
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
-  } finally { await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
+  } finally {
+    await page.unrouteAll({ behavior: "wait" });
+    await cleanup(page, workspace.id);
+  }
 });
 
 test("a write lost before persistence keeps the draft and checks the saved revision before an explicit retry", async ({ page }) => {
@@ -148,10 +200,15 @@ test("a write lost before persistence keeps the draft and checks the saved revis
   try {
     await open(page, workspace);
     await page.route("**/api/escalas**", async route => {
-      if (route.request().method() === "GET" && new URL(route.request().url()).searchParams.get("id") === workspace.id) { operations.push("read"); return route.continue(); }
+      if (route.request().method() === "GET" && new URL(route.request().url()).searchParams.get("id") === workspace.id) {
+        operations.push("read");
+        return route.continue();
+      }
       if (!isSave(route, workspace.id)) return route.continue();
-      writes++; operations.push("write" + writes);
-      if (writes === 1) await route.abort("connectionfailed"); else await route.continue();
+      writes++;
+      operations.push("write" + writes);
+      if (writes === 1) await route.abort("connectionfailed");
+      else await route.continue();
     });
     const journey = page.getByLabel("Jornada semanal", { exact: true });
     await journey.selectOption("40");
@@ -165,29 +222,43 @@ test("a write lost before persistence keeps the draft and checks the saved revis
     expect(saved.input.defaultWeeklyHours).toBe(40);
     expect(operations.indexOf("read")).toBeGreaterThan(operations.indexOf("write1"));
     expect(operations.indexOf("read")).toBeLessThan(operations.indexOf("write2"));
-  } finally { await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
+  } finally {
+    await page.unrouteAll({ behavior: "wait" });
+    await cleanup(page, workspace.id);
+  }
 });
 
 test("an external revision conflict preserves both the newer server content and the recoverable local draft", async ({ page }) => {
   await loginAsAdmin(page);
   const workspace = await fixture(page, "conflict");
-  const captured = gate(), release = gate(); let writes = 0;
+  const captured = gate(),
+    release = gate();
+  let writes = 0;
   try {
     await open(page, workspace);
     await page.route("**/api/escalas/rascunho", async route => {
       if (!isSave(route, workspace.id)) return route.continue();
-      writes++; captured.release(); await release.promise; await route.continue();
+      writes++;
+      captured.release();
+      await release.promise;
+      await route.continue();
     });
     await page.getByLabel("Jornada semanal", { exact: true }).selectOption("40");
     await captured.promise;
     const externalInput = { ...workspace.input, branchName: "Edição externa preservada" };
-    const external = await page.request.post("/api/escalas/rascunho", { headers: { origin: new URL(page.url()).origin }, data: { action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: externalInput } });
-    expect(external.status()).toBe(200); release.release();
+    const external = await page.request.post("/api/escalas/rascunho", {
+      headers: { origin: new URL(page.url()).origin },
+      data: { action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: externalInput },
+    });
+    expect(external.status()).toBe(200);
+    release.release();
     await expect(page.locator('[data-state="conflict"]')).toBeVisible();
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
     const saved = await read(page, workspace.id);
-    expect(saved.input.defaultWeeklyHours).toBe(42); expect(saved.input.branchName).toBe("Edição externa preservada");
-    expect(saved.revision).toBe(workspace.revision + 1); expect(writes).toBe(1);
+    expect(saved.input.defaultWeeklyHours).toBe(42);
+    expect(saved.input.branchName).toBe("Edição externa preservada");
+    expect(saved.revision).toBe(workspace.revision + 1);
+    expect(writes).toBe(1);
     page.once("dialog", dialog => void dialog.accept());
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
@@ -205,7 +276,11 @@ test("an external revision conflict preserves both the newer server content and 
     await selectEscalasWorkspace(page, workspace);
     expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBe(preserved);
     expect((await read(page, workspace.id)).input.branchName).toBe("Edição externa preservada");
-  } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
+  } finally {
+    release.release();
+    await page.unrouteAll({ behavior: "wait" });
+    await cleanup(page, workspace.id);
+  }
 });
 
 test("the main workspace prepares real files for the exact saved revision and invalidates them after a changed scenario", async ({ page }) => {
@@ -216,15 +291,23 @@ test("the main workspace prepares real files for the exact saved revision and in
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
     for (const format of ["PDF", "XLSX"] as const) {
       const expected = await prepareBasicExport(page, workspace, format);
-      const link = page.getByRole("link", { name: "Baixar " + format, exact: true }); await expect(link).toBeVisible();
+      const link = page.getByRole("link", { name: "Baixar " + format, exact: true });
+      await expect(link).toBeVisible();
       const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), link.click()]);
       try {
         expect(download.suggestedFilename()).toContain("-r" + workspace.revision + "-both.");
         const bytes = await downloadBytes(download);
         expect(bytes.equals(expected), "Downloaded " + format + " must match the export response").toBe(true);
         if (format === "PDF") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
-        else { const files = unzipSync(bytes), book = strFromU8(files["xl/workbook.xml"]); expect(book).toContain('name="Escala"'); expect(book).not.toMatch(/name="(?:Horarios|Conferencia|Turnos|Jornadas)"/); }
-      } finally { await download.delete(); }
+        else {
+          const files = unzipSync(bytes),
+            book = strFromU8(files["xl/workbook.xml"]);
+          expect(book).toContain('name="Escala"');
+          expect(book).not.toMatch(/name="(?:Horarios|Conferencia|Turnos|Jornadas)"/);
+        }
+      } finally {
+        await download.delete();
+      }
     }
     await selectStep(page, "generate");
     await page.getByLabel("Jornada semanal", { exact: true }).selectOption("40");
@@ -235,17 +318,36 @@ test("the main workspace prepares real files for the exact saved revision and in
     await selectStep(page, "generate");
     await page.locator("#escala-adjust-hours-title").click();
     await page.getByRole("button", { name: "Ajustar horários no rascunho", exact: true }).click();
-    const solving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE" && response.request().postDataJSON()?.id === workspace.id, { timeout: 40_000 });
+    const solving = page.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/escalas/geracao") &&
+        response.request().postDataJSON()?.action === "GENERATE" &&
+        response.request().postDataJSON()?.id === workspace.id,
+      { timeout: 40_000 },
+    );
     await page.getByRole("button", { name: "Gerar nova proposta", exact: true }).click();
     const response = await solving;
     expect(response.status(), "Generation must return a successful proposal").toBe(200);
-    const solution = await response.json(); expect(["FEASIBLE", "OPTIMAL"]).toContain(solution.result.status); expect(solution.validation.valid).toBe(true);
-    const applying = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === workspace.id);
-    await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
-      .getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
+    const solution = await response.json();
+    expect(["FEASIBLE", "OPTIMAL"]).toContain(solution.result.status);
+    expect(solution.validation.valid).toBe(true);
+    const applying = page.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/escalas/rascunho") &&
+        response.request().postDataJSON()?.action === "APPLY_PROPOSAL" &&
+        response.request().postDataJSON()?.id === workspace.id,
+    );
+    await page
+      .getByRole("region", { name: "Proposta pronta para revisão", exact: true })
+      .getByRole("button", { name: "Aplicar proposta à grade", exact: true })
+      .click();
     expect((await applying).status()).toBe(200);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
-    const saved = await read(page, workspace.id); expect(saved.input.defaultWeeklyHours).toBe(40); expect(saved.status).toBe("DRAFT");
+    const saved = await read(page, workspace.id);
+    expect(saved.input.defaultWeeklyHours).toBe(40);
+    expect(saved.status).toBe("DRAFT");
     await selectStep(page, "files");
     const expected = await prepareBasicExport(page, saved, "PDF");
     const link = page.getByRole("link", { name: "Baixar PDF", exact: true });
@@ -253,26 +355,36 @@ test("the main workspace prepares real files for the exact saved revision and in
     try {
       expect(download.suggestedFilename()).toContain("-r" + saved.revision + "-both.pdf");
       expect((await downloadBytes(download)).equals(expected), "Regenerated PDF must match the export response").toBe(true);
-    } finally { await download.delete(); }
-  } finally { await cleanup(page, workspace.id); }
+    } finally {
+      await download.delete();
+    }
+  } finally {
+    await cleanup(page, workspace.id);
+  }
 });
 
 // Nominal access, scope, revocation and recovery are covered with owned identities
 // in escalas-scoped-access.spec.ts; the retired shared password is never used.
-
 
 test("autosave resumes after a long independent validation without requiring another edit", async ({ page }) => {
   const clockStart = Date.now();
   await page.clock.install({ time: clockStart });
   await loginAsAdmin(page);
   const workspace = await fixture(page, "validate");
-  const captured = gate(), release = gate(); let writes = 0;
+  const captured = gate(),
+    release = gate();
+  let writes = 0;
   try {
     await open(page, workspace);
     await page.route("**/api/escalas/rascunho", async route => {
-      if (isSave(route, workspace.id)) { writes++; return route.continue(); }
-      if (route.request().method() === "POST" && route.request().postDataJSON()?.action === "VALIDATE"
-          && route.request().postDataJSON()?.id === workspace.id) { captured.release(); await release.promise; }
+      if (isSave(route, workspace.id)) {
+        writes++;
+        return route.continue();
+      }
+      if (route.request().method() === "POST" && route.request().postDataJSON()?.action === "VALIDATE" && route.request().postDataJSON()?.id === workspace.id) {
+        captured.release();
+        await release.promise;
+      }
       await route.continue();
     });
     await selectAdjustments(page);
@@ -293,5 +405,9 @@ test("autosave resumes after a long independent validation without requiring ano
     await expect.poll(async () => (await read(page, workspace.id)).input.defaultWeeklyHours).toBe(40);
     expect(writes).toBe(1);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
-  } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
+  } finally {
+    release.release();
+    await page.unrouteAll({ behavior: "wait" });
+    await cleanup(page, workspace.id);
+  }
 });

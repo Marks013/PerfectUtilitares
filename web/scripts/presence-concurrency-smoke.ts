@@ -30,8 +30,8 @@ try {
     const gift = await orm.PresenceGift.select("id").create({ eventId: event.id, title: "Concurrent gift" });
 
     const results = await Promise.all(
-      guests.map((guest) =>
-        db.transaction(async (tx) => {
+      guests.map(guest =>
+        db.transaction(async tx => {
           const updated = await tx.orm.public.PresenceGift.where({
             id: gift.id,
             eventId: event.id,
@@ -61,20 +61,18 @@ try {
     );
 
     const [storedGift, activityCount, storedEvent] = await Promise.all([
-      orm.PresenceGift.select("reservedByGuestId", "version").first({ id: gift.id }).then((row) => requireRecord(row)),
+      orm.PresenceGift.select("reservedByGuestId", "version")
+        .first({ id: gift.id })
+        .then(row => requireRecord(row)),
       orm.PresenceActivity.where({ eventId: event.id, entityId: gift.id, action: "RESERVE_GIFT" })
-        .aggregate((activity) => ({ n: activity.count() }))
-        .then((result) => result.n),
-      orm.PresenceEvent.select("publicRevision").first({ id: event.id }).then((row) => requireRecord(row)),
+        .aggregate(activity => ({ n: activity.count() }))
+        .then(result => result.n),
+      orm.PresenceEvent.select("publicRevision")
+        .first({ id: event.id })
+        .then(row => requireRecord(row)),
     ]);
     const winners = results.filter(Boolean).length;
-    if (
-      winners !== 1 ||
-      !storedGift.reservedByGuestId ||
-      storedGift.version !== 1 ||
-      activityCount !== 1 ||
-      storedEvent.publicRevision !== 1
-    ) {
+    if (winners !== 1 || !storedGift.reservedByGuestId || storedGift.version !== 1 || activityCount !== 1 || storedEvent.publicRevision !== 1) {
       throw new Error(
         `Concurrency invariant failed: ${JSON.stringify({
           winners,

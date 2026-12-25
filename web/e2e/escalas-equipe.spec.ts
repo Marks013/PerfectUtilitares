@@ -14,24 +14,38 @@ async function seedBase(page: Page, branch: string, registration: string) {
   await ensureSyntheticFpre136Clock(page, ["07:10", "11:10", "12:10", "15:30"]);
   const prior = await page.request.get(`${workforce}?branchCode=${branch}`);
   expect(prior.status()).toBe(200);
-  const { sourceCompanyCode = "1" } = await prior.json() as { sourceCompanyCode?: string };
-  const buffer = Buffer.from([
-    `"${sourceCompanyCode}","-","Empresa sintética","Pág.:","1"`, '"Quadro de Horários"', '"","Nome","Cargo","Horário"',
-    `"${branch}.01 , FILIAL, Loja"`, '"Horário:","101","-","Curto"',
-    `"${registration}","-","Pessoa base ${registration}","Atendente","07:10","-","11:10","12:10","-","15:30"`,
-    '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
-  ].join("\r\n"), "utf8");
+  const { sourceCompanyCode = "1" } = (await prior.json()) as { sourceCompanyCode?: string };
+  const buffer = Buffer.from(
+    [
+      `"${sourceCompanyCode}","-","Empresa sintética","Pág.:","1"`,
+      '"Quadro de Horários"',
+      '"","Nome","Cargo","Horário"',
+      `"${branch}.01 , FILIAL, Loja"`,
+      '"Horário:","101","-","Curto"',
+      `"${registration}","-","Pessoa base ${registration}","Atendente","07:10","-","11:10","12:10","-","15:30"`,
+      '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
+    ].join("\r\n"),
+    "utf8",
+  );
   const employeeDetails = [{ branchCode: branch, registration, sex: "F", activeFrom: "2020-01-01" }];
-  const send = (command: Record<string, unknown>) => page.request.post(workforce, { headers, multipart: {
-    command: JSON.stringify({ purpose: "EMPLOYEES", sourceCompanyCode, employeeDetails, ...command }),
-    file: { name: "equipe-sintetica.csv", mimeType: "text/csv", buffer },
-  } });
+  const send = (command: Record<string, unknown>) =>
+    page.request.post(workforce, {
+      headers,
+      multipart: {
+        command: JSON.stringify({ purpose: "EMPLOYEES", sourceCompanyCode, employeeDetails, ...command }),
+        file: { name: "equipe-sintetica.csv", mimeType: "text/csv", buffer },
+      },
+    });
   const response = await send({ action: "IMPORT_PREVIEW" });
   expect(response.status()).toBe(200);
-  const { preview } = await response.json() as { preview: { revision: number; impactHash: string; changed: boolean; requiresRemovalConfirmation?: boolean } };
+  const { preview } = (await response.json()) as { preview: { revision: number; impactHash: string; changed: boolean; requiresRemovalConfirmation?: boolean } };
   if (preview.changed) {
-    const applied = await send({ action: "IMPORT_APPLY", expectedRevision: preview.revision, impactHash: preview.impactHash,
-      ...(preview.requiresRemovalConfirmation ? { confirmRemovals: true } : {}) });
+    const applied = await send({
+      action: "IMPORT_APPLY",
+      expectedRevision: preview.revision,
+      impactHash: preview.impactHash,
+      ...(preview.requiresRemovalConfirmation ? { confirmRemovals: true } : {}),
+    });
     expect(applied.status()).toBe(200);
   }
   return headers;
@@ -43,12 +57,13 @@ test("base person forms create, correct, keep typed values on refusal, register 
   await loginAsAdmin(page);
   await page.goto("/escala");
   const stamp = String(Date.now()).slice(-6);
-  const branch = "77", seeded = `77${stamp}`, registration = `78${stamp}`;
+  const branch = "77",
+    seeded = `77${stamp}`,
+    registration = `78${stamp}`;
   const headers = await seedBase(page, branch, seeded);
   const input = newInput(branch, `Filial equipe ${stamp}`, "2026-12", 42);
   const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
-  const written = () => page.waitForResponse(response => response.request().method() === "POST"
-    && new URL(response.url()).pathname === workforce);
+  const written = () => page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === workforce);
   try {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);
@@ -69,8 +84,16 @@ test("base person forms create, correct, keep typed values on refusal, register 
     await creation.getByRole("button", { name: "Cadastrar colaborador", exact: true }).click();
     const created = await response;
     expect(created.status()).toBe(200);
-    expect(created.request().postDataJSON()).toMatchObject({ action: "CREATE_PERSON", branchCode: branch, registration,
-      name: "Pessoa nova sintética", sector: "Loja", role: "Operadora", activeFrom: "2026-12-01", sex: "F" });
+    expect(created.request().postDataJSON()).toMatchObject({
+      action: "CREATE_PERSON",
+      branchCode: branch,
+      registration,
+      name: "Pessoa nova sintética",
+      sector: "Loja",
+      role: "Operadora",
+      activeFrom: "2026-12-01",
+      sex: "F",
+    });
 
     const drawer = page.getByRole("dialog", { name: "Pessoa nova sintética", exact: true });
     const file = drawer.getByRole("region", { name: "Ficha de Pessoa nova sintética", exact: true });
@@ -79,8 +102,11 @@ test("base person forms create, correct, keep typed values on refusal, register 
 
     // A refused save keeps what was typed and offers to reload the branch.
     await file.getByLabel("Cargo", { exact: true }).fill("Fiscal");
-    await page.route(`**${workforce}`, route => route.request().method() === "POST"
-      ? route.fulfill({ status: 409, json: { error: { code: "E2E", message: "A base mudou durante o teste." } } }) : route.fallback());
+    await page.route(`**${workforce}`, route =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 409, json: { error: { code: "E2E", message: "A base mudou durante o teste." } } })
+        : route.fallback(),
+    );
     await file.getByRole("button", { name: "Salvar dados do colaborador", exact: true }).click();
     await expect(drawer.getByRole("alert").filter({ hasText: "A base mudou durante o teste." })).toBeVisible();
     await expect(file.getByLabel("Cargo", { exact: true })).toHaveValue("Fiscal");
@@ -121,8 +147,12 @@ test("base person forms create, correct, keep typed values on refusal, register 
     await drawer.getByLabel("Último dia do afastamento", { exact: true }).fill("2026-12-16");
     response = written();
     await save.click();
-    expect((await response).request().postDataJSON()).toMatchObject({ action: "SET_ABSENCE", startDate: "2026-12-10",
-      endDate: "2026-12-16", previousStartDate: "2026-12-10" });
+    expect((await response).request().postDataJSON()).toMatchObject({
+      action: "SET_ABSENCE",
+      startDate: "2026-12-10",
+      endDate: "2026-12-16",
+      previousStartDate: "2026-12-10",
+    });
     await expect(drawer.getByRole("heading", { name: "Novo afastamento", exact: true })).toBeVisible();
 
     await drawer.getByRole("button", { name: "Excluir intervalo", exact: true }).click();
@@ -143,8 +173,13 @@ test("base person forms create, correct, keep typed values on refusal, register 
     await drawer.getByLabel("Último dia do treinamento", { exact: true }).fill("2026-12-30");
     const previewed = page.waitForResponse(response => new URL(response.url()).pathname === `${workforce}/training-preview`);
     await check.click();
-    expect((await previewed).request().postDataJSON()).toEqual({ branchCode: branch, registration,
-      destinationBranchCode: "02", startDate: "2026-12-28", endDate: "2026-12-30" });
+    expect((await previewed).request().postDataJSON()).toEqual({
+      branchCode: branch,
+      registration,
+      destinationBranchCode: "02",
+      startDate: "2026-12-28",
+      endDate: "2026-12-30",
+    });
 
     const dismiss = drawer.getByRole("button", { name: "Confirmar desligamento", exact: true });
     await expect(dismiss).toBeDisabled();
@@ -166,8 +201,18 @@ test("employee editor validates a new person, saves exactly what was chosen and 
   await page.goto("/escala");
   const headers = { origin: new URL(page.url()).origin };
   const input = newInput(`E2E-EDITOR-${Date.now().toString(36)}`, "Editor sintético", "2026-12", 42);
-  input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "editor-person", registration: "E-1",
-    name: "Pessoa sintética do editor", sector: "Loja", role: "Função", activeFrom: "2020-01-01", sex: "F" }];
+  input.employees = [
+    {
+      ...newEmployee(42, input.shifts[0].id),
+      id: "editor-person",
+      registration: "E-1",
+      name: "Pessoa sintética do editor",
+      sector: "Loja",
+      role: "Função",
+      activeFrom: "2020-01-01",
+      sex: "F",
+    },
+  ];
   const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   const read = async () => responseWorkspace(await page.request.get(`/api/escalas?id=${workspace.id}`));
   const saves: unknown[] = [];
@@ -209,8 +254,17 @@ test("employee editor validates a new person, saves exactly what was chosen and 
     await expect(form).toHaveCount(0);
     await expect.poll(async () => (await read()).input.employees.length).toBe(2);
     const added = (await read()).input.employees.find(person => person.registration === "E-2");
-    expect(added).toMatchObject({ name: "Pessoa incluída", sector: "Frente", role: "Caixa", activeFrom: "2021-03-02", sex: "F",
-      weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL", allowTwoConsecutiveSundays: true, offPattern: "CONSECUTIVE" });
+    expect(added).toMatchObject({
+      name: "Pessoa incluída",
+      sector: "Frente",
+      role: "Caixa",
+      activeFrom: "2021-03-02",
+      sex: "F",
+      weeklyHours: 40,
+      weeklyHoursMode: "INDIVIDUAL",
+      allowTwoConsecutiveSundays: true,
+      offPattern: "CONSECUTIVE",
+    });
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     const revision = (await read()).revision;
     const sent = saves.length;
@@ -233,16 +287,61 @@ test("manual absences and approved enrollment keep their answers in the draft", 
   await page.goto("/escala");
   const headers = { origin: new URL(page.url()).origin };
   const input = newInput(`E2E-AF-${Date.now().toString(36)}`, "Modelos sintéticos", "2026-12", 40);
-  input.shifts = [{ id: "day", name: "Diurno aprovado", segments: [{ kind: "WORK", start: 480, end: 720 }, { kind: "BREAK", start: 720, end: 780 }, { kind: "WORK", start: 780, end: 1020 }] }];
-  input.employees = [{ ...newEmployee(40, "day"), id: "model-person", registration: "0001", name: "Pessoa modelo", sector: "Loja", role: "Operador", activeFrom: "2020-01-01", sex: "F", scheduleMode: "TIMED" }];
-  input.policy = { ...input.policy, source: "Referência sintética E2E", reviewed: true, reviewedBy: "Conferência administrativa E2E", holidayDates: [], closedDates: [] };
-  const approval = await page.request.post("/api/escalas/approved-policy", { headers, data: { action: "APPROVE", input, origin: null,
-    selectedSeedAssignments: [], regimeModelSelections: [{ id: "regime-model-person", label: "Regime do caixa", employeeId: "model-person" }] } });
+  input.shifts = [
+    {
+      id: "day",
+      name: "Diurno aprovado",
+      segments: [
+        { kind: "WORK", start: 480, end: 720 },
+        { kind: "BREAK", start: 720, end: 780 },
+        { kind: "WORK", start: 780, end: 1020 },
+      ],
+    },
+  ];
+  input.employees = [
+    {
+      ...newEmployee(40, "day"),
+      id: "model-person",
+      registration: "0001",
+      name: "Pessoa modelo",
+      sector: "Loja",
+      role: "Operador",
+      activeFrom: "2020-01-01",
+      sex: "F",
+      scheduleMode: "TIMED",
+    },
+  ];
+  input.policy = {
+    ...input.policy,
+    source: "Referência sintética E2E",
+    reviewed: true,
+    reviewedBy: "Conferência administrativa E2E",
+    holidayDates: [],
+    closedDates: [],
+  };
+  const approval = await page.request.post("/api/escalas/approved-policy", {
+    headers,
+    data: {
+      action: "APPROVE",
+      input,
+      origin: null,
+      selectedSeedAssignments: [],
+      regimeModelSelections: [{ id: "regime-model-person", label: "Regime do caixa", employeeId: "model-person" }],
+    },
+  });
   expect(approval.status()).toBe(201);
-  const { policy } = await approval.json() as { policy: { id: string } };
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE_APPROVED", approvedPolicyVersionId: policy.id } }), 201);
-  const action = (name: string) => page.waitForResponse(response => response.request().method() === "POST"
-    && new URL(response.url()).pathname === escalaCommandUrl(name) && response.request().postDataJSON()?.action === name);
+  const { policy } = (await approval.json()) as { policy: { id: string } };
+  const workspace = await responseWorkspace(
+    await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE_APPROVED", approvedPolicyVersionId: policy.id } }),
+    201,
+  );
+  const action = (name: string) =>
+    page.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === escalaCommandUrl(name) &&
+        response.request().postDataJSON()?.action === name,
+    );
   try {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);
@@ -272,7 +371,13 @@ test("manual absences and approved enrollment keep their answers in the draft", 
     await submit.click();
     const enrolledResponse = await enrolled;
     expect(enrolledResponse.status()).toBe(200);
-    expect(enrolledResponse.request().postDataJSON()).toMatchObject({ regimeModelId: "regime-model-person", name: "Pessoa matriculada", registration: "0002", sex: "F", activeFrom: "2026-12-01" });
+    expect(enrolledResponse.request().postDataJSON()).toMatchObject({
+      regimeModelId: "regime-model-person",
+      name: "Pessoa matriculada",
+      registration: "0002",
+      sex: "F",
+      activeFrom: "2026-12-01",
+    });
     await expect(page.getByRole("button", { name: "Editar Pessoa matriculada", exact: true })).toBeVisible();
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
 
@@ -280,7 +385,7 @@ test("manual absences and approved enrollment keep their answers in the draft", 
     // The panel is rebuilt, closed, for every saved revision.
     const openAbsences = async () => {
       await expect(page.locator('[data-state="saved"]')).toBeVisible();
-      if (!await absences.evaluate(element => (element as HTMLDetailsElement).open)) await absences.locator(":scope > summary").click();
+      if (!(await absences.evaluate(element => (element as HTMLDetailsElement).open))) await absences.locator(":scope > summary").click();
     };
     await openAbsences();
     const save = page.getByRole("button", { name: "Salvar afastamento", exact: true });
@@ -304,8 +409,13 @@ test("manual absences and approved enrollment keep their answers in the draft", 
     await absences.getByLabel("Último dia do afastamento", { exact: true }).fill("2026-12-12");
     sent = action("UPDATE_ABSENCE");
     await absences.getByRole("button", { name: "Salvar alteração do afastamento", exact: true }).click();
-    expect((await sent).request().postDataJSON()).toMatchObject({ employeeId: "model-person", startDate: "2026-12-10", endDate: "2026-12-12",
-      previousStartDate: "2026-12-10", previousEndDate: "2026-12-11" });
+    expect((await sent).request().postDataJSON()).toMatchObject({
+      employeeId: "model-person",
+      startDate: "2026-12-10",
+      endDate: "2026-12-12",
+      previousStartDate: "2026-12-10",
+      previousEndDate: "2026-12-11",
+    });
     await openAbsences();
     await expect(absences.getByText("10/12/2026 a 12/12/2026", { exact: false })).toBeVisible();
 

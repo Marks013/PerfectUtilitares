@@ -6,14 +6,26 @@ import { pathToFileURL } from "node:url";
 import { releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
 
 const steps = ["security:containers", "quality:code", "test:e2e:isolated"];
-const codeChecks = ["prisma:validate", "contract:check", "typecheck", "format:check", "lint", "test:ops", "test:coverage", "quality:dead-code", "quality:module-size", "quality:route-tests"];
+const codeChecks = [
+  "prisma:validate",
+  "contract:check",
+  "typecheck",
+  "format:check",
+  "lint",
+  "test:ops",
+  "test:coverage",
+  "quality:dead-code",
+  "quality:module-size",
+  "quality:route-tests",
+];
 const maxAgeMs = 24 * 60 * 60 * 1000;
 const digest = value => createHash("sha256").update(value).digest("hex");
-const protectedSource = file => /(^|\/)\.env(?:[./]|$)|\.(pem|key|pfx|p12)$/i.test(file)
-  || /^(web\/)?(storage|data|test-results|playwright-report)\//.test(file);
+const protectedSource = file =>
+  /(^|\/)\.env(?:[./]|$)|\.(pem|key|pfx|p12)$/i.test(file) || /^(web\/)?(storage|data|test-results|playwright-report)\//.test(file);
 
 function trackedLinkIdentity(root, file, tracked) {
-  const chain = [], seen = new Set();
+  const chain = [],
+    seen = new Set();
   let current = path.resolve(root, file);
   const relativePath = absolute => {
     const relative = path.relative(root, absolute).split(path.sep).join("/");
@@ -53,8 +65,7 @@ function trackedLinkIdentity(root, file, tracked) {
 }
 
 function execute(command, args, { cwd, env, capture = false } = {}) {
-  const result = spawnSync(command, args, { cwd, env, encoding: "utf8",
-    stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit" });
+  const result = spawnSync(command, args, { cwd, env, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit" });
   if (result.error || result.status !== 0) throw new Error(`Release quality: ${command} falhou.`);
   return capture ? result.stdout.trim() : "";
 }
@@ -63,9 +74,11 @@ export function qualityProfile(env = process.env, args = []) {
   if (args.length) throw new Error("Quality completo não aceita argumentos adicionais.");
   const forbidden = Object.keys(env).filter(key => {
     if (!env[key] || env[key] === "false" || env[key] === "0") return false;
-    return /^(VITEST_|PW_TEST_|PLAYWRIGHT_(GREP|TEST|SHARD|PROJECT)|NODE_OPTIONS$)/i.test(key)
-      || /^npm_config_(ignore_scripts|dry_run|if_present|workspace|workspaces|include_workspace_root|global)$/i.test(key)
-      || /^(E2E_PRODUCTION|E2E_STANDALONE_DIR|E2E_EXTERNAL_URL)$/i.test(key);
+    return (
+      /^(VITEST_|PW_TEST_|PLAYWRIGHT_(GREP|TEST|SHARD|PROJECT)|NODE_OPTIONS$)/i.test(key) ||
+      /^npm_config_(ignore_scripts|dry_run|if_present|workspace|workspaces|include_workspace_root|global)$/i.test(key) ||
+      /^(E2E_PRODUCTION|E2E_STANDALONE_DIR|E2E_EXTERNAL_URL)$/i.test(key)
+    );
   });
   if (forbidden.length) throw new Error(`Perfil de quality limitado ou externo: ${forbidden.sort().join(", ")}`);
   const officeImage = env.E2E_PDF_OFFICE_SANDBOX_IMAGE;
@@ -77,9 +90,11 @@ export function qualityProfile(env = process.env, args = []) {
   return {
     mode: "complete-isolated-development-v2",
     isolatedPostgres: digest(releasePg),
-    privateCsv: Boolean(env.E2E_REAL_CSV_PATH), privateAbsences: Boolean(env.E2E_REAL_ABSENCES_PATH),
+    privateCsv: Boolean(env.E2E_REAL_CSV_PATH),
+    privateAbsences: Boolean(env.E2E_REAL_ABSENCES_PATH),
     privatePdf: Boolean(env.PDF_REGRESSION_SOURCE),
-    ci: Boolean(env.CI), events: env.EVENTS_ENABLED === "true",
+    ci: Boolean(env.CI),
+    events: env.EVENTS_ENABLED === "true",
     solverImage: digest(env.E2E_ESCALAS_SOLVER_IMAGE ?? "web-escalas-solver"),
     pdfWorkerImage: digest(env.E2E_PDF_WORKER_IMAGE.trim()),
     officeSandboxImage: digest(officeImage),
@@ -93,11 +108,13 @@ export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = exe
     throw new Error(`Quality exige Node ${requiredNode} (web/.nvmrc); Node atual ${process.versions.node}. Selecione a versão nesta sessão.`);
   }
   const scripts = JSON.parse(readFileSync(path.join(cwd, "package.json"), "utf8")).scripts;
-  if (scripts.quality !== "node scripts/release-quality.mjs"
-    || scripts["security:containers"] !== "node scripts/audit-container-images.mjs"
-    || scripts["quality:code"] !== codeChecks.map(name => `npm run ${name}`).join(" && ")
-    || scripts["test:e2e:isolated"] !== "node scripts/run-isolated-e2e.mjs"
-    || scripts["test:coverage"] !== "vitest run --coverage") {
+  if (
+    scripts.quality !== "node scripts/release-quality.mjs" ||
+    scripts["security:containers"] !== "node scripts/audit-container-images.mjs" ||
+    scripts["quality:code"] !== codeChecks.map(name => `npm run ${name}`).join(" && ") ||
+    scripts["test:e2e:isolated"] !== "node scripts/run-isolated-e2e.mjs" ||
+    scripts["test:coverage"] !== "vitest run --coverage"
+  ) {
     throw new Error("Definição canônica de quality alterada ou filtrada; revise o gate antes do release.");
   }
   const root = path.resolve(run("git", ["rev-parse", "--show-toplevel"], { cwd, env, capture: true }));
@@ -105,8 +122,7 @@ export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = exe
   if (status) throw new Error("Quality exige checkout limpo no commit final, sem alterações locais ou arquivos de fonte não rastreados.");
   const names = run("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root, env, capture: true });
   const tracked = new Set(run("git", ["ls-files", "--cached", "-z"], { cwd: root, env, capture: true }).split("\0").filter(Boolean));
-  const files = [...new Set([...names.split("\0").filter(Boolean),
-    ...["AGENTS.md"].filter(file => existsSync(path.join(root, file)))])].sort();
+  const files = [...new Set([...names.split("\0").filter(Boolean), ...["AGENTS.md"].filter(file => existsSync(path.join(root, file)))])].sort();
   const hash = createHash("sha256");
   let count = 0;
   for (const file of files) {
@@ -115,8 +131,12 @@ export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = exe
     const absolute = path.resolve(root, file);
     if (!absolute.startsWith(root + path.sep)) throw new Error("Caminho de fonte inválido.");
     let stat;
-    try { stat = lstatSync(absolute); }
-    catch (error) { if (error.code === "ENOENT") continue; throw error; }
+    try {
+      stat = lstatSync(absolute);
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
     if (stat.isSymbolicLink()) {
       hash.update(JSON.stringify([file, ...trackedLinkIdentity(root, file, tracked)]));
       count++;
@@ -130,9 +150,22 @@ export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = exe
   const installedLock = path.join(cwd, "node_modules", ".package-lock.json");
   const revision = run("git", ["rev-parse", "HEAD"], { cwd: root, env, capture: true });
   if (!/^[a-f0-9]{40}$/.test(revision ?? "")) throw new Error("Release commit could not be verified.");
-  return { contentHash: hash.digest("hex"), fileCount: count, revision,
-    runtimeHash: digest(JSON.stringify({ node: process.versions, platform: process.platform, arch: process.arch, npm,
-      installedLock: existsSync(installedLock) ? digest(readFileSync(installedLock)) : null, profile })), profile };
+  return {
+    contentHash: hash.digest("hex"),
+    fileCount: count,
+    revision,
+    runtimeHash: digest(
+      JSON.stringify({
+        node: process.versions,
+        platform: process.platform,
+        arch: process.arch,
+        npm,
+        installedLock: existsSync(installedLock) ? digest(readFileSync(installedLock)) : null,
+        profile,
+      }),
+    ),
+    profile,
+  };
 }
 
 function receiptPath(cwd, env, run) {
@@ -142,10 +175,15 @@ function receiptPath(cwd, env, run) {
 export function assertReleaseQuality({ cwd = process.cwd(), env = process.env, run = execute, now = Date.now } = {}) {
   const receipt = JSON.parse(readFileSync(receiptPath(cwd, env, run), "utf8"));
   const snapshot = sourceSnapshot(cwd, env, run);
-  if (receipt.version !== 1 || receipt.status !== "PASSED"
-    || !Number.isFinite(receipt.completedAt) || receipt.completedAt > now() || now() - receipt.completedAt > maxAgeMs
-    || JSON.stringify(receipt.steps) !== JSON.stringify(steps.map(name => ({ name, exit: 0 })))
-    || JSON.stringify(receipt.snapshot) !== JSON.stringify(snapshot)) {
+  if (
+    receipt.version !== 1 ||
+    receipt.status !== "PASSED" ||
+    !Number.isFinite(receipt.completedAt) ||
+    receipt.completedAt > now() ||
+    now() - receipt.completedAt > maxAgeMs ||
+    JSON.stringify(receipt.steps) !== JSON.stringify(steps.map(name => ({ name, exit: 0 }))) ||
+    JSON.stringify(receipt.snapshot) !== JSON.stringify(snapshot)
+  ) {
     throw new Error("Quality completo ausente, expirado ou incompatível com a fonte/runtime atual. Execute npm run quality antes do release.");
   }
   return snapshot;
@@ -156,8 +194,7 @@ export function runReleaseQuality({ cwd = process.cwd(), env = process.env, run 
   rmSync(file, { force: true }); // A failed or filtered rerun never leaves an old approval.
   qualityProfile(env, args);
   const before = sourceSnapshot(cwd, env, run);
-  const checkEnv = { ...env, SOURCE_REVISION: before.revision,
-    DATABASE_URL: releaseTestDatabaseUrl(releaseTestDatabase(env, inspectPostgres)).toString() };
+  const checkEnv = { ...env, SOURCE_REVISION: before.revision, DATABASE_URL: releaseTestDatabaseUrl(releaseTestDatabase(env, inspectPostgres)).toString() };
   const completed = [];
   for (const name of steps) {
     const targets = name === "security:containers" ? ["--", env.E2E_PDF_OFFICE_SANDBOX_IMAGE] : [];
@@ -168,13 +205,22 @@ export function runReleaseQuality({ cwd = process.cwd(), env = process.env, run 
   if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error("Fonte/runtime mudou durante o quality; nenhum comprovante emitido.");
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temporary, JSON.stringify({ version: 1, status: "PASSED", completedAt: now(), steps: completed, snapshot: after }) + "\n", { mode: 0o600, flag: "wx" });
+    writeFileSync(temporary, JSON.stringify({ version: 1, status: "PASSED", completedAt: now(), steps: completed, snapshot: after }) + "\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
     renameSync(temporary, file);
-  } finally { rmSync(temporary, { force: true }); }
+  } finally {
+    rmSync(temporary, { force: true });
+  }
   console.log("Quality completo aprovado; comprovante local vinculado à fonte/runtime, válido por 24 horas.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { runReleaseQuality({ args: process.argv.slice(2) }); }
-  catch (error) { console.error(error instanceof Error ? error.message : "Release quality falhou."); process.exitCode = 1; }
+  try {
+    runReleaseQuality({ args: process.argv.slice(2) });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Release quality falhou.");
+    process.exitCode = 1;
+  }
 }

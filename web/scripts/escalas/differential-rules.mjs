@@ -3,14 +3,7 @@
  * diferenças conhecidas e contagem do teste diferencial. Ver verify-differential.mjs.
  */
 
-const UNAVAILABLE = [
-  "CLOSED_DATE",
-  "ABSENCE_OCCUPIED",
-  "HOLIDAY_OCCUPIED",
-  "OFF_OCCUPIED",
-  "HOLIDAY_CLOSURE",
-  "PRESERVACAO_ABSENCE_CHANGED",
-];
+const UNAVAILABLE = ["CLOSED_DATE", "ABSENCE_OCCUPIED", "HOLIDAY_OCCUPIED", "OFF_OCCUPIED", "HOLIDAY_CLOSURE", "PRESERVACAO_ABSENCE_CHANGED"];
 const STRUCTURE = ["PRESERVACAO_ABSENCE_CHANGED", "HOLIDAY_INVALID", "HOLIDAY_CLOSURE", "CLOSED_DATE", "SCHEDULE_MODE", "DAY_PENDING"];
 const WEEK_COUNT = ["FIVE_BY_TWO"];
 
@@ -123,8 +116,7 @@ const KNOWN_DIFFERENCES = {
     found.warnings.includes("HOLIDAY_WEEK") &&
     solverStricter(found, "SEMANA_DIAS_TRABALHO", "SEMANA_FOLGAS", "SEMANA_CARGA_EXATA", "SEMANA_CORTADA_FOLGAS"),
   // Três folgas na virada do mês: o período mensal corta a semana no dia 1 só para o verificador.
-  TRES_FOLGAS_NA_VIRADA_DO_MES: found =>
-    found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
+  TRES_FOLGAS_NA_VIRADA_DO_MES: found => found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
   // Fora de simulação (o aplicativo sempre envia simulação), o modelo descarta o turno que o verificador só avisa.
   COMPENSACAO_FORA_DE_SIMULACAO: found =>
     !found.record.input.simulation && found.warnings.includes("COMPENSATION_REQUIRED") && solverStricter(found, "TURNO_COMPENSACAO"),
@@ -152,8 +144,7 @@ function add(tally, kind, record, roster, codes, detail) {
   if (group) {
     group.count++;
     if (group.seeds.length < 20 && !group.seeds.includes(record.seed)) group.seeds.push(record.seed);
-  } else
-    tally.groups.set(key, { kind, detail, solverOk: roster.accepted, rules: roster.rules, codes, count: 1, seeds: [record.seed], source: roster.source });
+  } else tally.groups.set(key, { kind, detail, solverOk: roster.accepted, rules: roster.rules, codes, count: 1, seeds: [record.seed], source: roster.source });
 }
 
 export function compareRoster(tally, record, roster, found, warnings) {

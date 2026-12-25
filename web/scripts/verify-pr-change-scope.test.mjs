@@ -10,7 +10,8 @@ const change = (status, path, previousPath = null) => ({ status, path, previousP
 
 test("parses NUL-delimited git changes including renamed paths", () => {
   assert.deepEqual(parseNameStatusZ("M\0web/src/lib/solver.ts\0R100\0docs/old.md\0docs/new.md\0"), [
-    change("M", "web/src/lib/solver.ts"), change("R100", "docs/new.md", "docs/old.md"),
+    change("M", "web/src/lib/solver.ts"),
+    change("R100", "docs/new.md", "docs/old.md"),
   ]);
   assert.deepEqual(parseNameStatusZ(""), []);
   assert.deepEqual(parseNameStatusZ("M\0web/src/app/api/escalas/[id]/route.ts\0"), [change("M", "web/src/app/api/escalas/[id]/route.ts")]);
@@ -19,9 +20,11 @@ test("parses NUL-delimited git changes including renamed paths", () => {
 });
 
 test("regression: test-only PR cannot erase previously approved runtime and documentation", () => {
-  const changes = [change("A", "web/src/lib/escalas/publication-gates.test.tsx"),
+  const changes = [
+    change("A", "web/src/lib/escalas/publication-gates.test.tsx"),
     change("D", "docs/operations/M1-baseline-and-protection.md"),
-    change("M", "web/src/lib/escalas/validation-time.ts")];
+    change("M", "web/src/lib/escalas/validation-time.ts"),
+  ];
   const problems = auditPullRequest({ title: "test(M4): publication gates", body: "Only tests", changes });
   assert.equal(problems.length, 2);
   assert.match(problems.join(" "), /Undeclared file removal/);
@@ -37,15 +40,22 @@ test("explicitly documented, exact deletion is allowed outside test-only PRs", (
 
 test("undeclared renames, stale declarations and wildcard authorization fail closed", () => {
   assert.match(auditPullRequest({ title: "refactor: move", changes: [change("R098", "docs/new.md", "docs/old.md")] }).join(" "), /docs\/old.md/);
-  assert.match(auditPullRequest({ title: "docs: edit", body: "<!-- intentional-deletions:\nold.txt\n-->", changes: [change("M", "README.md")] }).join(" "), /do not match/);
+  assert.match(
+    auditPullRequest({ title: "docs: edit", body: "<!-- intentional-deletions:\nold.txt\n-->", changes: [change("M", "README.md")] }).join(" "),
+    /do not match/,
+  );
   assert.throws(() => declaredDeletions("<!-- intentional-deletions:\nweb/**\n-->"), /literal/);
   assert.throws(() => declaredDeletions("<!-- intentional-deletions:\n../secrets\n-->"), /literal/);
   assert.throws(() => declaredDeletions("<!-- intentional-deletions:\na\na\n-->"), /distinct/);
 });
 
 test("test-only PRs may change tests, fixtures and e2e specs, but not runtime files", () => {
-  const changes = [change("A", "web/src/foo.test.tsx"), change("M", "web/e2e/escala.spec.ts"),
-    change("A", "web/ops/escalas/test_solver.py"), change("A", "web/test/fixtures/synthetic.json")];
+  const changes = [
+    change("A", "web/src/foo.test.tsx"),
+    change("M", "web/e2e/escala.spec.ts"),
+    change("A", "web/ops/escalas/test_solver.py"),
+    change("A", "web/test/fixtures/synthetic.json"),
+  ];
   assert.deepEqual(auditPullRequest({ title: "test(escalas): add regression", changes }), []);
   assert.deepEqual(auditPullRequest({ title: "ci: update coverage", changes: [change("M", "web/src/runtime.ts")] }), []);
   assert.equal(isTestArtifact("web/src/lib/escalas/solver.py"), false);
@@ -54,10 +64,18 @@ test("test-only PRs may change tests, fixtures and e2e specs, but not runtime fi
 
 test("checks the actual synthetic PR merge tree, not merely the proposed commit title", () => {
   const root = mkdtempSync(join(tmpdir(), "pu-guard-"));
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", env: {
-    ...process.env, GIT_AUTHOR_NAME: "CI", GIT_AUTHOR_EMAIL: "ci@example.test",
-    GIT_COMMITTER_NAME: "CI", GIT_COMMITTER_EMAIL: "ci@example.test",
-  } }).trim();
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "CI",
+        GIT_AUTHOR_EMAIL: "ci@example.test",
+        GIT_COMMITTER_NAME: "CI",
+        GIT_COMMITTER_EMAIL: "ci@example.test",
+      },
+    }).trim();
   try {
     git("init", "-b", "main");
     mkdirSync(join(root, "web/src/lib"), { recursive: true });
@@ -73,8 +91,7 @@ test("checks the actual synthetic PR merge tree, not merely the proposed commit 
     git("switch", "main");
     git("merge", "--no-ff", "test-only-pr", "-m", "synthetic PR merge");
     const eventPath = join(root, "event.json");
-    writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: base },
-      title: "test(escalas): publication only", body: "Only a test file" } }));
+    writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: base }, title: "test(escalas): publication only", body: "Only a test file" } }));
     const result = checkCurrentPullRequest({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventPath }, root);
     assert.equal(result.changes, 2);
     assert.equal(result.problems.length, 2);

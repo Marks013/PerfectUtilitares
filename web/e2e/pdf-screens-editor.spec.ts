@@ -1,7 +1,17 @@
 import { expect, test, type Page } from "./fixtures";
 import {
-  clearPdfWork, download, gate, jobBody, mockPdfApi, openPdfScreen, outputArtifact, type PdfCall,
-  pdfUpload, recordDownloads, reportHalfUpload, textUpload,
+  clearPdfWork,
+  download,
+  gate,
+  jobBody,
+  mockPdfApi,
+  openPdfScreen,
+  outputArtifact,
+  type PdfCall,
+  pdfUpload,
+  recordDownloads,
+  reportHalfUpload,
+  textUpload,
 } from "./pdf-screens-support";
 
 const input = (page: Page) => page.getByLabel("Selecionar um arquivo PDF");
@@ -36,7 +46,7 @@ test("Editor: valida o arquivo, envia, salva os elementos, conclui e baixa", asy
   const finish = gate();
   let queued = false;
   const keep = draft("edit");
-  const api = await mockPdfApi(page, async (call) => {
+  const api = await mockPdfApi(page, async call => {
     if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("edit", "DRAFT") };
     if (call.path === "/edit/files") {
       await upload.closed;
@@ -105,7 +115,7 @@ test("Editor: valida o arquivo, envia, salva os elementos, conclui e baixa", asy
   const pageId = expect.any(String);
   expect(saved.manifest).toEqual({
     version: 1,
-    pages: [1, 2].map((sourcePage) => ({ id: pageId, artifactId: "in", sourcePage, rotation: 0 })),
+    pages: [1, 2].map(sourcePage => ({ id: pageId, artifactId: "in", sourcePage, rotation: 0 })),
   });
   const point = { x: expect.any(Number), y: expect.any(Number) };
   expect(saved.annotations).toEqual([
@@ -148,11 +158,13 @@ test("Anotar: reabre o rascunho salvo e recusa um trabalho expirado", async ({ p
     if (path === "/kept/inputs/in") return { contentType: "application/pdf", body: source.buffer };
     if (path === "/gone") return { json: jobBody("gone", "EXPIRED", { operation: "ANNOTATE" }) };
     await held.closed;
-    return { json: jobBody("kept", "DRAFT", {
-      operation: "ANNOTATE",
-      artifacts: [{ id: "in", kind: "INPUT", originalName: "salvo.pdf" }],
-      options: { annotations: [annotation], manifest: { version: 1, pages: [{ id: "p1", artifactId: "in", sourcePage: 1, rotation: 0 }] } },
-    }) };
+    return {
+      json: jobBody("kept", "DRAFT", {
+        operation: "ANNOTATE",
+        artifacts: [{ id: "in", kind: "INPUT", originalName: "salvo.pdf" }],
+        options: { annotations: [annotation], manifest: { version: 1, pages: [{ id: "p1", artifactId: "in", sourcePage: 1, rotation: 0 }] } },
+      }),
+    };
   });
   await page.goto("/pdf/anotar?job=kept");
   await expect(page.getByText("Reabrindo edição")).toBeVisible({ timeout: 30_000 });
@@ -191,7 +203,7 @@ test("Editor: limpar com o envio pendente descarta o rascunho e ignora a respost
 test("Editor: continua salvando depois que a consulta antes de concluir falha", async ({ page }) => {
   let offline = false;
   const keep = draft("edit");
-  const api = await mockPdfApi(page, (call) => {
+  const api = await mockPdfApi(page, call => {
     if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("edit", "DRAFT") };
     if (call.path === "/edit/files") return { status: 201, json: { artifactId: "in" } };
     if (call.method === "GET" && offline) {
@@ -214,21 +226,24 @@ test("Editor: continua salvando depois que a consulta antes de concluir falha", 
 
 test("Editor: ao soltar dois PDFs, abre o primeiro e explica por que o outro ficou de fora", async ({ page }) => {
   const keep = draft("edit");
-  const api = await mockPdfApi(page, (call) => {
+  const api = await mockPdfApi(page, call => {
     if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("edit", "DRAFT") };
     if (call.path === "/edit/files") return { status: 201, json: { artifactId: "in" } };
     return keep(call);
   });
   await openPdfScreen(page, "/pdf/editar");
   const files = [await pdfUpload("primeiro.pdf"), await pdfUpload("segundo.pdf")];
-  const dataTransfer = await page.evaluateHandle((items) => {
-    const transfer = new DataTransfer();
-    for (const item of items) transfer.items.add(new File([Uint8Array.from(item.bytes)], item.name, { type: "application/pdf" }));
-    return transfer;
-  }, files.map((file) => ({ name: file.name, bytes: [...file.buffer] })));
+  const dataTransfer = await page.evaluateHandle(
+    items => {
+      const transfer = new DataTransfer();
+      for (const item of items) transfer.items.add(new File([Uint8Array.from(item.bytes)], item.name, { type: "application/pdf" }));
+      return transfer;
+    },
+    files.map(file => ({ name: file.name, bytes: [...file.buffer] })),
+  );
   await page.locator('[data-testid="pdf-editor-dropzone"]').dispatchEvent("drop", { dataTransfer });
   await expect(alert(page)).toHaveText("Abra um PDF por vez. Só o primeiro foi aberto.");
   await ready(page);
   await expect(page.locator('[data-testid="pdf-editor-pages__title"]')).toContainText("primeiro.pdf");
-  expect(api.sent("POST", "/edit/files").map((call) => call.headers["x-file-name"])).toEqual(["primeiro.pdf"]);
+  expect(api.sent("POST", "/edit/files").map(call => call.headers["x-file-name"])).toEqual(["primeiro.pdf"]);
 });

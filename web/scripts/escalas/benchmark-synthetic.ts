@@ -43,24 +43,41 @@ export function syntheticInput(scenario: Scenario) {
   input.policy.calendarMode = "MANUAL";
   input.policy.holidayDates = [];
   input.policy.closedDates = [];
-  input.shifts = [{ id: "reference", name: "Synthetic 44h reference", segments: [
-    { start: 420, end: 660, kind: "WORK" }, { start: 660, end: 780, kind: "BREAK" },
-    { start: 780, end: 1068, kind: "WORK" },
-  ] }];
+  input.shifts = [
+    {
+      id: "reference",
+      name: "Synthetic 44h reference",
+      segments: [
+        { start: 420, end: 660, kind: "WORK" },
+        { start: 660, end: 780, kind: "BREAK" },
+        { start: 780, end: 1068, kind: "WORK" },
+      ],
+    },
+  ];
   input.employees = Array.from({ length: scenario.people }, (_, index) => {
     const leader = index % 12 === 0;
     const untimed = Boolean(scenario.untimedLeaders && leader);
     return {
       ...newEmployee(42, untimed ? undefined : "reference"),
-      id: `person-${index}`, registration: String(index), name: `Synthetic person ${index}`,
+      id: `person-${index}`,
+      registration: String(index),
+      name: `Synthetic person ${index}`,
       sector: `Sector ${Math.floor(index / 12) + 1}`,
       role: untimed && index === 0 ? "Gerente" : leader ? "Encarregado" : "Repositor",
-      activeFrom: "", scheduleMode: untimed ? "UNTIMED" as const : "TIMED" as const,
+      activeFrom: "",
+      scheduleMode: untimed ? ("UNTIMED" as const) : ("TIMED" as const),
       // Untimed leaders are DUTY/OFF without an invented imported clock.
-      ...(untimed ? {} : { sourceSchedule: {
-        report: "FPRE136" as const, code: "SYNTHETIC", description: "Synthetic imported reference",
-        weekday: "07:00-11:00 / 13:00-17:48", saturday: "07:00-11:00 / 00:00-00:00",
-      } }),
+      ...(untimed
+        ? {}
+        : {
+            sourceSchedule: {
+              report: "FPRE136" as const,
+              code: "SYNTHETIC",
+              description: "Synthetic imported reference",
+              weekday: "07:00-11:00 / 13:00-17:48",
+              saturday: "07:00-11:00 / 00:00-00:00",
+            },
+          }),
     };
   });
   return escalaInputSchema.parse(prepareGeneration(input).input);
@@ -68,17 +85,23 @@ export function syntheticInput(scenario: Scenario) {
 
 function operationalMetrics(input: EscalaInput, baseline: EscalaInput) {
   const entries = new Map(input.assignments.map(item => [`${item.employeeId}\0${item.date}`, item]));
-  let collectiveRestDays = 0, leaderMissingDays = 0;
+  let collectiveRestDays = 0,
+    leaderMissingDays = 0;
   for (const sector of new Set(input.employees.map(person => person.sector))) {
     const people = input.employees.filter(person => person.sector === sector && person.planningEnabled !== false);
     const leaders = people.filter(person => /ENCARREGAD|^ENC[. ]|GERENTE/i.test(person.role));
     for (const day of dateRange(input.startDate, input.endDate)) {
       if (input.policy.closedDates.includes(day)) continue;
-      const available = people.filter(person => (!person.activeFrom || person.activeFrom <= day)
-        && (!person.activeUntil || person.activeUntil >= day) && entries.get(`${person.id}\0${day}`)?.kind !== "ABSENCE");
+      const available = people.filter(
+        person =>
+          (!person.activeFrom || person.activeFrom <= day) &&
+          (!person.activeUntil || person.activeUntil >= day) &&
+          entries.get(`${person.id}\0${day}`)?.kind !== "ABSENCE",
+      );
       if (available.length >= 2 && available.every(person => entries.get(`${person.id}\0${day}`)?.kind === "OFF")) collectiveRestDays++;
       const availableLeaders = leaders.filter(person => entries.get(`${person.id}\0${day}`)?.kind !== "ABSENCE");
-      if (availableLeaders.length && availableLeaders.every(person => !["WORK", "DUTY"].includes(entries.get(`${person.id}\0${day}`)?.kind || ""))) leaderMissingDays++;
+      if (availableLeaders.length && availableLeaders.every(person => !["WORK", "DUTY"].includes(entries.get(`${person.id}\0${day}`)?.kind || "")))
+        leaderMissingDays++;
     }
   }
   const original = new Map(baseline.assignments.map(item => [`${item.employeeId}\0${item.date}`, item]));
@@ -87,8 +110,7 @@ function operationalMetrics(input: EscalaInput, baseline: EscalaInput) {
     return previous && (previous.kind !== item.kind || previous.shiftId !== item.shiftId);
   });
   const sunday = sundaySectorVariation(sundaySectorObservations(input));
-  return { collectiveRestDays, leaderMissingDays, changedDays: changed.length,
-    changedPeople: new Set(changed.map(item => item.employeeId)).size, ...sunday };
+  return { collectiveRestDays, leaderMissingDays, changedDays: changed.length, changedPeople: new Set(changed.map(item => item.employeeId)).size, ...sunday };
 }
 
 async function main() {
@@ -101,8 +123,15 @@ async function main() {
     throw new Error("BENCHMARK_VARIANT_FAILED");
   const image = JSON.parse(capture(["image", "inspect", process.env.ESCALAS_BENCHMARK_IMAGE || "web-escalas-solver:latest"]))[0].Id as string;
   const snapshots = { baseline: sourceSnapshot(BASELINE_REVISION), corrected: sourceSnapshot() };
-  const observations: { scenario: string; variant: Variant; seconds: number; rss: number; shortage: number | null;
-    comparableOffSpread: number; sectorDaysWithoutKnownService: number }[] = [];
+  const observations: {
+    scenario: string;
+    variant: Variant;
+    seconds: number;
+    rss: number;
+    shortage: number | null;
+    comparableOffSpread: number;
+    sectorDaysWithoutKnownService: number;
+  }[] = [];
   for (const scenario of selected) {
     const input = syntheticInput(scenario);
     let comparison: EscalaInput | undefined;
@@ -116,11 +145,42 @@ async function main() {
         const linearization = variant === "linearization1" ? 1 : 0;
         const symmetry = variant === "symmetry1" ? 1 : 0;
         activeContainer = "escalas-benchmark-" + randomUUID();
-        const output = capture(["run", "--rm", "--pull=never", "--name", activeContainer, "--read-only", "--network", "none",
-          "--cpus", String(workers), "--memory", "1536m", "--pids-limit", "96", "--env", "PYTHONDONTWRITEBYTECODE=1",
-          "--env", `ESCALAS_SOLVER_WORKERS=${workers}`, "--env", `ESCALAS_SOLVER_LINEARIZATION=${linearization}`,
-          "--env", `ESCALAS_SOLVER_SYMMETRY=${symmetry}`, "--workdir", "/app", "--entrypoint", "python", "-i", image,
-          "-B", "-c", benchmarkPython], JSON.stringify({ ...snapshot, input }));
+        const output = capture(
+          [
+            "run",
+            "--rm",
+            "--pull=never",
+            "--name",
+            activeContainer,
+            "--read-only",
+            "--network",
+            "none",
+            "--cpus",
+            String(workers),
+            "--memory",
+            "1536m",
+            "--pids-limit",
+            "96",
+            "--env",
+            "PYTHONDONTWRITEBYTECODE=1",
+            "--env",
+            `ESCALAS_SOLVER_WORKERS=${workers}`,
+            "--env",
+            `ESCALAS_SOLVER_LINEARIZATION=${linearization}`,
+            "--env",
+            `ESCALAS_SOLVER_SYMMETRY=${symmetry}`,
+            "--workdir",
+            "/app",
+            "--entrypoint",
+            "python",
+            "-i",
+            image,
+            "-B",
+            "-c",
+            benchmarkPython,
+          ],
+          JSON.stringify({ ...snapshot, input }),
+        );
         activeContainer = undefined;
         const solved = JSON.parse(output) as { result: EscalaSolveResult; calls: object[]; maxRssKiB: number };
         const feasible = ["FEASIBLE", "OPTIMAL"].includes(solved.result.status);
@@ -135,38 +195,93 @@ async function main() {
         const deficits = feasible ? independentShortage(proposal) : undefined;
         const errors = validation?.issues.filter(issue => issue.severity === "ERROR").map(issue => issue.code) || [];
         const operational = operationalMetrics(proposal, comparison);
-        observations.push({ scenario: scenario.id, variant, seconds: solved.result.wallTimeSeconds,
-          rss: solved.maxRssKiB, shortage: deficits?.total ?? null,
+        observations.push({
+          scenario: scenario.id,
+          variant,
+          seconds: solved.result.wallTimeSeconds,
+          rss: solved.maxRssKiB,
+          shortage: deficits?.total ?? null,
           comparableOffSpread: operational.comparableOffSpread,
-          sectorDaysWithoutKnownService: operational.sectorDaysWithoutKnownService });
-        console.log(JSON.stringify({ kind: "measurement", scenario: scenario.id, variant, repetition,
-          baselineRevision: BASELINE_REVISION, sourceHash: snapshot.hash, sourceHashes: snapshot.hashes, image,
-          resources: { workers, cpus: workers, memoryMiB: 1536, linearization, symmetry }, hostLoad1m: loadavg()[0],
-          status: solved.result.status, seconds: solved.result.wallTimeSeconds, maxRssKiB: solved.maxRssKiB,
-          calls: solved.calls.length, phases: solved.result.optimization?.phases,
-          shortagePersonMinutes: deficits?.total ?? null, shortageBySector: deficits?.bySector,
-          ...(feasible ? { ...weekendMetrics(proposal), ...operational } : {}),
-          errors: [...new Set(errors)] }));
+          sectorDaysWithoutKnownService: operational.sectorDaysWithoutKnownService,
+        });
+        console.log(
+          JSON.stringify({
+            kind: "measurement",
+            scenario: scenario.id,
+            variant,
+            repetition,
+            baselineRevision: BASELINE_REVISION,
+            sourceHash: snapshot.hash,
+            sourceHashes: snapshot.hashes,
+            image,
+            resources: { workers, cpus: workers, memoryMiB: 1536, linearization, symmetry },
+            hostLoad1m: loadavg()[0],
+            status: solved.result.status,
+            seconds: solved.result.wallTimeSeconds,
+            maxRssKiB: solved.maxRssKiB,
+            calls: solved.calls.length,
+            phases: solved.result.optimization?.phases,
+            shortagePersonMinutes: deficits?.total ?? null,
+            shortageBySector: deficits?.bySector,
+            ...(feasible ? { ...weekendMetrics(proposal), ...operational } : {}),
+            errors: [...new Set(errors)],
+          }),
+        );
         if (errors.length) throw new Error("BENCHMARK_INDEPENDENT_VALIDATION_FAILED");
       }
     }
   }
   if (sourceSnapshot().hash !== snapshots.corrected.hash) throw new Error("BENCHMARK_SOURCE_CHANGED");
-  for (const scenario of selected) for (const variant of requested) {
-    const rows = observations.filter(item => item.scenario === scenario.id && item.variant === variant);
-    console.log(JSON.stringify({ kind: "summary", scenario: scenario.id, variant, samples: rows.length,
-      medianSeconds: quantile(rows.map(item => item.seconds), .5),
-      // Five repetitions cannot support a useful 95th percentile. Keep a maximum for short CI runs.
-      p95Seconds: rows.length >= 20 ? quantile(rows.map(item => item.seconds), .95) : null,
-      maxSeconds: Math.max(...rows.map(item => item.seconds)), tailSampleSufficient: rows.length >= 20,
-      peakRssKiB: Math.max(...rows.map(item => item.rss)),
-      medianShortage: quantile(rows.flatMap(item => item.shortage === null ? [] : [item.shortage]), .5),
-      medianComparableSundayOffSpread: quantile(rows.map(item => item.comparableOffSpread), .5),
-      medianSundaySectorDaysWithoutKnownService: quantile(rows.map(item => item.sectorDaysWithoutKnownService), .5),
-      nonFeasible: rows.filter(item => item.shortage === null).length }));
-  }
+  for (const scenario of selected)
+    for (const variant of requested) {
+      const rows = observations.filter(item => item.scenario === scenario.id && item.variant === variant);
+      console.log(
+        JSON.stringify({
+          kind: "summary",
+          scenario: scenario.id,
+          variant,
+          samples: rows.length,
+          medianSeconds: quantile(
+            rows.map(item => item.seconds),
+            0.5,
+          ),
+          // Five repetitions cannot support a useful 95th percentile. Keep a maximum for short CI runs.
+          p95Seconds:
+            rows.length >= 20
+              ? quantile(
+                  rows.map(item => item.seconds),
+                  0.95,
+                )
+              : null,
+          maxSeconds: Math.max(...rows.map(item => item.seconds)),
+          tailSampleSufficient: rows.length >= 20,
+          peakRssKiB: Math.max(...rows.map(item => item.rss)),
+          medianShortage: quantile(
+            rows.flatMap(item => (item.shortage === null ? [] : [item.shortage])),
+            0.5,
+          ),
+          medianComparableSundayOffSpread: quantile(
+            rows.map(item => item.comparableOffSpread),
+            0.5,
+          ),
+          medianSundaySectorDaysWithoutKnownService: quantile(
+            rows.map(item => item.sectorDaysWithoutKnownService),
+            0.5,
+          ),
+          nonFeasible: rows.filter(item => item.shortage === null).length,
+        }),
+      );
+    }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { cleanup(); process.exit(130); });
-  main().catch(() => { cleanup(); console.error("Synthetic benchmark failed. No production data or services were changed."); process.exitCode = 1; });
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.once(signal, () => {
+      cleanup();
+      process.exit(130);
+    });
+  main().catch(() => {
+    cleanup();
+    console.error("Synthetic benchmark failed. No production data or services were changed.");
+    process.exitCode = 1;
+  });
 }

@@ -10,9 +10,7 @@ test.beforeEach(async ({ page }) => {
   await loginAsAdmin(page);
 });
 
-test("administrative and Jornada writes are observable through subsequent reads", async ({
-  page,
-}) => {
+test("administrative and Jornada writes are observable through subsequent reads", async ({ page }) => {
   // Several routes compile on demand in the isolated development server.
   test.setTimeout(120_000);
   const origin = new URL(page.url()).origin;
@@ -31,9 +29,7 @@ test("administrative and Jornada writes are observable through subsequent reads"
   const tenantListResponse = await page.request.get("/api/admin/tenants");
   expect(tenantListResponse.status()).toBe(200);
   const tenants = await tenantListResponse.json();
-  expect(tenants).toEqual(
-    expect.arrayContaining([expect.objectContaining({ id: tenant.id })]),
-  );
+  expect(tenants).toEqual(expect.arrayContaining([expect.objectContaining({ id: tenant.id })]));
 
   const ruleResponse = await page.request.post("/api/jornada/regras", {
     headers: { origin },
@@ -54,20 +50,13 @@ test("administrative and Jornada writes are observable through subsequent reads"
   const ruleListResponse = await page.request.get("/api/jornada/regras");
   expect(ruleListResponse.status()).toBe(200);
   const rules = await ruleListResponse.json();
-  expect(rules).toEqual(
-    expect.arrayContaining([expect.objectContaining({ id: rule.id })]),
-  );
+  expect(rules).toEqual(expect.arrayContaining([expect.objectContaining({ id: rule.id })]));
 
-  const deleteRuleResponse = await page.request.delete(
-    `/api/jornada/regras/${rule.id}`,
-    { headers: { origin } },
-  );
+  const deleteRuleResponse = await page.request.delete(`/api/jornada/regras/${rule.id}`, { headers: { origin } });
   expect(deleteRuleResponse.status()).toBe(200);
 });
 
-test("a PDF draft persists and is readable through its resource endpoint", async ({
-  page,
-}) => {
+test("a PDF draft persists and is readable through its resource endpoint", async ({ page }) => {
   const origin = new URL(page.url()).origin;
 
   const createResponse = await page.request.post("/api/pdf/jobs", {
@@ -77,17 +66,12 @@ test("a PDF draft persists and is readable through its resource endpoint", async
   expect(createResponse.status()).toBe(201);
   const created = await createResponse.json();
 
-  const readResponse = await page.request.get(
-    `/api/pdf/jobs/${created.job.id}`,
-  );
+  const readResponse = await page.request.get(`/api/pdf/jobs/${created.job.id}`);
   expect(readResponse.status()).toBe(200);
   await expect(readResponse.json()).resolves.toMatchObject({
     job: { id: created.job.id, operation: "MERGE", status: "DRAFT" },
   });
 
-  const deleteResponse = await page.request.delete(
-    `/api/pdf/jobs/${created.job.id}`,
-    { headers: { origin } },
-  );
+  const deleteResponse = await page.request.delete(`/api/pdf/jobs/${created.job.id}`, { headers: { origin } });
   expect(deleteResponse.status()).toBe(204);
 });

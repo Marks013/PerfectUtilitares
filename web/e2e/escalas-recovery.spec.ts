@@ -15,9 +15,41 @@ test.beforeEach(async ({ page }) => {
 async function fixture(page: Page, locked = false) {
   const input = newInput("REC-" + Date.now().toString(36) + (locked ? "-L" : "-C"), "Recuperação sintética", "2026-11", 40);
   if (locked) delete input.planningWeekStartsOn;
-  input.employees = [{ id: "p1", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Repositor", weeklyHours: 40, shiftIds: [input.shifts[0].id], activeFrom: "", offMode: locked ? "FIXED" : "VARIABLE", fixedOffDays: locked ? [2, 6] : [], offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [] }];
+  input.employees = [
+    {
+      id: "p1",
+      registration: "001",
+      name: "Pessoa sintética",
+      sector: "Loja",
+      role: "Repositor",
+      weeklyHours: 40,
+      shiftIds: [input.shifts[0].id],
+      activeFrom: "",
+      offMode: locked ? "FIXED" : "VARIABLE",
+      fixedOffDays: locked ? [2, 6] : [],
+      offPattern: "ANY",
+      maxConsecutiveSundays: 2,
+      preferredOffDays: [],
+      historyKnown: false,
+      history: [],
+    },
+  ];
   if (locked) input.assignments = [{ employeeId: "p1", date: "2026-11-04", kind: "WORK", shiftId: input.shifts[0].id, locked: true }];
-  else input.demands = dateRange(input.startDate, input.endDate).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
+  else
+    input.demands = dateRange(input.startDate, input.endDate).flatMap(date =>
+      input.shifts[0].segments
+        .filter(segment => segment.kind === "WORK")
+        .map((segment, index) => ({
+          id: date + "-" + index,
+          date,
+          sector: "Loja",
+          role: "Repositor",
+          start: segment.start,
+          end: segment.end,
+          minimum: 1,
+          estimated: false,
+        })),
+    );
   const origin = new URL(page.url()).origin;
   const response = await page.request.post("/api/escalas/criacao", { headers: { origin }, data: { action: "CREATE", input } });
   expect(response.status()).toBe(201);
@@ -32,11 +64,20 @@ async function removeFixture(page: Page, id: string) {
   expect(response.status()).toBe(200);
   const workspace: EscalaWorkspace = await response.json();
   const origin = new URL(page.url()).origin;
-  expect((await page.request.delete("/api/escalas", { headers: { origin }, data: { workspaceId: id, expectedRevision: workspace.revision } })).status()).toBe(200);
+  expect((await page.request.delete("/api/escalas", { headers: { origin }, data: { workspaceId: id, expectedRevision: workspace.revision } })).status()).toBe(
+    200,
+  );
 }
 async function generate(page: Page, workspaceId: string) {
   await openEscalasArea(page, "generate");
-  const response = page.waitForResponse(value => value.request().method() === "POST" && value.url().endsWith("/api/escalas/geracao") && value.request().postDataJSON()?.action === "GENERATE" && value.request().postDataJSON()?.id === workspaceId, { timeout: 40_000 });
+  const response = page.waitForResponse(
+    value =>
+      value.request().method() === "POST" &&
+      value.url().endsWith("/api/escalas/geracao") &&
+      value.request().postDataJSON()?.action === "GENERATE" &&
+      value.request().postDataJSON()?.id === workspaceId,
+    { timeout: 40_000 },
+  );
   await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar nova proposta)$/ }).click();
   const value = await response;
   expect(value.status()).toBe(200);
@@ -49,11 +90,17 @@ test("real infeasible coverage explains the budget, opens the correct filters an
   try {
     const failed = await generate(page, workspace.id);
     expect(failed.result.status).toBe("INFEASIBLE");
-    expect(failed.result.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ code: "COVERAGE_WEEKLY_CAPACITY", target: "coverage", sector: "Loja" })]));
+    expect(failed.result.conflicts).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: "COVERAGE_WEEKLY_CAPACITY", target: "coverage", sector: "Loja" })]),
+    );
     await expect(page.getByText("Proposta não gerada.", { exact: true })).toBeVisible();
     await expect(page.getByText(/os mínimos exigem 56h00.*40h00/)).toBeVisible();
-    const action = page.getByRole("listitem").filter({ hasText: /os mínimos exigem 56h00.*40h00/ }).getByRole("button", { name: "Conferir cobertura", exact: true });
-    await action.focus(); await page.keyboard.press("Enter");
+    const action = page
+      .getByRole("listitem")
+      .filter({ hasText: /os mínimos exigem 56h00.*40h00/ })
+      .getByRole("button", { name: "Conferir cobertura", exact: true });
+    await action.focus();
+    await page.keyboard.press("Enter");
     const list = page.locator("#escala-coverage-required");
     await expect(list).toHaveAttribute("open", "");
     await expect(page.getByLabel("Filtrar setor da cobertura", { exact: true })).toHaveValue("Loja");
@@ -80,15 +127,25 @@ test("real infeasible coverage explains the budget, opens the correct filters an
     expect(generated.proposalInput.defaultWeeklyHours).toBe(40);
     expect(generated.proposalInput.demands.length > 0).toBe(true);
     expect(generated.proposalInput.demands.every((demand: { estimated?: boolean }) => demand.estimated === true)).toBe(true);
-    const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === workspace.id);
-    await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
-      .getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
+    const saving = page.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/escalas/rascunho") &&
+        response.request().postDataJSON()?.action === "APPLY_PROPOSAL" &&
+        response.request().postDataJSON()?.id === workspace.id,
+    );
+    await page
+      .getByRole("region", { name: "Proposta pronta para revisão", exact: true })
+      .getByRole("button", { name: "Aplicar proposta à grade", exact: true })
+      .click();
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     expect((await saving).status()).toBe(200);
     const saved: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
     expect(saved.input.demands.every(demand => demand.estimated === true)).toBe(true);
     expect(saved.input.assignments).toHaveLength(30);
-  } finally { await removeFixture(page, workspace.id); }
+  } finally {
+    await removeFixture(page, workspace.id);
+  }
 });
 
 test("Conferir equipe e restrições opens the actual employee editor after a genuine locked-rest conflict", async ({ page }) => {
@@ -99,8 +156,14 @@ test("Conferir equipe e restrições opens the actual employee editor after a ge
   try {
     const failed = await generate(page, workspace.id);
     expect(failed.result.status).toBe("INFEASIBLE");
-    expect(failed.result.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ code: "LOCKED_WORK_ON_FIXED_REST", employeeId: "p1", date: "2026-11-04" })]));
-    await page.getByRole("listitem").filter({ hasText: "Há trabalho bloqueado em 04/11/2026" }).getByRole("button", { name: "Conferir equipe e restrições", exact: true }).click();
+    expect(failed.result.conflicts).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: "LOCKED_WORK_ON_FIXED_REST", employeeId: "p1", date: "2026-11-04" })]),
+    );
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: "Há trabalho bloqueado em 04/11/2026" })
+      .getByRole("button", { name: "Conferir equipe e restrições", exact: true })
+      .click();
     await expect(page.locator("#escala-team-restrictions")).toBeVisible();
     const editor = page.locator("#escala-employee-editor");
     await expect(editor).toBeVisible();
@@ -110,9 +173,10 @@ test("Conferir equipe e restrições opens the actual employee editor after a ge
     expect(unchanged.revision).toBe(workspace.revision);
     expect(unchanged.input.assignments).toEqual(workspace.input.assignments);
     expect(unchanged.input.employees[0].fixedOffDays).toEqual(workspace.input.employees[0].fixedOffDays);
-  } finally { await removeFixture(page, workspace.id); }
+  } finally {
+    await removeFixture(page, workspace.id);
+  }
 });
-
 
 test("legacy global review cannot turn estimates into mandatory minima when creating and saving unrelated branches", async ({ page }) => {
   const ids: string[] = [];
@@ -132,11 +196,16 @@ test("legacy global review cannot turn estimates into mandatory minima when crea
       expect(created.input.demands.find(demand => demand.id === "estimated")?.estimated).toBe(true);
       expect(created.input.demands.find(demand => demand.id === "required")?.estimated).toBe(false);
       const next = { ...created.input, policy: { ...created.input.policy, coverageReview: "SUGGESTED" } };
-      const savedResponse = await page.request.post("/api/escalas/rascunho", { headers: { origin }, data: { action: "SAVE", id: created.id, expectedRevision: created.revision, input: next } });
+      const savedResponse = await page.request.post("/api/escalas/rascunho", {
+        headers: { origin },
+        data: { action: "SAVE", id: created.id, expectedRevision: created.revision, input: next },
+      });
       expect(savedResponse.status()).toBe(200);
       const persisted: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(value => value.json());
       expect(persisted.input.demands.find(demand => demand.id === "estimated")?.estimated).toBe(true);
       expect(persisted.input.demands.find(demand => demand.id === "required")?.estimated).toBe(false);
     }
-  } finally { for (const id of ids) await removeFixture(page, id); }
+  } finally {
+    for (const id of ids) await removeFixture(page, id);
+  }
 });

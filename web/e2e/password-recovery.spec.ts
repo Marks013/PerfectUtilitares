@@ -3,11 +3,9 @@ import { expect, test } from "@playwright/test";
 test("password recovery announces validation and retry feedback on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let attempts = 0;
-  await page.route("**/api/password-reset/request", async (route) => {
+  await page.route("**/api/password-reset/request", async route => {
     attempts += 1;
-    await route.fulfill(attempts === 1
-      ? { status: 429, json: { error: { code: "RATE_LIMITED" } } }
-      : { status: 200, json: { ok: true } });
+    await route.fulfill(attempts === 1 ? { status: 429, json: { error: { code: "RATE_LIMITED" } } } : { status: 200, json: { ok: true } });
   });
 
   await page.goto("/esqueci-senha");
@@ -15,7 +13,7 @@ test("password recovery announces validation and retry feedback on mobile", asyn
   const email = form.getByRole("textbox", { name: "E-mail" });
   const send = form.getByRole("button", { name: "Enviar link" });
   expect((await send.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-  expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await page.locator("html").evaluate(root => root.scrollWidth)).toBeLessThanOrEqual(390);
   await send.click();
   await expect(email).toHaveAccessibleDescription("Informe o e-mail cadastrado.");
   await expect(email).toBeFocused();
@@ -34,7 +32,7 @@ test("password recovery announces validation and retry feedback on mobile", asyn
 
 test("theme control stays usable when writing preferences is blocked", async ({ page }) => {
   const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", error => pageErrors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem("app-theme", "light");
     Storage.prototype.setItem = () => {

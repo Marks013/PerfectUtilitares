@@ -26,32 +26,39 @@ for (const [kind, expected] of [
     pdf.addPage();
     const bytes = Array.from(await pdf.save());
 
-    await page.route("**/unimed-download-test", (route) => route.fulfill({
-      contentType: "text/html",
-      body: "<!doctype html><html><head><title>Teste</title></head><body></body></html>",
-    }));
+    await page.route("**/unimed-download-test", route =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<!doctype html><html><head><title>Teste</title></head><body></body></html>",
+      }),
+    );
     await page.goto("/unimed-download-test");
     await page.addScriptTag({ content: bundled.outputFiles[0].text });
-    const generated = await page.evaluate(({ kind, bytes }) => ({
-      fileName: window.unimedPreview.unimedDocumentFileName(kind, "João da Conceição"),
-      url: URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" })),
-    }), { kind, bytes });
+    const generated = await page.evaluate(
+      ({ kind, bytes }) => ({
+        fileName: window.unimedPreview.unimedDocumentFileName(kind, "João da Conceição"),
+        url: URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" })),
+      }),
+      { kind, bytes },
+    );
 
     for (let opening = 0; opening < 2; opening += 1) {
       const popupPromise = page.waitForEvent("popup");
-      await page.evaluate(({ fileName, bytes }) => {
-        const previewWindow = window.open("about:blank", "_blank");
-        if (!previewWindow) throw new Error("Preview window blocked");
-        previewWindow.opener = null;
-        const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
-        window.unimedPreview.showUnimedDocumentPreview(previewWindow, blob, fileName);
-      }, { ...generated, bytes });
+      await page.evaluate(
+        ({ fileName, bytes }) => {
+          const previewWindow = window.open("about:blank", "_blank");
+          if (!previewWindow) throw new Error("Preview window blocked");
+          previewWindow.opener = null;
+          const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+          window.unimedPreview.showUnimedDocumentPreview(previewWindow, blob, fileName);
+        },
+        { ...generated, bytes },
+      );
       const popup = await popupPromise;
       await expect(popup).toHaveTitle(expected);
       await expect(popup.locator("iframe")).toHaveAttribute("src", /^blob:.*#toolbar=0$/);
-      expect(await popup.locator("iframe").getAttribute("src"))
-        .not.toBe(`${generated.url}#toolbar=0`);
-      await page.evaluate((url) => URL.revokeObjectURL(url), generated.url);
+      expect(await popup.locator("iframe").getAttribute("src")).not.toBe(`${generated.url}#toolbar=0`);
+      await page.evaluate(url => URL.revokeObjectURL(url), generated.url);
       if (opening === 1) await page.close();
       const downloadPromise = popup.waitForEvent("download");
       await popup.getByRole("link", { name: `Baixar PDF — ${expected}`, exact: true }).click();

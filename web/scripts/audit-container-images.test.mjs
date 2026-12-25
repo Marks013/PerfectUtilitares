@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  classifyFindings, imageScanArgs, parseImageTargets, summarizeImageScan, validImageMetadata,
-} from "./audit-container-images.mjs";
+import { classifyFindings, imageScanArgs, parseImageTargets, summarizeImageScan, validImageMetadata } from "./audit-container-images.mjs";
 
 const current = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -50,10 +48,13 @@ test("validates source, version, date and exact revision on every image", () => 
 
 const coveredOffice = {
   Metadata: { OS: { Family: "wolfi", Name: "2023", EOSL: false } },
-  Results: [{
-    Class: "os-pkgs", Type: "wolfi",
-    Packages: [{ Name: "libreoffice-26.8" }, { Name: "nodejs-24" }],
-  }],
+  Results: [
+    {
+      Class: "os-pkgs",
+      Type: "wolfi",
+      Packages: [{ Name: "libreoffice-26.8" }, { Name: "nodejs-24" }],
+    },
+  ],
 };
 
 test("accepts an empty findings list only with a supported OS and Office package inventory", () => {
@@ -87,9 +88,16 @@ test("runs Trivy without severity filtering or suppression of unfixed vulnerabil
 test("reports every severity without changing the blocking threshold", () => {
   const findings = ["LOW", "MEDIUM", "UNKNOWN", "MEDIUM"].map(Severity => ({ Severity }));
   const nonBlocking = classifyFindings(findings);
-  assert.deepEqual([...nonBlocking.groups].map(([severity, items]) => [severity, items.length]), [
-    ["CRITICAL", 0], ["HIGH", 0], ["MEDIUM", 2], ["LOW", 1], ["UNKNOWN", 1],
-  ]);
+  assert.deepEqual(
+    [...nonBlocking.groups].map(([severity, items]) => [severity, items.length]),
+    [
+      ["CRITICAL", 0],
+      ["HIGH", 0],
+      ["MEDIUM", 2],
+      ["LOW", 1],
+      ["UNKNOWN", 1],
+    ],
+  );
   assert.equal(nonBlocking.blocking, 0);
   const blocking = classifyFindings([...findings, { Severity: "HIGH" }, { Severity: "CRITICAL" }]);
   assert.equal(blocking.blocking, 2);

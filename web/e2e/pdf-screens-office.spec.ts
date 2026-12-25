@@ -1,7 +1,16 @@
 import { expect, test, type Page } from "./fixtures";
 import {
-  clearPdfWork, download, gate, jobBody, mockPdfApi, openPdfScreen, outputArtifact,
-  pdfUpload, recordDownloads, reportHalfUpload, textUpload,
+  clearPdfWork,
+  download,
+  gate,
+  jobBody,
+  mockPdfApi,
+  openPdfScreen,
+  outputArtifact,
+  pdfUpload,
+  recordDownloads,
+  reportHalfUpload,
+  textUpload,
 } from "./pdf-screens-support";
 
 const docx = (name: string) => ({
@@ -32,10 +41,13 @@ test("Word para PDF: valida, envia, acompanha e baixa", async ({ page }) => {
     if (polls === 1) return { json: jobBody("word", "DRAFT", { operation: "WORD_TO_PDF" }) };
     if (polls === 2) return { json: jobBody("word", "RUNNING", { operation: "WORD_TO_PDF", progress: 50 }) };
     await finish.closed;
-    return { json: jobBody("word", "SUCCEEDED", {
-      operation: "WORD_TO_PDF", progress: 100,
-      artifacts: [outputArtifact("out", "carta.pdf", { metadata: { officeExport: { imagePages: [2] } } })],
-    }) };
+    return {
+      json: jobBody("word", "SUCCEEDED", {
+        operation: "WORD_TO_PDF",
+        progress: 100,
+        artifacts: [outputArtifact("out", "carta.pdf", { metadata: { officeExport: { imagePages: [2] } } })],
+      }),
+    };
   });
   await openPdfScreen(page, "/pdf/word-para-pdf");
 
@@ -106,7 +118,7 @@ test("PDF para Word: mostra a recusa, a falha de conexão e retoma o acompanhame
   await expect(alert(page)).toContainText("Não foi possível consultar este processamento. Confira sua sessão e seu acesso.");
   await expect(alert(page)).toContainText("O processamento original pode continuar no servidor.");
   await expect(convert(page)).toHaveText("Retomar acompanhamento");
-  await expect.poll(() => api.sent("DELETE", /^\/j\d$/).map((call) => call.path)).toEqual(["/j3"]);
+  await expect.poll(() => api.sent("DELETE", /^\/j\d$/).map(call => call.path)).toEqual(["/j3"]);
   allowed = true;
   await convert(page).click();
   await expect(page.getByText("Arquivos prontos")).toBeVisible();
@@ -124,8 +136,9 @@ test("Office: retoma o trabalho do endereço sem baixar e recusa o de outra ferr
     }
     if (path === "/back") {
       if (!queued) return { json: jobBody("back", "DRAFT", { operation: "EXCEL_TO_PDF" }) };
-      return { json: jobBody("back", "SUCCEEDED", { operation: "EXCEL_TO_PDF",
-        artifacts: [outputArtifact("um", "um.pdf"), outputArtifact("dois", "dois.pdf")] }) };
+      return {
+        json: jobBody("back", "SUCCEEDED", { operation: "EXCEL_TO_PDF", artifacts: [outputArtifact("um", "um.pdf"), outputArtifact("dois", "dois.pdf")] }),
+      };
     }
     return { json: jobBody("other", "RUNNING", { operation: "PDF_TO_WORD" }) };
   });

@@ -7,7 +7,12 @@ import { draftRevisionRetention } from "../../src/lib/escalas/revisions/draft-re
  * Without --execute it only simulates and prints the revisions that would be removed.
  * The retention period is an owner decision; there is no default.
  */
-const args = new Map(process.argv.slice(2).map(arg => { const [key, value = "true"] = arg.replace(/^--/, "").split("="); return [key, value]; }));
+const args = new Map(
+  process.argv.slice(2).map(arg => {
+    const [key, value = "true"] = arg.replace(/^--/, "").split("=");
+    return [key, value];
+  }),
+);
 const days = Number(args.get("days"));
 const execute = args.get("execute") === "true";
 if (!Number.isInteger(days) || days < 1) {
@@ -16,12 +21,16 @@ if (!Number.isInteger(days) || days < 1) {
 }
 
 try {
-  const result = await db.transaction(tx => draftRevisionRetention(tx, { olderThanDays: days, execute }),
-    { isolationLevel: "Serializable", timeout: 600_000 });
+  const result = await db.transaction(tx => draftRevisionRetention(tx, { olderThanDays: days, execute }), { isolationLevel: "Serializable", timeout: 600_000 });
   const perWorkspace = new Map<string, number>();
   for (const candidate of result.candidates) perWorkspace.set(candidate.workspaceId, (perWorkspace.get(candidate.workspaceId) ?? 0) + 1);
-  console.log(JSON.stringify({ simulated: result.simulated, candidates: result.candidates.length, removed: result.removed,
-    workspaces: Object.fromEntries(perWorkspace) }, null, 2));
+  console.log(
+    JSON.stringify(
+      { simulated: result.simulated, candidates: result.candidates.length, removed: result.removed, workspaces: Object.fromEntries(perWorkspace) },
+      null,
+      2,
+    ),
+  );
 } finally {
   await db.close();
 }
