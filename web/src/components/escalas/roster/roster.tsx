@@ -45,35 +45,23 @@ const PAGE_SIZE = 20;
 
 export const Roster = memo(function Roster({
   input: nextInput,
-  openEndedAbsenceEmployeeIds,
   validation,
   disabled,
-  canUnlock,
-  canSetFixedRest,
-  managedTeam = false,
-  published = false,
-  workforceSyncRequired = false,
   onChange,
-  mode,
-  onModeChange,
-  order,
-  onOrderChange,
+  active = true,
+  permissions: { canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false },
+  display: { mode, onModeChange, order, onOrderChange, hoursDate, onHoursDateChange, review } = {},
+  absences: {
+    openEnded: openEndedAbsenceEmployeeIds,
+    legacyDays: legacyAbsenceDays,
+    change: changeAbsence,
+    editDisabled: absenceEditDisabled = true,
+    onGlobalChanged: onGlobalAbsenceChanged,
+  } = {},
+  holidays: { workspaceId, revision, hoursEditDisabled: holidayHoursEditDisabled, changeClosedRest: changeClosedHolidayRest } = {},
+  shifts: { onSwap, swapDisabled } = {},
   onReviewEmployee,
   onUndo,
-  onSwap,
-  swapDisabled,
-  hoursDate,
-  onHoursDateChange,
-  review,
-  active = true,
-  changeAbsence,
-  legacyAbsenceDays,
-  absenceEditDisabled = true,
-  onGlobalAbsenceChanged,
-  workspaceId,
-  revision,
-  holidayHoursEditDisabled,
-  changeClosedHolidayRest,
 }: RosterProps) {
   const input = useActiveSnapshot(nextInput, active);
   const restOmissions = useActiveSnapshot(openEndedAbsenceEmployeeIds, active);
@@ -417,6 +405,7 @@ export const Roster = memo(function Roster({
     bulkAbsenceToggle,
     bulkReviewHeading,
   });
+  const indexes = { assignments, trainingDays, scheduleByEmployee, dateIndexes };
   const selectedScheduleStart = selected && selectedEmployee ? scheduleStart(selectedEmployee, selected.date) : undefined;
   return (
     <section
@@ -495,146 +484,87 @@ export const Roster = memo(function Roster({
       {active && view !== "hours" && (canEditRosterDays || canBulkAbsence) && (
         <RosterBulkPanel
           input={input}
-          bulk={bulk}
-          bulkBusy={bulkBusy}
-          bulkPerson={bulkPerson}
-          bulkOperationalErrors={bulkOperationalErrors}
+          selection={{ bulk, bulkBusy, bulkPerson, bulkOperationalErrors }}
           actions={bulkActions}
-          canEditRosterDays={canEditRosterDays}
-          canBulkAbsence={canBulkAbsence}
-          managedTeam={managedTeam}
-          changeAbsence={changeAbsence}
-          globalAbsenceChanged={globalAbsenceChanged}
-          apply={apply}
-          setBulkSelection={setBulkSelection}
-          setBulkBusy={setBulkBusy}
-          setNotice={setNotice}
-          rosterHeading={rosterHeading}
-          bulkWorkToggle={bulkWorkToggle}
-          bulkAbsenceToggle={bulkAbsenceToggle}
-          bulkReviewButton={bulkReviewButton}
-          bulkReviewHeading={bulkReviewHeading}
+          permissions={{ canEditRosterDays, canBulkAbsence, managedTeam }}
+          absences={{ change: changeAbsence, onGlobalChanged: globalAbsenceChanged }}
+          updates={{ apply, setBulkSelection, setBulkBusy, setNotice }}
+          refs={{ rosterHeading, bulkWorkToggle, bulkAbsenceToggle, bulkReviewButton, bulkReviewHeading }}
         />
       )}
       <RosterFilters
         input={input}
-        mode={mode}
-        onModeChange={onModeChange}
-        order={order}
-        onOrderChange={onOrderChange}
-        view={view}
-        setLocalMode={setLocalMode}
-        hoursOnly={hoursOnly}
-        hoursDateField={hoursDateField}
-        focused={focused}
-        setFocusedId={setFocusedId}
-        filter={filter}
-        setFilter={setFilter}
-        sector={sector}
-        setSector={setSector}
-        filtersExpanded={filtersExpanded}
-        setFiltersExpanded={setFiltersExpanded}
-        rosterOptionsId={rosterOptionsId}
+        display={{ mode, onModeChange, order, onOrderChange }}
+        view={{ current: view, setLocalMode, hoursOnly, hoursDateField }}
+        search={{ focused, setFocusedId, filter, setFilter, sector, setSector, filtersExpanded, setFiltersExpanded, rosterOptionsId, searchInput }}
+        results={{ matchedCount, hasFilters, clearFilters, restOmissions }}
+        period={{ dates, weeks, week, setWeek, restDates }}
+        paging={{ pages, currentPage, changePage, pageIndicator }}
         setPage={setPage}
         setSelected={setSelected}
-        searchInput={searchInput}
-        dates={dates}
-        weeks={weeks}
-        week={week}
-        setWeek={setWeek}
-        restDates={restDates}
-        matchedCount={matchedCount}
-        hasFilters={hasFilters}
-        clearFilters={clearFilters}
-        restOmissions={restOmissions}
-        pages={pages}
-        currentPage={currentPage}
-        changePage={changePage}
-        pageIndicator={pageIndicator}
       />
       {view !== "hours" && displayed.length > 0 && (
         <RosterRestTable
           input={input}
           validation={validation}
           calendar={calendar}
-          restDates={restDates}
-          displayed={displayed}
-          assignments={assignments}
-          trainingDays={trainingDays}
-          codes={codes}
-          scheduleByEmployee={scheduleByEmployee}
-          dateIndexes={dateIndexes}
-          scheduleAction={scheduleAction}
-          canConsultVacation={canConsultVacation}
-          vacationOrigin={vacationOrigin}
-          setVacationEmployeeId={setVacationEmployeeId}
+          indexes={indexes}
+          rows={{ restDates, displayed, codes, visible, protectedDates }}
+          vacation={{ canConsultVacation, vacationOrigin, setVacationEmployeeId }}
           holidayWork={holidayWork}
-          bulk={bulk}
-          toggleBulkDay={bulkActions.toggleBulkDay}
-          openEditor={openEditor}
-          canEditDay={canEditDay}
-          selected={selected}
-          visible={visible}
-          protectedDates={protectedDates}
-          managedTeam={managedTeam}
-          administrative={administrative}
+          bulk={{ selection: bulk, toggleDay: bulkActions.toggleBulkDay }}
+          cells={{ openEditor, canEditDay, selected, scheduleAction, managedTeam, administrative }}
         />
       )}
       {view !== "rest" && !bulk && (
         <RosterHoursTable
-          mode={mode}
-          view={view}
-          hoursDateField={hoursDateField}
-          displayedHours={displayedHours}
-          currentDate={currentDate}
-          assignments={assignments}
-          trainingDays={trainingDays}
-          scheduleByEmployee={scheduleByEmployee}
-          dateIndexes={dateIndexes}
+          view={{ current: view, mode, hoursDateField, hoursOnly, disabled }}
+          rows={{ displayedHours, currentDate }}
+          indexes={indexes}
           holidayWork={holidayWork}
-          canEditDay={canEditDay}
-          openEditor={openEditor}
-          scheduleStart={scheduleStart}
-          scheduleAction={scheduleAction}
-          hoursOnly={hoursOnly}
-          disabled={disabled}
-          onReviewEmployee={onReviewEmployee}
+          cells={{ canEditDay, openEditor, scheduleStart, scheduleAction, onReviewEmployee }}
         />
       )}
       <RosterDayPanel
         input={input}
         dates={dates}
-        selected={selected}
-        selectedEmployee={selectedEmployee}
-        selectedAssignment={selectedAssignment}
-        selectedHolidayRest={selectedHolidayRest}
-        selectedScheduleStart={selectedScheduleStart}
-        holidayWork={holidayWork}
-        holidayEditorKey={holidayEditorKey}
-        holidayHeading={holidayHeading}
-        workspaceId={workspaceId}
-        revision={revision}
-        disabled={disabled}
-        published={published}
-        workforceSyncRequired={workforceSyncRequired}
-        holidayHoursEditDisabled={holidayHoursEditDisabled}
-        changeClosedHolidayRest={changeClosedHolidayRest}
-        canUnlock={canUnlock}
-        canSetFixedRest={canSetFixedRest}
-        managedTeam={managedTeam}
-        canEditRosterDays={canEditRosterDays}
-        dayEditReason={dayEditReason}
-        swapDisabled={swapDisabled}
-        dedicatedAbsences={dedicatedAbsences}
-        editAbsence={editAbsence}
-        administrative={administrative}
-        legacyAbsenceDays={legacyAbsenceDays}
-        changeAbsence={changeAbsence}
-        globalAbsenceChanged={globalAbsenceChanged}
-        canSwapSelected={canSwapSelected}
-        openSchedule={openSchedule}
-        closeEditor={closeEditor}
-        apply={apply}
+        selection={{
+          day: selected,
+          employee: selectedEmployee,
+          assignment: selectedAssignment,
+          holidayRest: selectedHolidayRest,
+          scheduleStart: selectedScheduleStart,
+          canSwap: canSwapSelected,
+        }}
+        holiday={{
+          work: holidayWork,
+          editorKey: holidayEditorKey,
+          heading: holidayHeading,
+          workspaceId,
+          revision,
+          hoursEditDisabled: holidayHoursEditDisabled,
+          changeClosedRest: changeClosedHolidayRest,
+        }}
+        permissions={{
+          disabled,
+          published,
+          workforceSyncRequired,
+          canUnlock,
+          canSetFixedRest,
+          managedTeam,
+          canEditRosterDays,
+          dayEditReason,
+          administrative,
+          swapDisabled,
+        }}
+        absences={{
+          dedicated: dedicatedAbsences,
+          canEdit: editAbsence,
+          legacyDays: legacyAbsenceDays,
+          change: changeAbsence,
+          onGlobalChanged: globalAbsenceChanged,
+        }}
+        actions={{ openSchedule, closeEditor, apply }}
       />
       <RosterAppendix
         input={input}

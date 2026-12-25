@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
-import type { buildEscalaSchedule, EscalaExportMode } from "@/lib/escalas/presentation/presentation";
+import type { EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { EscalaAssignment, EscalaEmployee } from "@/lib/escalas/types";
 import hoursStyles from "./hours-table.module.css";
 import tableStyles from "./roster-table.module.css";
@@ -9,44 +9,28 @@ import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import type { RosterDay } from "./roster-model";
-import type { RosterProps, TrainingDays } from "./roster-types";
+import type { RosterIndexes } from "./roster-types";
 import type { RosterHolidayWork } from "./use-roster-holiday-work";
 import { Button } from "@/components/ui/button";
 
 export function RosterHoursTable({
-  mode,
-  view,
-  hoursDateField,
-  displayedHours,
-  currentDate,
-  assignments,
-  trainingDays,
-  scheduleByEmployee,
-  dateIndexes,
+  view: { current: view, mode, hoursDateField, hoursOnly, disabled },
+  rows: { displayedHours, currentDate },
+  indexes: { assignments, trainingDays, scheduleByEmployee, dateIndexes },
   holidayWork: { holidayEligible, holidayEntry, canOpenHoliday, canInspectHolidayRest, holidayCellAction },
-  canEditDay,
-  openEditor,
-  scheduleStart,
-  scheduleAction,
-  hoursOnly,
-  disabled,
-  onReviewEmployee,
-}: Pick<RosterProps, "mode" | "onReviewEmployee"> & {
-  view: EscalaExportMode;
-  hoursDateField: ReactNode;
-  displayedHours: EscalaEmployee[];
-  currentDate: string;
-  assignments: ReadonlyMap<string, EscalaAssignment>;
-  trainingDays: TrainingDays;
-  scheduleByEmployee: ReadonlyMap<string, ReturnType<typeof buildEscalaSchedule>["people"][number]>;
-  dateIndexes: ReadonlyMap<string, number>;
+  cells: { canEditDay, openEditor, scheduleStart, scheduleAction, onReviewEmployee },
+}: {
+  view: { current: EscalaExportMode; mode: EscalaExportMode | undefined; hoursDateField: ReactNode; hoursOnly: boolean; disabled: boolean };
+  rows: { displayedHours: EscalaEmployee[]; currentDate: string };
+  indexes: RosterIndexes;
   holidayWork: RosterHolidayWork;
-  canEditDay: (day: EscalaAssignment | undefined, date?: string) => boolean;
-  openEditor: (day: RosterDay, origin: HTMLButtonElement) => void;
-  scheduleStart: (employee: EscalaEmployee, preferred?: string) => string | undefined;
-  scheduleAction: (employee: EscalaEmployee, preferred?: string) => ReactNode;
-  hoursOnly: boolean;
-  disabled: boolean;
+  cells: {
+    canEditDay: (day: EscalaAssignment | undefined, date?: string) => boolean;
+    openEditor: (day: RosterDay, origin: HTMLButtonElement) => void;
+    scheduleStart: (employee: EscalaEmployee, preferred?: string) => string | undefined;
+    scheduleAction: (employee: EscalaEmployee, preferred?: string) => ReactNode;
+    onReviewEmployee: ((employeeId: string) => void) | undefined;
+  };
 }) {
   let lastHoursSector = "";
   return (

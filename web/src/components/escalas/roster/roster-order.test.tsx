@@ -134,13 +134,9 @@ function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest", or
       input={input}
       validation={null}
       disabled={false}
-      canUnlock
       onChange={vi.fn()}
-      mode={mode}
-      order={order}
-      hoursDate={hoursDate}
-      onOrderChange={vi.fn()}
-      review={state.review}
+      permissions={{ canUnlock: true }}
+      display={{ mode, order, hoursDate, onOrderChange: vi.fn(), review: state.review }}
     />,
   );
   const monthly = html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"));
@@ -196,14 +192,12 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
         <EscalaAccessProvider value={access}>
           <Roster
             input={input}
-            workspaceId="grade-06"
-            revision={2}
             validation={null}
             disabled={false}
-            published={published}
-            canUnlock={false}
             onChange={vi.fn()}
-            mode="rest"
+            holidays={{ workspaceId: "grade-06", revision: 2 }}
+            permissions={{ published, canUnlock: false }}
+            display={{ mode: "rest" }}
           />
         </EscalaAccessProvider>,
       );
@@ -274,11 +268,10 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
             input={input}
             validation={null}
             disabled={false}
-            canUnlock={false}
             onChange={onChange}
-            mode="rest"
-            changeAbsence={changeAbsence}
-            absenceEditDisabled={false}
+            permissions={{ canUnlock: false }}
+            display={{ mode: "rest" }}
+            absences={{ change: changeAbsence, editDisabled: false }}
           />
         </EscalaAccessProvider>,
       );
@@ -352,7 +345,14 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
       state.textState = 0;
       return renderToStaticMarkup(
         <EscalaAccessProvider value={access}>
-          <Roster input={input} validation={null} disabled={false} published={published} canUnlock={false} onChange={vi.fn()} mode="rest" />
+          <Roster
+            input={input}
+            validation={null}
+            disabled={false}
+            onChange={vi.fn()}
+            permissions={{ published, canUnlock: false }}
+            display={{ mode: "rest" }}
+          />
         </EscalaAccessProvider>,
       );
     };
@@ -386,7 +386,7 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
     };
     const html = renderToStaticMarkup(
       <EscalaAccessProvider value={viewer}>
-        <Roster input={input} validation={null} disabled canUnlock={false} onChange={vi.fn()} mode="rest" />
+        <Roster input={input} validation={null} disabled={true} onChange={vi.fn()} permissions={{ canUnlock: false }} display={{ mode: "rest" }} />
       </EscalaAccessProvider>,
     );
     expect(html).toMatch(/<button type="button"[^>]* aria-label="Consultar início de férias de Ana Tarde">Consultar início de férias<\/button>/);
@@ -395,7 +395,7 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
     const otherBranch = { ...viewer, branches: [{ ...viewer.branches[0], code: "10" }] };
     const foreign = renderToStaticMarkup(
       <EscalaAccessProvider value={otherBranch}>
-        <Roster input={input} validation={null} disabled canUnlock={false} onChange={vi.fn()} mode="rest" />
+        <Roster input={input} validation={null} disabled={true} onChange={vi.fn()} permissions={{ canUnlock: false }} display={{ mode: "rest" }} />
       </EscalaAccessProvider>,
     );
     expect(foreign).not.toContain("Consultar início de férias");
@@ -420,12 +420,10 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
             input={input}
             validation={null}
             disabled={published}
-            canUnlock={false}
             onChange={vi.fn()}
-            mode={mode}
-            order={order}
-            published={published}
-            openEndedAbsenceEmployeeIds={["2"]}
+            permissions={{ canUnlock: false, published }}
+            display={{ mode, order }}
+            absences={{ openEnded: ["2"] }}
           />
         </EscalaAccessProvider>,
       );
@@ -570,7 +568,7 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
     const onApply = vi.fn();
     const html = renderToStaticMarkup(
       <EscalaAccessProvider value={viewer}>
-        <Roster input={input} validation={null} disabled canUnlock={false} onChange={onApply} mode="both" />
+        <Roster input={input} validation={null} disabled={true} onChange={onApply} permissions={{ canUnlock: false }} display={{ mode: "both" }} />
       </EscalaAccessProvider>,
     );
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="Ana Tarde, 01\/12\/2026: [^"]+Consultar dia"/);

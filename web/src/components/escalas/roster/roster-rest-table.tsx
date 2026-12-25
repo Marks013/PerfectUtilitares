@@ -6,7 +6,7 @@ import { holidayLabel } from "@/lib/escalas/calendar/calendar";
 import { payrollJourneyLabel } from "@/lib/escalas/hours/journey";
 import { rosterCellColors } from "@/lib/escalas/presentation/roster-colors";
 import type { manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
-import { assignmentPresentation, type buildEscalaSchedule, type escalaShiftCodes } from "@/lib/escalas/presentation/presentation";
+import { assignmentPresentation, type escalaShiftCodes } from "@/lib/escalas/presentation/presentation";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";
 import tableStyles from "./roster-table.module.css";
 import textStyles from "../styles/text.module.css";
@@ -15,7 +15,7 @@ import { canSelectRosterBulkDay } from "./roster-bulk-model";
 import { RosterClockSummary } from "./roster-clock-summary";
 import type { useRosterKeyboard } from "./roster-keyboard";
 import type { RosterDay } from "./roster-model";
-import type { BulkSelection, TrainingDays } from "./roster-types";
+import type { BulkSelection, RosterIndexes } from "./roster-types";
 import type { RosterHolidayWork } from "./use-roster-holiday-work";
 import { Button } from "@/components/ui/button";
 
@@ -23,52 +23,39 @@ export function RosterRestTable({
   input,
   validation,
   calendar,
-  restDates,
-  displayed,
-  assignments,
-  trainingDays,
-  codes,
-  scheduleByEmployee,
-  dateIndexes,
-  scheduleAction,
-  canConsultVacation,
-  vacationOrigin,
-  setVacationEmployeeId,
+  indexes: { assignments, trainingDays, scheduleByEmployee, dateIndexes },
+  rows: { restDates, displayed, codes, visible, protectedDates },
+  vacation: { canConsultVacation, vacationOrigin, setVacationEmployeeId },
   holidayWork: { holidayEligible, holidayEntry, canOpenHoliday, canInspectHolidayRest, holidayCellAction },
-  bulk,
-  toggleBulkDay,
-  openEditor,
-  canEditDay,
-  selected,
-  visible,
-  protectedDates,
-  managedTeam,
-  administrative,
+  bulk: { selection: bulk, toggleDay: toggleBulkDay },
+  cells: { openEditor, canEditDay, selected, scheduleAction, managedTeam, administrative },
 }: {
   input: EscalaInput;
   validation: EscalaValidation | null;
   calendar: ReturnType<typeof useRosterKeyboard>;
-  restDates: string[];
-  displayed: EscalaEmployee[];
-  assignments: ReadonlyMap<string, EscalaAssignment>;
-  trainingDays: TrainingDays;
-  codes: ReturnType<typeof escalaShiftCodes>;
-  scheduleByEmployee: ReadonlyMap<string, ReturnType<typeof buildEscalaSchedule>["people"][number]>;
-  dateIndexes: ReadonlyMap<string, number>;
-  scheduleAction: (employee: EscalaEmployee, preferred?: string) => ReactNode;
-  canConsultVacation: boolean;
-  vacationOrigin: { current: HTMLButtonElement | null };
-  setVacationEmployeeId: (employeeId: string | null) => void;
+  indexes: RosterIndexes;
+  rows: {
+    restDates: string[];
+    displayed: EscalaEmployee[];
+    codes: ReturnType<typeof escalaShiftCodes>;
+    visible: Set<string>;
+    protectedDates: ReturnType<typeof manualCalendarProtection>;
+  };
+  vacation: {
+    canConsultVacation: boolean;
+    vacationOrigin: { current: HTMLButtonElement | null };
+    setVacationEmployeeId: (employeeId: string | null) => void;
+  };
   holidayWork: RosterHolidayWork;
-  bulk: BulkSelection | null;
-  toggleBulkDay: (person: EscalaEmployee, date: string, assignment?: EscalaAssignment) => void;
-  openEditor: (day: RosterDay, origin: HTMLButtonElement) => void;
-  canEditDay: (day: EscalaAssignment | undefined, date?: string) => boolean;
-  selected: RosterDay | null;
-  visible: Set<string>;
-  protectedDates: ReturnType<typeof manualCalendarProtection>;
-  managedTeam: boolean;
-  administrative: boolean;
+  bulk: { selection: BulkSelection | null; toggleDay: (person: EscalaEmployee, date: string, assignment?: EscalaAssignment) => void };
+  cells: {
+    openEditor: (day: RosterDay, origin: HTMLButtonElement) => void;
+    canEditDay: (day: EscalaAssignment | undefined, date?: string) => boolean;
+    selected: RosterDay | null;
+    scheduleAction: (employee: EscalaEmployee, preferred?: string) => ReactNode;
+    managedTeam: boolean;
+    administrative: boolean;
+  };
 }) {
   let lastSector = "";
   return (

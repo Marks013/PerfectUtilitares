@@ -54,16 +54,12 @@ function render(access = admin, { approved = false, published = false, pending =
     <EscalaAccessProvider value={access}>
       <Roster
         input={input}
-        workspaceId="grade-18"
-        revision={2}
         validation={null}
         disabled={false}
-        published={published}
-        canUnlock={false}
         onChange={vi.fn()}
-        mode="rest"
-        holidayHoursEditDisabled={pending}
-        changeClosedHolidayRest={changeClosedHolidayRest}
+        holidays={{ workspaceId: "grade-18", revision: 2, hoursEditDisabled: pending, changeClosedRest: changeClosedHolidayRest }}
+        permissions={{ published, canUnlock: false }}
+        display={{ mode: "rest" }}
       />
     </EscalaAccessProvider>,
   );

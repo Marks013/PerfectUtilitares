@@ -130,7 +130,7 @@ describe("calculation scope choice", () => {
       validation,
     };
     const files = renderToStaticMarkup(<Publication workspace={workspace} validation={validation} dirty={false} busy={false} onPublish={vi.fn()} />);
-    const rest = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} canUnlock={false} onChange={vi.fn()} />);
+    const rest = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: false }} />);
     expect(files).toContain('<option value="rest" selected="">');
     expect(rest).toContain('<option value="rest" selected="">');
     for (const html of [files, rest]) {

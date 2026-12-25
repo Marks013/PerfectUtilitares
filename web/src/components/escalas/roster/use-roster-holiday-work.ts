@@ -5,7 +5,7 @@ import { operationalClosedHolidayDates } from "@/lib/escalas/calendar/calendar";
 import type { EscalaAssignment, EscalaInput } from "@/lib/escalas/types";
 import { isEscalaAdministrator, type useEscalaClientAccess } from "../access-context";
 import type { RosterDay } from "./roster-model";
-import type { RosterProps } from "./roster-types";
+import type { RosterAbsences, RosterHolidays } from "./roster-types";
 
 type HolidayCellEntry = Pick<HolidayWorkEntry, "workedMinutes" | "category">;
 type HolidayList = { values: Map<string, HolidayCellEntry>; denied: Set<string> };
@@ -39,7 +39,9 @@ export function useRosterHolidayWork({
   revision,
   legacyAbsenceDays,
   changeClosedHolidayRest,
-}: Pick<RosterProps, "workspaceId" | "revision" | "legacyAbsenceDays" | "changeClosedHolidayRest"> & {
+}: Pick<RosterHolidays, "workspaceId" | "revision"> & {
+  legacyAbsenceDays: RosterAbsences["legacyDays"];
+  changeClosedHolidayRest: RosterHolidays["changeClosedRest"];
   input: EscalaInput;
   access: ReturnType<typeof useEscalaClientAccess>;
   active: boolean;

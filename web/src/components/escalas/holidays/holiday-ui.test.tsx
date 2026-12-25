@@ -125,7 +125,9 @@ describe("holiday calendar controls and closed-day visibility", () => {
     expect(input.policy).not.toHaveProperty("allowSingleRestDec2026Transition");
   });
   it("names Christmas accessibly and does not offer a workday editor for FE", () => {
-    const html = renderToStaticMarkup(<Roster input={fixture()} validation={null} disabled={false} canUnlock={false} onChange={vi.fn()} mode="rest" />);
+    const html = renderToStaticMarkup(
+      <Roster input={fixture()} validation={null} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: false }} display={{ mode: "rest" }} />,
+    );
     expect(html).toContain("Calendário: Icaraíma-PR");
     expect(html).toContain("25/12 Natal (fechado)");
     expect(html).toContain('<span class="sr-only">Natal, loja fechada</span>');
@@ -138,7 +140,9 @@ describe("holiday calendar controls and closed-day visibility", () => {
     input.startDate = "2026-12-25";
     input.endDate = "2026-12-25";
     delete input.visibleMonth;
-    const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock={false} onChange={vi.fn()} mode="hours" />);
+    const html = renderToStaticMarkup(
+      <Roster input={input} validation={null} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: false }} display={{ mode: "hours" }} />,
+    );
     expect(html).toContain("Feriado — loja fechada");
     expect(html).not.toMatch(/<button[^>]*>(Consultar|Editar|Revisar) dia/);
   });

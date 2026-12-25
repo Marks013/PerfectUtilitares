@@ -140,36 +140,43 @@ export function RosterArea({
               <HoursReferencePreview input={input} />
             ) : hasRoster ? (
               <Roster
-                active={rosterActive}
-                mode={rosterMode}
-                order={order}
-                onOrderChange={setOrder}
                 key={`${workspace.id}:${generationMode}`}
+                active={rosterActive}
                 input={input}
-                managedTeam={globalTeam}
-                published={workspace.status === "PUBLISHED"}
-                openEndedAbsenceEmployeeIds={workspace.workforce?.openEndedAbsenceEmployeeIds}
-                review={reviewContext?.target === "roster" ? reviewContext : undefined}
-                onReviewEmployee={employeeId => resolve("team", { employeeId })}
                 validation={model.validation}
                 disabled={!editRoster}
-                workforceSyncRequired={needsWorkforceSync}
-                hoursDate={hoursConsultation?.workspaceId === workspace.id ? hoursConsultation.date : ""}
-                onHoursDateChange={date => setHoursConsultation({ workspaceId: workspace.id, date })}
-                canSetFixedRest={editTeam}
-                canUnlock={can("workspace.unlock")}
-                onUndo={model.undoRoster}
                 onChange={model.update}
-                swapDisabled={swap.disabled}
-                onSwap={canSwapShift ? swap.onSwap : undefined}
-                changeAbsence={model.changeAbsence}
-                legacyAbsenceDays={workspace.workforce?.legacyAbsenceDays}
-                workspaceId={workspace.id}
-                revision={workspace.revision}
-                changeClosedHolidayRest={model.changeClosedHolidayRest}
-                holidayHoursEditDisabled={Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
-                absenceEditDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
-                onGlobalAbsenceChanged={onGlobalAbsenceChanged}
+                onUndo={model.undoRoster}
+                onReviewEmployee={employeeId => resolve("team", { employeeId })}
+                permissions={{
+                  canUnlock: can("workspace.unlock"),
+                  canSetFixedRest: editTeam,
+                  managedTeam: globalTeam,
+                  published: workspace.status === "PUBLISHED",
+                  workforceSyncRequired: needsWorkforceSync,
+                }}
+                display={{
+                  mode: rosterMode,
+                  order,
+                  onOrderChange: setOrder,
+                  hoursDate: hoursConsultation?.workspaceId === workspace.id ? hoursConsultation.date : "",
+                  onHoursDateChange: date => setHoursConsultation({ workspaceId: workspace.id, date }),
+                  review: reviewContext?.target === "roster" ? reviewContext : undefined,
+                }}
+                absences={{
+                  openEnded: workspace.workforce?.openEndedAbsenceEmployeeIds,
+                  legacyDays: workspace.workforce?.legacyAbsenceDays,
+                  change: model.changeAbsence,
+                  editDisabled: Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict),
+                  onGlobalChanged: onGlobalAbsenceChanged,
+                }}
+                holidays={{
+                  workspaceId: workspace.id,
+                  revision: workspace.revision,
+                  hoursEditDisabled: Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict),
+                  changeClosedRest: model.changeClosedHolidayRest,
+                }}
+                shifts={{ onSwap: canSwapShift ? swap.onSwap : undefined, swapDisabled: swap.disabled }}
               />
             ) : (
               !model.generated && (
