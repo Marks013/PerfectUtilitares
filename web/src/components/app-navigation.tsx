@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 
 export function AppNavigation({ children, compact = false }: { children: React.ReactNode; compact?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -38,16 +37,9 @@ export function AppNavigation({ children, compact = false }: { children: React.R
   }, [open, compact]);
   return (
     <div ref={navigation} className="app-navigation" data-open={open} data-compact={compact}>
-      <Button
-        variant="plain"
-        type="button"
-        className="app-nav-link app-menu-toggle"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(previous => !previous)}
-      >
+      <button type="button" className="app-nav-link app-menu-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(previous => !previous)}>
         Menu
-      </Button>
+      </button>
       <div id={id} className="app-navigation-panel">
         {children}
       </div>

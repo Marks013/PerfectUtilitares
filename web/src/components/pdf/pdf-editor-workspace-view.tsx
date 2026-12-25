@@ -10,7 +10,6 @@ import { PdfPageThumbnail } from "./pdf-page-thumbnail";
 import actionStyles from "./styles/actions.module.css";
 import editorStyles from "./styles/editor.module.css";
 import shellStyles from "./styles/shell.module.css";
-import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof usePdfEditorWorkspaceController>;
 
@@ -72,12 +71,12 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   : "Rascunho automático"}
           </span>
           {saveState === "error" ? <span role="alert">Alterações não salvas. Use Salvar PDF para tentar novamente.</span> : null}
-          <Button variant="plain" type="button" className={shellStyles.iconButton} title="Desfazer" disabled={!canUndo} onClick={undo}>
+          <button type="button" className={shellStyles.iconButton} title="Desfazer" disabled={!canUndo} onClick={undo}>
             <Undo2 className="size-4" aria-hidden="true" />
-          </Button>
-          <Button variant="plain" type="button" className={shellStyles.iconButton} title="Refazer" disabled={!canRedo} onClick={redo}>
+          </button>
+          <button type="button" className={shellStyles.iconButton} title="Refazer" disabled={!canRedo} onClick={redo}>
             <Redo2 className="size-4" aria-hidden="true" />
-          </Button>
+          </button>
         </div>
       </header>
 
@@ -121,8 +120,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
             </div>
             <div className={editorStyles.editorPagesList}>
               {pages.map((page, index) => (
-                <Button
-                  variant="plain"
+                <button
                   key={page.id}
                   type="button"
                   className={editorStyles.editorPage}
@@ -133,7 +131,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   <PdfPageThumbnail document={document} pageNumber={page.sourcePage} rotation={page.rotation} />
                   <span>Página {index + 1}</span>
                   {annotatedPageIds.has(page.id) ? <Check className="size-3.5" aria-label="Página alterada" /> : null}
-                </Button>
+                </button>
               ))}
             </div>
           </aside>
@@ -143,8 +141,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
               {TOOL_OPTIONS.map(option => {
                 const Icon = option.icon;
                 return (
-                  <Button
-                    variant="plain"
+                  <button
                     key={option.value}
                     type="button"
                     data-active={tool === option.value}
@@ -154,7 +151,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   >
                     <Icon className="size-4" aria-hidden="true" />
                     <span>{option.label}</span>
-                  </Button>
+                  </button>
                 );
               })}
             </div>
@@ -231,15 +228,14 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                               ? `Retângulo ${index + 1}`
                               : `Desenho ${index + 1}`}
                       </span>
-                      <Button
-                        variant="plain"
+                      <button
                         type="button"
                         title="Excluir elemento"
                         disabled={locked}
                         onClick={() => commitAnnotations(current => current.filter(item => item.id !== annotation.id))}
                       >
                         <Trash2 className="size-4" aria-hidden="true" />
-                      </Button>
+                      </button>
                     </div>
                   ))
                 ) : (
@@ -247,8 +243,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 )}
               </div>
               {pageAnnotations.length ? (
-                <Button
-                  variant="plain"
+                <button
                   type="button"
                   className={editorStyles.editorClear}
                   disabled={locked}
@@ -256,7 +251,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 >
                   <Eraser className="size-4" aria-hidden="true" />
                   Limpar página
-                </Button>
+                </button>
               ) : null}
             </section>
           </aside>
@@ -293,8 +288,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
           </div>
           <div>
             {processing.output && jobId ? (
-              <Button
-                variant="plain"
+              <button
                 type="button"
                 className={actionStyles.secondaryAction}
                 onClick={() => {
@@ -306,10 +300,9 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
               >
                 <Download className="size-4" aria-hidden="true" />
                 Baixar novamente
-              </Button>
+              </button>
             ) : null}
-            <Button
-              variant="plain"
+            <button
               type="button"
               className={actionStyles.primaryAction}
               data-testid="pdf-primary-action"
@@ -322,7 +315,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 <Save className="size-4" aria-hidden="true" />
               )}
               Salvar PDF
-            </Button>
+            </button>
           </div>
         </footer>
       ) : null}

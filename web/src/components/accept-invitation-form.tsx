@@ -10,7 +10,6 @@ import { z } from "zod";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
 import styles from "./portal-auth.module.css";
-import { Button } from "@/components/ui/button";
 
 const acceptFormSchema = z
   .object({
@@ -128,9 +127,9 @@ export function AcceptInvitationForm({ token }: { token: string }) {
         </p>
       ) : null}
 
-      <Button variant="plain" type="submit" disabled={mutation.isPending || mutation.isSuccess} className={styles.action}>
+      <button type="submit" disabled={mutation.isPending || mutation.isSuccess} className={styles.action}>
         {mutation.isPending ? "Salvando..." : "Salvar senha"}
-      </Button>
+      </button>
 
       <Link href="/login" className={styles.link}>
         Voltar ao login

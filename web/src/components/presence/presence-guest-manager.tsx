@@ -17,7 +17,6 @@ import {
 import { invitationQrGraphic } from "./invitation-qr";
 import { deliveryLabel, rsvpLabel, type PresenceEventDetail, type RsvpStatus } from "./presence-admin-model";
 import styles from "./presence-guest-manager.module.css";
-import { Button } from "@/components/ui/button";
 
 type Guest = PresenceEventDetail["guests"][number];
 type GuestAction = "reset" | "decline" | "link" | "delete";
@@ -103,9 +102,9 @@ function GuestForm({
         Identificação do link
         <input {...register("guestSlug")} required={Boolean(guest)} maxLength={80} placeholder={guest ? undefined : "Gerada pelo nome"} />
       </label>
-      <Button variant="plain" type="submit" className={styles.primary} disabled={busy}>
+      <button type="submit" className={styles.primary} disabled={busy}>
         {icon} {label}
-      </Button>
+      </button>
     </form>
   );
 }
@@ -144,9 +143,9 @@ function PrivateLink({ link }: { link: string }) {
           value={link}
           onFocus={event => event.currentTarget.select()}
         />
-        <Button variant="plain" type="button" className={styles.button} onClick={() => void copyLink()}>
+        <button type="button" className={styles.button} onClick={() => void copyLink()}>
           <Clipboard aria-hidden="true" /> Copiar link
-        </Button>
+        </button>
       </div>
       <p role="status" className={styles.secondaryText}>
         {feedback}
@@ -272,12 +271,11 @@ export function PresenceGuestManager({ detail, busy, latestLink, onCreate, onSav
                 </label>
               ) : null}
               {selectedIds.length > 0 ? (
-                <Button variant="plain" type="button" className={styles.button} disabled={mutating} onClick={() => setSelection([])}>
+                <button type="button" className={styles.button} disabled={mutating} onClick={() => setSelection([])}>
                   Limpar seleção
-                </Button>
+                </button>
               ) : (
-                <Button
-                  variant="plain"
+                <button
                   type="button"
                   className={styles.button}
                   disabled={mutating || !eligibleIds.length}
@@ -288,7 +286,7 @@ export function PresenceGuestManager({ detail, busy, latestLink, onCreate, onSav
                     : includeResponded
                       ? "Selecionar com e-mail"
                       : "Selecionar pendentes com e-mail"}
-                </Button>
+                </button>
               )}
               <span className={styles.secondaryText} role="status">
                 {selectedIds.length} de até {MAX_DELIVERY_BATCH_SIZE} selecionados
@@ -296,9 +294,9 @@ export function PresenceGuestManager({ detail, busy, latestLink, onCreate, onSav
             </div>
             <ConfirmAction
               trigger={
-                <Button variant="plain" type="button" className={styles.primary} disabled={mutating || !selectedIds.length}>
+                <button type="button" className={styles.primary} disabled={mutating || !selectedIds.length}>
                   <Send aria-hidden="true" /> {busy === "delivery-send" ? "Enviando…" : "Enviar selecionados"}
-                </Button>
+                </button>
               }
               title="Enviar convites por e-mail?"
               description={`Destinatários selecionados: ${selectedIds.length}. O envio gera um novo link privado para cada convite enviado.`}
@@ -406,9 +404,9 @@ function GuestRow({
         {eligible ? (
           <ConfirmAction
             trigger={
-              <Button variant="plain" type="button" className={styles.button} disabled={mutating} aria-label={`${sendLabel} para ${guest.name}`}>
+              <button type="button" className={styles.button} disabled={mutating} aria-label={`${sendLabel} para ${guest.name}`}>
                 <Mail aria-hidden="true" /> {sendLabel}
-              </Button>
+              </button>
             }
             title="Enviar este convite por e-mail?"
             description={
@@ -442,17 +440,17 @@ function GuestRow({
           onSubmit={values => onSave(guest.id, values)}
         />
         <div className={styles.actions}>
-          <Button variant="plain" type="button" className={styles.button} onClick={() => void onAction(guest.id, "reset")} disabled={mutating}>
+          <button type="button" className={styles.button} onClick={() => void onAction(guest.id, "reset")} disabled={mutating}>
             Aguardar resposta
-          </Button>
-          <Button variant="plain" type="button" className={styles.button} onClick={() => void onAction(guest.id, "decline")} disabled={mutating}>
+          </button>
+          <button type="button" className={styles.button} onClick={() => void onAction(guest.id, "decline")} disabled={mutating}>
             Não participará
-          </Button>
+          </button>
           <ConfirmAction
             trigger={
-              <Button variant="plain" type="button" className={styles.button} disabled={mutating}>
+              <button type="button" className={styles.button} disabled={mutating}>
                 <Link2 aria-hidden="true" /> Renovar link
-              </Button>
+              </button>
             }
             title="Renovar o link privado?"
             description={
@@ -465,9 +463,9 @@ function GuestRow({
           />
           <ConfirmAction
             trigger={
-              <Button variant="plain" type="button" className={`${styles.button} ${styles.danger}`} disabled={mutating}>
+              <button type="button" className={`${styles.button} ${styles.danger}`} disabled={mutating}>
                 <Trash2 aria-hidden="true" /> Excluir convite
-              </Button>
+              </button>
             }
             title="Excluir convite?"
             description={

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { dangerNotice } from "@/components/ui/classes";
-import { Button } from "@/components/ui/button";
 
 type JornadaHistoryItem = {
   id: string;
@@ -79,8 +78,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm app-text-muted">{items.length} validação(ões) exibida(s)</div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="plain"
+          <button
             type="button"
             onClick={clearEverything}
             disabled={items.length === 0 || isClearingAll}
@@ -88,7 +86,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
           >
             {isClearingAll ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Trash2 className="size-4" aria-hidden="true" />}
             Limpar tudo
-          </Button>
+          </button>
         </div>
       </div>
 

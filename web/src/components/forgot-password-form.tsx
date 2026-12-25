@@ -8,7 +8,6 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import styles from "./portal-auth.module.css";
 import { dangerNotice } from "@/components/ui/classes";
-import { Button } from "@/components/ui/button";
 
 const schema = z.object({
   email: z.string().trim().min(1, "Informe o e-mail cadastrado.").check(z.email("Informe um e-mail válido, como nome@empresa.com.")),
@@ -90,9 +89,9 @@ export function ForgotPasswordForm() {
         </p>
       ) : null}
 
-      <Button variant="plain" type="submit" disabled={mutation.isPending} className={styles.action}>
+      <button type="submit" disabled={mutation.isPending} className={styles.action}>
         {mutation.isPending ? "Enviando..." : "Enviar link"}
-      </Button>
+      </button>
       <Link href="/login" className={styles.link}>
         Voltar ao login
       </Link>

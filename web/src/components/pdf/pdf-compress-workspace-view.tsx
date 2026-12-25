@@ -38,7 +38,6 @@ import {
 } from "./pdf-compress-workspace-model";
 import compressStyles from "./styles/compress.module.css";
 import shellStyles from "./styles/shell.module.css";
-import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof usePdfCompressWorkspaceController>;
 const DPI_OPTIONS = [72, 96, 120, 150, 200, 220, 300] as const;
@@ -443,17 +442,17 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       {warning ? (
         <div className={`${shellStyles.alert} ${compressStyles.alert}`} data-testid="pdf-alert" role="status">
           {warning}
-          <Button variant="plain" type="button" onClick={() => setWarning(null)} aria-label="Fechar aviso">
+          <button type="button" onClick={() => setWarning(null)} aria-label="Fechar aviso">
             <X className="size-4" aria-hidden="true" />
-          </Button>
+          </button>
         </div>
       ) : null}
       {error ? (
         <div className={`${shellStyles.alert} ${compressStyles.alert} ${shellStyles.alertDanger}`} data-testid="pdf-alert" role="alert">
           {error}
-          <Button variant="plain" type="button" onClick={() => setError(null)} aria-label="Fechar erro">
+          <button type="button" onClick={() => setError(null)} aria-label="Fechar erro">
             <X className="size-4" aria-hidden="true" />
-          </Button>
+          </button>
         </div>
       ) : null}
 
@@ -466,8 +465,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               </strong>
               <small>{formatBytes(inputBytes)} no total</small>
             </div>
-            <Button
-              variant="plain"
+            <button
               type="button"
               className={compressStyles.primaryButton}
               data-testid="pdf-primary-button"
@@ -476,7 +474,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             >
               {busy || analyzing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Minimize2 className="size-4" aria-hidden="true" />}
               {analyzing ? "Analisando" : busy ? "Compactando arquivos" : outputs.length ? "Comprimir novamente" : "Comprimir arquivos"}
-            </Button>
+            </button>
           </header>
 
           <div className={compressStyles.compressFileList}>
@@ -497,9 +495,9 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                         : null}
                     </small>
                   </span>
-                  <Button variant="plain" type="button" disabled={busy || analyzing} aria-label={`Remover ${file.name}`} onClick={() => removeFile(key)}>
+                  <button type="button" disabled={busy || analyzing} aria-label={`Remover ${file.name}`} onClick={() => removeFile(key)}>
                     <X className="size-4" aria-hidden="true" />
-                  </Button>
+                  </button>
                 </div>
               );
             })}

@@ -8,7 +8,6 @@ import { downloadBatchReportPdf, validateBatchSpreadsheet } from "./jornada-vali
 import batchStyles from "./jornada/batch-panel.module.css";
 import controlStyles from "./jornada/controls.module.css";
 import resultStyles from "./jornada/result-card.module.css";
-import { Button } from "@/components/ui/button";
 
 type BatchForm = {
   arquivo: FileList | null;
@@ -109,13 +108,12 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
             ))}
           </div>
 
-          <Button variant="plain" type="submit" className={controlStyles.primaryButton} disabled={!hasFile || validate.isPending}>
+          <button type="submit" className={controlStyles.primaryButton} disabled={!hasFile || validate.isPending}>
             {validate.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
             {validate.isPending ? "Validando planilha..." : "Validar planilha"}
-          </Button>
+          </button>
 
-          <Button
-            variant="plain"
+          <button
             type="button"
             className={controlStyles.secondaryButton}
             disabled={!hasFile || report.isPending}
@@ -123,7 +121,7 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
           >
             {report.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
             {report.isPending ? "Gerando relatório..." : "Gerar relatório PDF"}
-          </Button>
+          </button>
 
           {validate.isError ? (
             <div role="alert" className={`${controlStyles.alert} ${controlStyles.alertDanger}`}>

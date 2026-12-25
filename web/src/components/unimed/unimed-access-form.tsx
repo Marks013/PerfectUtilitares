@@ -5,7 +5,6 @@ import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import styles from "./unimed.module.css";
-import { Button } from "@/components/ui/button";
 
 type UnimedAccessFormProps = {
   nextPath: string;
@@ -66,10 +65,10 @@ export function UnimedAccessForm({ nextPath }: UnimedAccessFormProps) {
             {error}
           </p>
         ) : null}
-        <Button variant="plain" className={`${styles.primaryAction} w-full`} disabled={submitting} type="submit">
+        <button className={`${styles.primaryAction} w-full`} disabled={submitting} type="submit">
           <ShieldCheck className="size-4" aria-hidden="true" />
           {submitting ? "Verificando..." : "Desbloquear módulo"}
-        </Button>
+        </button>
       </form>
     </section>
   );

@@ -16,7 +16,6 @@ import type { UnimedEmailFeedbackError } from "@/lib/unimed/email-feedback";
 import type { UnimedExclusionReasonOption } from "./unimed-calculation-types";
 import { UnimedEmailFeedback } from "./unimed-email-feedback";
 import styles from "./unimed.module.css";
-import { Button } from "@/components/ui/button";
 
 type EmailPanelProps = {
   hasBeneficiary: boolean;
@@ -42,8 +41,7 @@ export function UnimedCalculationEmailPanel({ hasBeneficiary, isSending, confirm
           </p>
         </div>
       </div>
-      <Button
-        variant="plain"
+      <button
         type="button"
         disabled={!hasBeneficiary || isSending || confirmed}
         onClick={onRequest}
@@ -51,7 +49,7 @@ export function UnimedCalculationEmailPanel({ hasBeneficiary, isSending, confirm
       >
         {confirmed ? "Envio registrado" : "Confirmar e enviar e-mail"}
         <ArrowRight className="size-4" aria-hidden="true" />
-      </Button>
+      </button>
       {!hasBeneficiary ? <p className="mt-2 text-center text-xs text-app-subtle">Selecione um beneficiário na pesquisa para liberar o envio.</p> : null}
       {!dialogOpen ? <UnimedEmailFeedback sent={confirmed} error={error} /> : null}
     </section>

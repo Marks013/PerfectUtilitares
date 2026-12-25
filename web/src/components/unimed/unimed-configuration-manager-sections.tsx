@@ -15,7 +15,6 @@ import {
   type ReasonForm,
   TextInput,
 } from "./unimed-configuration-manager-model";
-import { Button } from "@/components/ui/button";
 
 type ClearFieldError = (fieldId: string) => void;
 
@@ -109,15 +108,14 @@ export function UnimedConfigurationAddonsSection({ addonPrices, update }: { addo
   return (
     <ConfigSection id="config-addons-section" icon={FileCog} title="Adicionais" description="Valores extras opcionais vinculados ao plano.">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <Button
-          variant="plain"
+        <button
           type="button"
           onClick={() => update(current => ({ ...current, addonPrices: [...current.addonPrices, newAddonPrice()] }))}
           className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
         >
           <Plus className="size-4" aria-hidden="true" />
           Adicionar
-        </Button>
+        </button>
       </div>
       {addonPrices.length === 0 ? (
         <p className="rounded-xl border border-dashed border-app-border-strong bg-app-surface p-5 text-center text-sm text-app-muted">
@@ -143,15 +141,14 @@ export function UnimedConfigurationAddonsSection({ addonPrices, update }: { addo
                 <DecimalInput id={`addon-amount-${price.localId}`} value={price.amount} onChange={value => updateAddon(price.localId, "amount", value)} />
               </div>
               <div className="flex items-end">
-                <Button
-                  variant="plain"
+                <button
                   type="button"
                   onClick={() => update(current => ({ ...current, addonPrices: current.addonPrices.filter(item => item.localId !== price.localId) }))}
                   className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                   aria-label={`Remover adicional ${index + 1}`}
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
-                </Button>
+                </button>
               </div>
             </div>
           ))}
@@ -180,15 +177,14 @@ export function UnimedConfigurationReasonsSection({ reasons, fieldErrors, clearF
       className={fieldErrors["config-reasons-section"] ? "!border-app-coral ring-2 ring-app-danger-soft" : ""}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <Button
-          variant="plain"
+        <button
           type="button"
           onClick={() => update(current => ({ ...current, reasons: [...current.reasons, newReason(current.reasons)] }))}
           className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
         >
           <Plus className="size-4" aria-hidden="true" />
           Adicionar motivo
-        </Button>
+        </button>
       </div>
       {fieldErrors["config-reasons-section"] ? (
         <p className="mb-4 text-xs font-bold text-app-danger-text" role="alert">
@@ -242,8 +238,7 @@ export function UnimedConfigurationReasonsSection({ reasons, fieldErrors, clearF
               ) : null}
             </div>
             <div className="flex items-end">
-              <Button
-                variant="plain"
+              <button
                 type="button"
                 onClick={() => update(current => ({ ...current, reasons: current.reasons.filter(item => item.localId !== reason.localId) }))}
                 disabled={reasons.length <= 1}
@@ -251,7 +246,7 @@ export function UnimedConfigurationReasonsSection({ reasons, fieldErrors, clearF
                 aria-label={`Excluir motivo ${index + 1}`}
               >
                 <Trash2 className="size-4" aria-hidden="true" />
-              </Button>
+              </button>
             </div>
           </div>
         ))}

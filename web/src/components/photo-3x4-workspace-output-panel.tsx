@@ -9,7 +9,6 @@ import buttonsStyles from "./photo-3x4/buttons.module.css";
 import studioStyles from "./photo-3x4/studio.module.css";
 import outputStyles from "./photo-3x4/output-panel.module.css";
 import { LabelField } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
@@ -151,30 +150,30 @@ export function PhotoOutputPanel({
       ) : null}
 
       <div className={outputStyles.actions}>
-        <Button variant="plain" type="button" onClick={downloadCurrentPhoto} disabled={!hasFiles || isBusy} className={buttonsStyles.primaryButton}>
+        <button type="button" onClick={downloadCurrentPhoto} disabled={!hasFiles || isBusy} className={buttonsStyles.primaryButton}>
           {isProcessingPhoto ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Scissors className="size-4" aria-hidden="true" />}
           {isProcessingPhoto ? "Processando..." : "Baixar foto atual"}
-        </Button>
+        </button>
 
         {isBatch ? (
-          <Button variant="plain" type="button" onClick={processZip} disabled={!hasFiles || isBusy} className={buttonsStyles.secondaryButton}>
+          <button type="button" onClick={processZip} disabled={!hasFiles || isBusy} className={buttonsStyles.secondaryButton}>
             {isProcessingZip ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Archive className="size-4" aria-hidden="true" />}
             Baixar ZIP
-          </Button>
+          </button>
         ) : null}
 
         {singleResult ? (
-          <Button variant="plain" type="button" onClick={() => downloadResult(singleResult)} className={buttonsStyles.secondaryButton}>
+          <button type="button" onClick={() => downloadResult(singleResult)} className={buttonsStyles.secondaryButton}>
             <Download className="size-4" aria-hidden="true" />
             Baixar foto novamente
-          </Button>
+          </button>
         ) : null}
 
         {zipResult ? (
-          <Button variant="plain" type="button" onClick={() => downloadResult(zipResult)} className={buttonsStyles.secondaryButton}>
+          <button type="button" onClick={() => downloadResult(zipResult)} className={buttonsStyles.secondaryButton}>
             <Download className="size-4" aria-hidden="true" />
             Baixar ZIP novamente
-          </Button>
+          </button>
         ) : null}
       </div>
       {hasProcessingError ? (
@@ -185,15 +184,14 @@ export function PhotoOutputPanel({
       <details className={outputStyles.outputDetails}>
         <summary>Dimensões e ajustes</summary>
         <div className="grid gap-3">
-          <Button
-            variant="plain"
+          <button
             type="button"
             onClick={resetAdjustments}
             className="inline-flex items-center justify-center gap-2 app-radius-md border app-border px-4 py-2 text-sm font-medium app-text app-hover-surface"
           >
             <RotateCcw className="size-4" aria-hidden="true" />
             {hasFiles ? "Restaurar ajustes desta foto" : "Restaurar ajustes"}
-          </Button>
+          </button>
 
           <div className="app-radius-md border app-border app-bg-surface p-3">
             <p className="text-xs font-semibold uppercase app-text-muted">Dimensões da imagem</p>

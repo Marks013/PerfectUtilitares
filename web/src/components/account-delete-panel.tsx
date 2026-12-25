@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import styles from "./account.module.css";
 import { dangerNotice } from "@/components/ui/classes";
-import { Button } from "@/components/ui/button";
 
 async function getErrorMessage(response: Response) {
   const fallback = "Não foi possível excluir sua conta agora. Tente novamente em instantes.";
@@ -49,15 +48,14 @@ export function AccountDeletePanel({ email }: { email: string }) {
 
         <AlertDialog>
           <AlertDialogTrigger asChild>
-            <Button
-              variant="plain"
+            <button
               type="button"
               disabled={mutation.isPending}
               className="inline-flex min-h-11 items-center gap-2 app-radius-md border app-border-danger app-bg-danger-soft px-4 py-2 text-sm font-semibold app-text-danger app-hover-surface disabled:opacity-60"
             >
               <Trash2 className="size-4" aria-hidden="true" />
               {mutation.isPending ? "Excluindo..." : "Excluir minha conta"}
-            </Button>
+            </button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>

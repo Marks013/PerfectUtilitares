@@ -19,7 +19,6 @@ import { type PresenceEventDetail, type PresenceGiftAdmin, presenceApi } from ".
 import { CategoryForm, CategoryOptions, type CategoryValues, GiftForm } from "./presence-gift-forms";
 import styles from "./presence-gift-manager.module.css";
 import { type GiftCategory, type GiftValues, giftGroups, giftIsAvailable, giftPayload } from "./presence-gift-model";
-import { Button } from "@/components/ui/button";
 
 type Change = { key: string; url: string; method: "POST" | "PATCH" | "DELETE"; message: string; body?: object };
 
@@ -38,26 +37,12 @@ function ReorderButtons({
 }) {
   return (
     <div className={styles.reorder}>
-      <Button
-        variant="plain"
-        type="button"
-        className={styles.iconButton}
-        aria-label={`Mover ${name} para cima`}
-        disabled={disabled || first}
-        onClick={() => onMove(-1)}
-      >
+      <button type="button" className={styles.iconButton} aria-label={`Mover ${name} para cima`} disabled={disabled || first} onClick={() => onMove(-1)}>
         <ChevronUp aria-hidden="true" />
-      </Button>
-      <Button
-        variant="plain"
-        type="button"
-        className={styles.iconButton}
-        aria-label={`Mover ${name} para baixo`}
-        disabled={disabled || last}
-        onClick={() => onMove(1)}
-      >
+      </button>
+      <button type="button" className={styles.iconButton} aria-label={`Mover ${name} para baixo`} disabled={disabled || last} onClick={() => onMove(1)}>
         <ChevronDown aria-hidden="true" />
-      </Button>
+      </button>
     </div>
   );
 }
@@ -79,9 +64,9 @@ function ConfirmAction({
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="plain" type="button" className={styles.button} disabled={disabled} aria-label={`${action} ${title}`}>
+        <button type="button" className={styles.button} disabled={disabled} aria-label={`${action} ${title}`}>
           <Icon aria-hidden="true" /> {action}
-        </Button>
+        </button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -253,8 +238,7 @@ export function PresenceGiftManager({
             </p>
           </div>
         </div>
-        <Button
-          variant="plain"
+        <button
           type="button"
           className={`${styles.button} ${styles.primary}`}
           aria-expanded={giftEditor === "new"}
@@ -262,7 +246,7 @@ export function PresenceGiftManager({
           onClick={event => (giftEditor === "new" ? closeGiftEditor() : openGiftEditor("new", event.currentTarget))}
         >
           <Plus aria-hidden="true" /> Novo presente
-        </Button>
+        </button>
       </header>
 
       {giftEditor === "new" && (
@@ -277,8 +261,7 @@ export function PresenceGiftManager({
           <ChevronDown className={styles.chevron} aria-hidden="true" />
         </summary>
         <div className={styles.categoryList}>
-          <Button
-            variant="plain"
+          <button
             type="button"
             className={styles.button}
             aria-expanded={categoryEditor === "new"}
@@ -286,7 +269,7 @@ export function PresenceGiftManager({
             onClick={event => toggleCategoryEditor("new", event.currentTarget)}
           >
             <Plus aria-hidden="true" /> Nova categoria
-          </Button>
+          </button>
           {categoryEditor === "new" && categoryForm()}
           {detail.giftCategories.map((category, index) => (
             <div key={category.id} className={styles.categoryItem}>
@@ -310,8 +293,7 @@ export function PresenceGiftManager({
                     disabled={Boolean(busy)}
                     onMove={delta => moveCategory(index, delta)}
                   />
-                  <Button
-                    variant="plain"
+                  <button
                     type="button"
                     className={styles.button}
                     aria-expanded={categoryEditor === category.id}
@@ -320,7 +302,7 @@ export function PresenceGiftManager({
                     onClick={event => toggleCategoryEditor(category.id, event.currentTarget)}
                   >
                     <Pencil aria-hidden="true" /> Editar
-                  </Button>
+                  </button>
                   <ConfirmAction
                     action="Excluir"
                     title={`a categoria ${category.name}`}
@@ -362,9 +344,9 @@ export function PresenceGiftManager({
           </select>
         </label>
         {hasFilters && (
-          <Button variant="plain" type="button" className={styles.button} onClick={clearFilters}>
+          <button type="button" className={styles.button} onClick={clearFilters}>
             Limpar filtros
-          </Button>
+          </button>
         )}
       </div>
 
@@ -414,8 +396,7 @@ export function PresenceGiftManager({
                         onMove={delta => moveGift(gift, delta)}
                       />
                     )}
-                    <Button
-                      variant="plain"
+                    <button
                       type="button"
                       className={styles.button}
                       aria-expanded={giftEditor === gift.id}
@@ -424,9 +405,8 @@ export function PresenceGiftManager({
                       onClick={event => (giftEditor === gift.id ? closeGiftEditor() : openGiftEditor(gift.id, event.currentTarget))}
                     >
                       <Pencil aria-hidden="true" /> Editar
-                    </Button>
-                    <Button
-                      variant="plain"
+                    </button>
+                    <button
                       type="button"
                       className={styles.button}
                       aria-label={`${gift.active ? "Ocultar" : "Exibir"} ${gift.title}`}
@@ -437,7 +417,7 @@ export function PresenceGiftManager({
                     >
                       {gift.active ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                       {gift.active ? "Ocultar" : "Exibir"}
-                    </Button>
+                    </button>
                     {gift.reservedCount > 0 ? (
                       <ConfirmAction
                         action="Liberar"

@@ -11,7 +11,6 @@ import { SalaryRevisionWorkspaceView } from "./salary-revision-workspace-view";
 import { EventAdjustmentWorkspaceView } from "./event-adjustment-workspace-view";
 import { SalaryPercentageCalculator } from "./salary-percentage-calculator";
 import styles from "./reajuste-salarial.module.css";
-import { Button } from "@/components/ui/button";
 
 type AdvanceModel = ReturnType<typeof useSalaryAdvanceWorkspaceController>;
 type RevisionModel = ReturnType<typeof useSalaryRevisionWorkspaceController>;
@@ -57,8 +56,7 @@ export function ReajusteSalarialWorkspaceView({
       </header>
 
       <div className={styles.tabs} role="tablist" aria-label="Operação salarial" onKeyDown={handleTabKeyDown}>
-        <Button
-          variant="plain"
+        <button
           id="salary-tab-advance"
           type="button"
           role="tab"
@@ -69,9 +67,8 @@ export function ReajusteSalarialWorkspaceView({
           className={styles.tab}
         >
           <TrendingUp className="size-4" aria-hidden="true" /> Antecipação Salarial
-        </Button>
-        <Button
-          variant="plain"
+        </button>
+        <button
           id="salary-tab-revision"
           type="button"
           role="tab"
@@ -82,7 +79,7 @@ export function ReajusteSalarialWorkspaceView({
           className={styles.tab}
         >
           <Percent className="size-4" aria-hidden="true" /> Reajuste Salarial
-        </Button>
+        </button>
       </div>
 
       {mode === "revision" ? (
@@ -137,8 +134,7 @@ export function ReajusteSalarialWorkspaceView({
                         Competência {competencyFromFileName(file.name) ?? "não reconhecida"} · {bytesLabel(file.size)}
                       </p>
                     </div>
-                    <Button
-                      variant="plain"
+                    <button
                       type="button"
                       disabled={model.busy}
                       onClick={() => model.removeFile(fileKey(file))}
@@ -146,7 +142,7 @@ export function ReajusteSalarialWorkspaceView({
                       aria-label={`Remover ${file.name}`}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />
-                    </Button>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -333,16 +329,14 @@ export function ReajusteSalarialWorkspaceView({
               dois PDFs; Limpar encerra essa seleção.
             </p>
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-end">
-              <Button
-                variant="plain"
+              <button
                 type="button"
                 onClick={model.reset}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-app-border-strong px-5 py-3 text-sm font-black text-app-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-teal"
               >
                 <RotateCcw className="size-4" /> Limpar
-              </Button>
-              <Button
-                variant="plain"
+              </button>
+              <button
                 type="button"
                 onClick={() => model.generate("summary")}
                 disabled={model.busy || !model.canGenerate}
@@ -354,9 +348,8 @@ export function ReajusteSalarialWorkspaceView({
                   <Download className="size-4" />
                 )}{" "}
                 Resumo Consolidado
-              </Button>
-              <Button
-                variant="plain"
+              </button>
+              <button
                 type="button"
                 onClick={() => model.generate("detailed")}
                 disabled={model.busy || !model.canGenerate}
@@ -368,7 +361,7 @@ export function ReajusteSalarialWorkspaceView({
                   <Download className="size-4" />
                 )}{" "}
                 Detalhado
-              </Button>
+              </button>
             </div>
           </section>
 

@@ -19,6 +19,10 @@
   display: block;
   max-inline-size: 100%;
   padding: 0.25rem 0.5rem;
+}
+
+/* Com o elemento no seletor, o tamanho vence o do controle comum sem depender da ordem dos arquivos. */
+input.nativeFile {
   font-size: 0.875rem;
 }
 

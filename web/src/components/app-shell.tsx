@@ -7,7 +7,6 @@ import { AppNavigation } from "@/components/app-navigation";
 import { AppNavLink } from "@/components/app-nav-link";
 import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 import styles from "./app-shell.module.css";
-import { Button } from "@/components/ui/button";
 
 const buildTimeFormat = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
@@ -82,10 +81,10 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
             <ThemeToggle />
             {activeSession ? (
               <form action={logoutAction}>
-                <Button variant="plain" type="submit" className="app-icon-button app-logout-button" title="Sair">
+                <button type="submit" className="app-icon-button app-logout-button" title="Sair">
                   <LogOut className="size-4" aria-hidden="true" />
                   <span className="sr-only">Sair</span>
-                </Button>
+                </button>
               </form>
             ) : (
               <Link href="/login" className="app-icon-button" title="Entrar" aria-label="Entrar">

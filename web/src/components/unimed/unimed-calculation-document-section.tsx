@@ -2,7 +2,6 @@
 
 import { FileText, Loader2, Printer } from "lucide-react";
 import styles from "./unimed.module.css";
-import { Button } from "@/components/ui/button";
 
 type DocumentSectionProps = {
   /** Há um cálculo concluído. */
@@ -50,8 +49,7 @@ export function UnimedCalculationDocumentSection({
             />
             <span>Incluir Empréstimo Consignado no PDF</span>
           </label>
-          <Button
-            variant="plain"
+          <button
             type="button"
             onClick={() => window.print()}
             disabled={!available || isCalculating}
@@ -59,9 +57,8 @@ export function UnimedCalculationDocumentSection({
           >
             <Printer className="size-4" aria-hidden="true" />
             Imprimir duas vias
-          </Button>
-          <Button
-            variant="plain"
+          </button>
+          <button
             type="button"
             onClick={async () => {
               if (ready) {
@@ -89,7 +86,7 @@ export function UnimedCalculationDocumentSection({
               {isGenerating ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <FileText className="size-4" aria-hidden="true" />}
               {isGenerating ? `${progressLabel} (${Math.max(1, progress)}%)` : ready ? "Abrir PDF em nova aba" : "Gerar documento obrigatório"}
             </span>
-          </Button>
+          </button>
           {notice ? (
             <p className="text-xs font-semibold leading-5 text-app-muted" role="status">
               {notice}

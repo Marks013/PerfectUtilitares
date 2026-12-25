@@ -3,7 +3,6 @@
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { useEffect } from "react";
 import styles from "./unimed-notice-toast.module.css";
-import { Button } from "@/components/ui/button";
 
 export type UnimedNotice = {
   id: string;
@@ -38,15 +37,14 @@ export function UnimedNoticeToast({ notice, onClose }: { notice: UnimedNotice | 
         <p className="text-sm font-black text-app-fg">{notice.title}</p>
         <p className="mt-1 text-xs leading-5 text-app-muted">{notice.message}</p>
       </div>
-      <Button
-        variant="plain"
+      <button
         type="button"
         onClick={onClose}
         className="grid size-8 shrink-0 place-items-center app-radius-lg text-app-muted hover:bg-black/10"
         aria-label="Fechar aviso"
       >
         <X className="size-4" aria-hidden="true" />
-      </Button>
+      </button>
     </div>
   );
 }

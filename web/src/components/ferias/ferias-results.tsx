@@ -4,7 +4,6 @@ import { AlertTriangle, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { type FeriasAnalysis, type FeriasChoice, type FeriasRow, formatCompetency, formatVacationDate } from "./ferias-contract";
 import styles from "./ferias.module.css";
-import { Button } from "@/components/ui/button";
 
 const fieldClass =
   "mt-1 min-h-11 w-full min-w-0 app-radius-lg border border-app-border bg-app-input px-3 text-sm text-app-fg focus-visible:outline-2 focus-visible:outline-app-teal disabled:opacity-50";
@@ -204,8 +203,7 @@ export function FeriasResults({
           {rows.length} {rows.length === 1 ? "colaborador" : "colaboradores"} · página {currentPage + 1} de {totalPages}
         </p>
         <div className="flex gap-2">
-          <Button
-            variant="plain"
+          <button
             type="button"
             className={iconButtonClass}
             disabled={currentPage === 0}
@@ -214,9 +212,8 @@ export function FeriasResults({
             title="Página anterior"
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
-          </Button>
-          <Button
-            variant="plain"
+          </button>
+          <button
             type="button"
             className={iconButtonClass}
             disabled={currentPage + 1 >= totalPages}
@@ -225,7 +222,7 @@ export function FeriasResults({
             title="Próxima página"
           >
             <ChevronRight className="size-4" aria-hidden="true" />
-          </Button>
+          </button>
         </div>
       </div>
     </section>

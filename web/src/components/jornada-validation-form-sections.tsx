@@ -15,7 +15,6 @@ import {
 } from "./jornada-validation-form-model";
 import controlStyles from "./jornada/controls.module.css";
 import validationStyles from "./jornada/validation.module.css";
-import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 
@@ -73,12 +72,12 @@ export function JornadaValidationFields({
     <form onSubmit={onSubmit} className={validationStyles.validatorPanel}>
       <fieldset className={validationStyles.mode}>
         <legend className="sr-only">Modo de validação</legend>
-        <Button variant="plain" type="button" aria-pressed={!interjornadaAtiva} onClick={() => onModeChange(false)}>
+        <button type="button" aria-pressed={!interjornadaAtiva} onClick={() => onModeChange(false)}>
           Uma jornada
-        </Button>
-        <Button variant="plain" type="button" aria-pressed={interjornadaAtiva} onClick={() => onModeChange(true)}>
+        </button>
+        <button type="button" aria-pressed={interjornadaAtiva} onClick={() => onModeChange(true)}>
           Descanso entre jornadas
-        </Button>
+        </button>
       </fieldset>
       {interjornadaAtiva ? <p className={validationStyles.fieldHint}>{INTERJORNADA_HELP_TEXT}</p> : null}
 
@@ -171,14 +170,14 @@ export function JornadaValidationFields({
       </label>
 
       <div className={validationStyles.validatorActions}>
-        <Button variant="plain" type="submit" disabled={isPending} className={controlStyles.primaryButton}>
+        <button type="submit" disabled={isPending} className={controlStyles.primaryButton}>
           {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
           {isPending ? "Validando..." : "Validar jornada"}
-        </Button>
+        </button>
         {onClear && (
-          <Button variant="plain" type="button" className={controlStyles.secondaryButton} onClick={onClear}>
+          <button type="button" className={controlStyles.secondaryButton} onClick={onClear}>
             <RotateCcw className="size-4" aria-hidden="true" /> Limpar dados
-          </Button>
+          </button>
         )}
       </div>
     </form>

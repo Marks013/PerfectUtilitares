@@ -5,7 +5,6 @@ import type { EventAdjustmentResult } from "@/lib/reajuste-salarial/event-adjust
 import { competencyFromFileName } from "./reajuste-salarial-workspace-model";
 import { displayedEventDifference, eventMoney, filterEventEmployees, type EventFilters, type EventSettings } from "./event-adjustment-workspace-model";
 import type { useEventAdjustmentWorkspaceController } from "./event-adjustment-workspace";
-import { Button } from "@/components/ui/button";
 
 const inputClass =
   "mt-2 w-full min-w-0 rounded-xl border border-app-border-strong bg-app-input px-3 py-3 text-app-fg focus-visible:outline-2 focus-visible:outline-app-teal";
@@ -158,8 +157,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
             </div>
           ) : null}
           <div className="flex justify-end">
-            <Button
-              variant="plain"
+            <button
               type="button"
               className={buttonClass}
               disabled={model.busy}
@@ -169,7 +167,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
               }}
             >
               {model.status === "analyzing" ? "Apurando eventos…" : "Apurar eventos"}
-            </Button>
+            </button>
           </div>
           {model.busy ? (
             <p role="status" className="text-sm">
@@ -313,18 +311,17 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                     {currentPage * 12 + 1}–{Math.min((currentPage + 1) * 12, employees.length)} de {employees.length} colaboradores
                   </p>
                   <div className="flex gap-2">
-                    <Button variant="plain" type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+                    <button type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
                       Anterior
-                    </Button>
-                    <Button
-                      variant="plain"
+                    </button>
+                    <button
                       type="button"
                       className={buttonClass}
                       disabled={(currentPage + 1) * 12 >= employees.length}
                       onClick={() => setPage(currentPage + 1)}
                     >
                       Próxima
-                    </Button>
+                    </button>
                   </div>
                 </nav>
               )}

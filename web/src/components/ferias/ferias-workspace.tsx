@@ -4,7 +4,6 @@ import { Download, FileSpreadsheet, LoaderCircle, RefreshCw, Trash2, X } from "l
 import { FeriasResults } from "./ferias-results";
 import { useFeriasWorkspace } from "./use-ferias-workspace";
 import styles from "./ferias.module.css";
-import { Button } from "@/components/ui/button";
 
 const buttonClass = styles.button;
 
@@ -47,26 +46,20 @@ export function FeriasWorkspace() {
           </div>
         )}
         <div className={styles.actions}>
-          <Button
-            variant="plain"
-            type="button"
-            disabled={!model.file || model.busy}
-            onClick={() => void model.run("analisar")}
-            className={`${buttonClass} ${styles.primary}`}
-          >
+          <button type="button" disabled={!model.file || model.busy} onClick={() => void model.run("analisar")} className={`${buttonClass} ${styles.primary}`}>
             <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
             {model.analysis ? "Analisar novamente" : "Analisar planilha"}
-          </Button>
+          </button>
           {model.busy && (
-            <Button variant="plain" type="button" onClick={model.cancel} className={`${buttonClass} border border-app-border`}>
+            <button type="button" onClick={model.cancel} className={`${buttonClass} border border-app-border`}>
               <X className="size-4" aria-hidden="true" />
               Cancelar
-            </Button>
+            </button>
           )}
-          <Button variant="plain" type="button" onClick={() => model.selectFile(null)} className={`${buttonClass} border border-app-border`}>
+          <button type="button" onClick={() => model.selectFile(null)} className={`${buttonClass} border border-app-border`}>
             <Trash2 className="size-4" aria-hidden="true" />
             Limpar dados
-          </Button>
+          </button>
           <div role="status" aria-live="polite" aria-atomic="true" className="min-w-0 text-sm text-app-muted">
             {model.busy ? (
               <span className="inline-flex items-center gap-2">
@@ -104,10 +97,10 @@ export function FeriasWorkspace() {
               Baixar novamente
             </a>
           ) : (
-            <Button variant="plain" type="button" disabled={!canFinish} onClick={() => void model.finish()} className={`${buttonClass} ${styles.primary}`}>
+            <button type="button" disabled={!canFinish} onClick={() => void model.finish()} className={`${buttonClass} ${styles.primary}`}>
               {model.stale ? <RefreshCw className="size-4" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
               {model.stale ? "Aplicar correções e baixar" : "Baixar planilha"}
-            </Button>
+            </button>
           )}
         </div>
       )}

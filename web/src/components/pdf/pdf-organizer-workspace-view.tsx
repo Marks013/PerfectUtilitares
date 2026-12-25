@@ -28,7 +28,6 @@ import { PdfVisualCropEditor } from "./pdf-visual-crop-editor";
 import organizerStyles from "./styles/organizer.module.css";
 import shellStyles from "./styles/shell.module.css";
 import cropStyles from "./styles/visual-crop.module.css";
-import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof usePdfOrganizerWorkspaceController>;
 
@@ -92,10 +91,10 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
             <ArrowLeft className="size-4" aria-hidden="true" />
             Todas as ferramentas
           </Link>
-          <Button variant="plain" type="button" className={shellStyles.secondaryButton} onClick={open} disabled={Boolean(upload) || processingLocked}>
+          <button type="button" className={shellStyles.secondaryButton} onClick={open} disabled={Boolean(upload) || processingLocked}>
             <Upload className="size-4" aria-hidden="true" />
             Adicionar PDFs
-          </Button>
+          </button>
         </div>
       </header>
 
@@ -135,60 +134,41 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       <fieldset className={organizerStyles.workspaceToolbar}>
         <legend className="sr-only">Ações das páginas</legend>
         <div className={organizerStyles.toolbarGroup}>
-          <Button variant="plain" type="button" onClick={undo} disabled={!model.canUndo} title="Desfazer">
+          <button type="button" onClick={undo} disabled={!model.canUndo} title="Desfazer">
             <Undo2 className="size-4" aria-hidden="true" />
             Desfazer
-          </Button>
-          <Button variant="plain" type="button" onClick={redo} disabled={!model.canRedo} title="Refazer">
+          </button>
+          <button type="button" onClick={redo} disabled={!model.canRedo} title="Refazer">
             <Redo2 className="size-4" aria-hidden="true" />
             Refazer
-          </Button>
+          </button>
         </div>
 
         {model.showReverse ? (
-          <Button
-            variant="plain"
-            type="button"
-            onClick={model.reversePages}
-            disabled={!model.canReverse}
-            title="Inverter todas as páginas, da última para a primeira"
-          >
+          <button type="button" onClick={model.reversePages} disabled={!model.canReverse} title="Inverter todas as páginas, da última para a primeira">
             <ArrowDownUp className="size-4" aria-hidden="true" />
             Inverter ordem
-          </Button>
+          </button>
         ) : null}
 
         <div className={`${organizerStyles.toolbarGroup} ${organizerStyles.toolbarGroupSelection}`}>
-          <Button variant="plain" type="button" onClick={() => rotate(selectedIds)} disabled={!selectedIds.size || processingLocked}>
+          <button type="button" onClick={() => rotate(selectedIds)} disabled={!selectedIds.size || processingLocked}>
             <RotateCw className="size-4" aria-hidden="true" />
             Girar
-          </Button>
-          <Button variant="plain" type="button" onClick={() => duplicate(selectedIds)} disabled={!selectedIds.size || processingLocked}>
+          </button>
+          <button type="button" onClick={() => duplicate(selectedIds)} disabled={!selectedIds.size || processingLocked}>
             <Copy className="size-4" aria-hidden="true" />
             Duplicar
-          </Button>
-          <Button
-            variant="plain"
-            type="button"
-            className={organizerStyles.dangerButton}
-            onClick={() => remove(selectedIds)}
-            disabled={!selectedIds.size || processingLocked}
-          >
+          </button>
+          <button type="button" className={organizerStyles.dangerButton} onClick={() => remove(selectedIds)} disabled={!selectedIds.size || processingLocked}>
             <Trash2 className="size-4" aria-hidden="true" />
             Excluir
-          </Button>
+          </button>
           {selectedIds.size ? (
-            <Button
-              variant="plain"
-              type="button"
-              className={shellStyles.iconButton}
-              onClick={model.clearSelection}
-              disabled={processingLocked}
-              title="Limpar seleção"
-            >
+            <button type="button" className={shellStyles.iconButton} onClick={model.clearSelection} disabled={processingLocked} title="Limpar seleção">
               <X className="size-4" aria-hidden="true" />
               <span className="sr-only">Limpar seleção</span>
-            </Button>
+            </button>
           ) : null}
         </div>
         <p className={organizerStyles.organizerSelection} role="status">
@@ -209,13 +189,13 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
               </small>
             </div>
             <div>
-              <Button variant="plain" type="button" disabled={processingLocked || !selectedIds.size} onClick={() => void applyCrop(selectedIds)}>
+              <button type="button" disabled={processingLocked || !selectedIds.size} onClick={() => void applyCrop(selectedIds)}>
                 <Crop className="size-4" aria-hidden="true" />
                 Aplicar nas selecionadas
-              </Button>
-              <Button variant="plain" type="button" disabled={processingLocked} onClick={() => void applyCrop(new Set(pages.map(page => page.id)))}>
+              </button>
+              <button type="button" disabled={processingLocked} onClick={() => void applyCrop(new Set(pages.map(page => page.id)))}>
                 Aplicar em todas
-              </Button>
+              </button>
             </div>
           </header>
           {cropPreviewPage ? (
@@ -234,9 +214,9 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       {error ? (
         <div className={`${shellStyles.alert} ${shellStyles.alertDanger}`} data-testid="pdf-alert" role="alert">
           {error}
-          <Button variant="plain" type="button" onClick={() => setError(null)} aria-label="Fechar aviso">
+          <button type="button" onClick={() => setError(null)} aria-label="Fechar aviso">
             <X className="size-4" aria-hidden="true" />
-          </Button>
+          </button>
         </div>
       ) : null}
 
@@ -394,12 +374,11 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           {saveState === "error" || saveState === "pending" ? "Alterações não salvas" : null}
         </div>
         {saveState === "error" && !processingLocked ? (
-          <Button variant="plain" type="button" className={shellStyles.secondaryButton} disabled={Boolean(upload)} onClick={model.retrySave}>
+          <button type="button" className={shellStyles.secondaryButton} disabled={Boolean(upload)} onClick={model.retrySave}>
             Tentar salvar novamente
-          </Button>
+          </button>
         ) : null}
-        <Button
-          variant="plain"
+        <button
           type="button"
           className={organizerStyles.organizerFinish}
           data-testid="pdf-organizer__finish"
@@ -418,7 +397,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
               : processing.status === "SUCCEEDED"
                 ? "Concluído"
                 : copy.finishLabel}
-        </Button>
+        </button>
       </footer>
     </div>
   );

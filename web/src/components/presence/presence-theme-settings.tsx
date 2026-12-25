@@ -5,7 +5,6 @@ import type { PresenceTheme } from "./presence-admin-model";
 import { applyDesign, invitationDesigns } from "./presence-editor-model";
 import { invitationAccents } from "./invitation-card";
 import styles from "./presence-editor.module.css";
-import { Button } from "@/components/ui/button";
 
 type Props = {
   theme: PresenceTheme;
@@ -29,13 +28,13 @@ export function PresenceThemeSettings({ theme, onChange }: Props) {
               theme.layout === design.layout &&
               theme.alignment === design.alignment;
             return (
-              <Button variant="plain" key={design.name} type="button" aria-pressed={selected} onClick={() => onChange(applyDesign(theme, design))}>
+              <button key={design.name} type="button" aria-pressed={selected} onClick={() => onChange(applyDesign(theme, design))}>
                 <span className={styles.thumb}>
                   {cover.image ? <Image src={cover.image} alt="" fill sizes="160px" /> : <i aria-hidden="true">Aa</i>}
                   {selected && <Check aria-hidden="true" />}
                 </span>
                 {design.name}
-              </Button>
+              </button>
             );
           })}
         </div>
@@ -44,10 +43,10 @@ export function PresenceThemeSettings({ theme, onChange }: Props) {
         <legend>Cor de destaque</legend>
         <div className={styles.colors}>
           {(Object.keys(invitationAccents) as PresenceTheme["accent"][]).map(key => (
-            <Button variant="plain" type="button" key={key} aria-pressed={theme.accent === key} onClick={() => onChange({ ...theme, accent: key })}>
+            <button type="button" key={key} aria-pressed={theme.accent === key} onClick={() => onChange({ ...theme, accent: key })}>
               <span style={{ backgroundColor: invitationAccents[key].color }}>{theme.accent === key && <Check aria-hidden="true" />}</span>
               {invitationAccents[key].label}
-            </Button>
+            </button>
           ))}
         </div>
       </fieldset>

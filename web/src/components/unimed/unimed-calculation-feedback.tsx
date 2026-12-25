@@ -3,7 +3,6 @@
 import { AlertCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { FieldErrors } from "./unimed-calculation-types";
-import { Button } from "@/components/ui/button";
 
 const fieldTargets: Record<string, string> = {
   employeeName: "unimed-name",
@@ -50,8 +49,7 @@ export function UnimedCalculationFeedback({ errors, message, focusRequest }: { e
           <ul className="mt-2 space-y-1">
             {entries.map(([field, error]) => (
               <li key={field}>
-                <Button
-                  variant="plain"
+                <button
                   type="button"
                   className="min-h-11 py-2 text-left font-bold underline underline-offset-4"
                   onClick={() => {
@@ -70,7 +68,7 @@ export function UnimedCalculationFeedback({ errors, message, focusRequest }: { e
                   }}
                 >
                   {error}
-                </Button>
+                </button>
               </li>
             ))}
           </ul>

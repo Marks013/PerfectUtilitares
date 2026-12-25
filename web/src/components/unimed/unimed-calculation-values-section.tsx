@@ -5,7 +5,6 @@ import type { DependentValues, FieldErrors, FormValues, MoneyField } from "./uni
 import { MAX_DEPENDENTS, createDependent, formatCpf } from "./unimed-calculation-utils";
 import styles from "./unimed.module.css";
 import { panelFieldClass } from "@/components/ui/classes";
-import { Button } from "@/components/ui/button";
 
 type ValuesSectionProps = {
   form: FormValues;
@@ -92,8 +91,7 @@ export function UnimedCalculationValuesSection({
               <p className="text-xs text-app-muted">Até {MAX_DEPENDENTS} dependentes por cálculo.</p>
             </div>
           </div>
-          <Button
-            variant="plain"
+          <button
             type="button"
             onClick={() => updateForm("dependents", [...form.dependents, createDependent(form.planEnrollmentDate)])}
             disabled={form.dependents.length >= MAX_DEPENDENTS}
@@ -101,7 +99,7 @@ export function UnimedCalculationValuesSection({
           >
             <Plus className="size-4" aria-hidden="true" />
             Adicionar dependente
-          </Button>
+          </button>
         </div>
 
         <FieldError id="unimed-dependents-error" message={errors.dependents} />
@@ -268,8 +266,7 @@ export function UnimedCalculationValuesSection({
                         </>
                       )}
                       <div className="md:col-span-2 xl:col-span-4 flex justify-end">
-                        <Button
-                          variant="plain"
+                        <button
                           type="button"
                           onClick={() =>
                             updateForm(
@@ -282,7 +279,7 @@ export function UnimedCalculationValuesSection({
                         >
                           <Trash2 className="size-4" aria-hidden="true" />
                           Remover
-                        </Button>
+                        </button>
                       </div>
                     </div>
                   </details>

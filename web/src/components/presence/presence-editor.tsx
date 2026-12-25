@@ -9,7 +9,6 @@ import { eventInstant, invitationDraft, invitationPayload, validateInvitation, t
 import { PresenceThemeSettings } from "./presence-theme-settings";
 import { CoverEditor, TemplateLibrary } from "./invitation-customization";
 import styles from "./presence-editor.module.css";
-import { Button } from "@/components/ui/button";
 
 const pages = [
   { key: "content", label: "Conteúdo", icon: PencilLine },
@@ -124,15 +123,15 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
       >
         <fieldset className={styles.tabs} aria-label="Personalização" disabled={busy}>
           {pages.map(({ key, label, icon: Icon }) => (
-            <Button variant="plain" key={key} type="button" aria-pressed={page === key} onClick={() => setPage(key)}>
+            <button key={key} type="button" aria-pressed={page === key} onClick={() => setPage(key)}>
               <Icon aria-hidden="true" />
               {label}
-            </Button>
+            </button>
           ))}
-          <Button variant="plain" type="button" className={styles.jump} onClick={expandPreview}>
+          <button type="button" className={styles.jump} onClick={expandPreview}>
             <Eye aria-hidden="true" />
             Prévia
-          </Button>
+          </button>
         </fieldset>
         <fieldset className={styles.fields} disabled={busy}>
           {duplicate && (
@@ -301,8 +300,7 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
             </p>
           )}
           {edited && (
-            <Button
-              variant="plain"
+            <button
               type="button"
               className={styles.undo}
               disabled={busy}
@@ -319,32 +317,32 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
             >
               <RotateCcw aria-hidden="true" />
               {stale ? "Recarregar" : "Desfazer"}
-            </Button>
+            </button>
           )}
           {onCancel && (
-            <Button variant="plain" type="button" disabled={busy} onClick={onCancel}>
+            <button type="button" disabled={busy} onClick={onCancel}>
               Cancelar
-            </Button>
+            </button>
           )}
-          <Button variant="plain" className={styles.save} type="submit" disabled={busy || Boolean(stale) || (!creating && !edited)}>
+          <button className={styles.save} type="submit" disabled={busy || Boolean(stale) || (!creating && !edited)}>
             {!creating && !edited ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />}
             {saving ? "Salvando…" : customizing ? "Aguarde…" : creating ? "Criar evento" : edited ? "Salvar alterações" : "Salvo"}
-          </Button>
+          </button>
         </div>
       </form>
       <section className={styles.preview} aria-label="Prévia do convite">
         <div className={styles.toolbar}>
           <strong>Prévia</strong>
           <div className={styles.sizes}>
-            <Button variant="plain" type="button" aria-label="Prévia ampla" aria-pressed={!compact} onClick={() => setCompact(false)}>
+            <button type="button" aria-label="Prévia ampla" aria-pressed={!compact} onClick={() => setCompact(false)}>
               <Monitor aria-hidden="true" />
-            </Button>
-            <Button variant="plain" type="button" aria-label="Prévia no celular" aria-pressed={compact} onClick={() => setCompact(true)}>
+            </button>
+            <button type="button" aria-label="Prévia no celular" aria-pressed={compact} onClick={() => setCompact(true)}>
               <Smartphone aria-hidden="true" />
-            </Button>
-            <Button variant="plain" type="button" aria-label="Ampliar prévia" title="Ampliar prévia" onClick={expandPreview}>
+            </button>
+            <button type="button" aria-label="Ampliar prévia" title="Ampliar prévia" onClick={expandPreview}>
               <Maximize2 aria-hidden="true" />
-            </Button>
+            </button>
           </div>
           {!creating && detail.guests.length > 0 && (
             <select aria-label="Visualizar como" value={guest ? guest.id : ""} onChange={e => setGuestId(e.target.value)}>
@@ -364,10 +362,10 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
       <Dialog ref={preview} className={styles.expanded} aria-label="Prévia ampliada" onClose={() => setExpanded(false)}>
         <div className={styles.dialogBar}>
           <strong>Prévia do convite</strong>
-          <Button variant="plain" type="button" onClick={() => preview.current?.close()}>
+          <button type="button" onClick={() => preview.current?.close()}>
             <X aria-hidden="true" />
             Fechar
-          </Button>
+          </button>
         </div>
         {expanded && <div className={styles.sheet}>{card}</div>}
       </Dialog>

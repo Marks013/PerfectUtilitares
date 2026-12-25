@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { failureMessages, unlockReajuste } from "./reajuste-requests";
 import styles from "./reajuste-salarial.module.css";
-import { Button } from "@/components/ui/button";
 
 export function ReajusteSalarialAccessForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
@@ -62,10 +61,10 @@ export function ReajusteSalarialAccessForm({ nextPath }: { nextPath: string }) {
             {error}
           </p>
         ) : null}
-        <Button variant="plain" className={styles.action} disabled={submitting} type="submit">
+        <button className={styles.action} disabled={submitting} type="submit">
           <ShieldCheck className="size-4" aria-hidden="true" />
           {submitting ? "Verificando..." : "Desbloquear módulo"}
-        </Button>
+        </button>
       </form>
     </section>
   );

@@ -29,7 +29,6 @@ import { UnimedConfigurationPlansSection } from "./unimed-configuration-manager-
 import { UnimedExcelDevices } from "./unimed-excel-devices";
 import { UnimedNoticeToast } from "./unimed-notice-toast";
 import styles from "./unimed.module.css";
-import { Button } from "@/components/ui/button";
 
 const HIGHLIGHTED = "Revise o campo destacado antes de salvar.";
 
@@ -197,10 +196,10 @@ export function UnimedConfigurationManager() {
               <h1 className={styles.title}>Configurações e valores</h1>
               <p className={styles.subtitle}>O sistema mantém a tabela ativa e a competência anterior. Valores financeiros usam duas casas decimais.</p>
             </div>
-            <Button variant="plain" type="button" onClick={() => void reload()} disabled={saving} className={styles.secondaryAction}>
+            <button type="button" onClick={() => void reload()} disabled={saving} className={styles.secondaryAction}>
               <RefreshCw className="size-4" aria-hidden="true" />
               Recarregar
-            </Button>
+            </button>
           </div>
         </header>
 
@@ -274,8 +273,7 @@ export function UnimedConfigurationManager() {
 
         <div className="sticky bottom-4 z-20 flex flex-col gap-3 rounded-2xl border border-app-border bg-app-shell p-4 shadow-app-shell backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-5 text-app-muted">Salvar cria ou atualiza versão da vigência informada.</p>
-          <Button
-            variant="plain"
+          <button
             type="button"
             onClick={save}
             disabled={saving || savedReloadPending}
@@ -283,7 +281,7 @@ export function UnimedConfigurationManager() {
           >
             {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
             {saving ? "Salvando…" : "Salvar configurações"}
-          </Button>
+          </button>
         </div>
       </div>
     </ConfigFieldContext.Provider>

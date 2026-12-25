@@ -4,7 +4,6 @@ import { useMutation } from "@tanstack/react-query";
 import { LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
 import styles from "./unimed.module.css";
-import { Button } from "@/components/ui/button";
 
 export function UnimedAccessLogoutButton() {
   const router = useRouter();
@@ -23,8 +22,7 @@ export function UnimedAccessLogoutButton() {
 
   return (
     <>
-      <Button
-        variant="plain"
+      <button
         aria-label="Bloquear módulo Unimed"
         className={styles.logout}
         disabled={busy}
@@ -35,7 +33,7 @@ export function UnimedAccessLogoutButton() {
       >
         <LockKeyhole className="size-4" aria-hidden="true" />
         <span>{busy ? "Bloqueando…" : "Bloquear módulo"}</span>
-      </Button>
+      </button>
       {error ? (
         <p role="alert" className={styles.sessionError}>
           Não foi possível bloquear o módulo Unimed. Tente novamente.

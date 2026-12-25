@@ -7,7 +7,6 @@ import { getEditorState, getFileKey } from "./photo-3x4-workspace-model";
 import buttonsStyles from "./photo-3x4/buttons.module.css";
 import studioStyles from "./photo-3x4/studio.module.css";
 import fileListStyles from "./photo-3x4/file-list.module.css";
-import { Button } from "@/components/ui/button";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
@@ -49,10 +48,10 @@ export function PhotoFileList({
     <div className={`${studioStyles.card} ${fileListStyles.fileList}`}>
       <div className={fileListStyles.fileListHeader}>
         <h2>Fotos do lote</h2>
-        <Button variant="plain" type="button" onClick={clearFiles} disabled={isBusy} className={buttonsStyles.miniButton}>
+        <button type="button" onClick={clearFiles} disabled={isBusy} className={buttonsStyles.miniButton}>
           <X className="size-3" aria-hidden="true" />
           Limpar
-        </Button>
+        </button>
       </div>
       <div className={fileListStyles.fileListItems}>
         {files.map((file, index) => {
@@ -62,8 +61,7 @@ export function PhotoFileList({
           const isProcessingThisFile = isDownloading && processingFileKey === fileKey;
           return (
             <div key={fileKey} className={index === selectedIndex ? `${fileListStyles.fileRow} ${fileListStyles.fileRowActive}` : fileListStyles.fileRow}>
-              <Button
-                variant="plain"
+              <button
                 type="button"
                 onClick={() => setSelectedIndex(index)}
                 aria-pressed={index === selectedIndex}
@@ -75,13 +73,12 @@ export function PhotoFileList({
                   {index + 1}
                 </span>
                 <span className={fileListStyles.fileRowName}>{file.name}</span>
-              </Button>
+              </button>
               <span className={fileListStyles.fileRowMeta}>
                 {hasFaceCrop ? <small>Recorte manual</small> : null}
                 {(file.size / 1024 / 1024).toFixed(2)} MB
               </span>
-              <Button
-                variant="plain"
+              <button
                 type="button"
                 onClick={() => processPhotoFile(file)}
                 disabled={isBusy}
@@ -90,7 +87,7 @@ export function PhotoFileList({
                 aria-label={`Baixar ${file.name}`}
               >
                 {isProcessingThisFile ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
-              </Button>
+              </button>
             </div>
           );
         })}

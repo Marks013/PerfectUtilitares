@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/unimed/email/reconciliacao";
 const maxRecipients = 10;
@@ -99,9 +98,9 @@ export function UnimedEmailReconciliation() {
           </h2>
           <p className="mt-1 text-sm text-app-muted">Consulte a entrega no serviço de e-mail antes de registrar o resultado. Esta ação não envia mensagens.</p>
         </div>
-        <Button variant="plain" type="button" className={action} disabled={loading} onClick={() => void load()}>
+        <button type="button" className={action} disabled={loading} onClick={() => void load()}>
           {loading ? "Aguarde…" : attempts ? "Atualizar lista" : "Consultar envios"}
-        </Button>
+        </button>
       </div>
       {notice && (
         <p role="status" className="text-sm">
@@ -155,9 +154,9 @@ export function UnimedEmailReconciliation() {
                 <input type="checkbox" required {...register("confirmed")} />
                 Conferi o resultado para todos os destinatários.
               </label>
-              <Button variant="plain" type="submit" className={action} disabled={!confirmed}>
+              <button type="submit" className={action} disabled={!confirmed}>
                 Registrar resultado
-              </Button>
+              </button>
             </fieldset>
           )}
         </form>
