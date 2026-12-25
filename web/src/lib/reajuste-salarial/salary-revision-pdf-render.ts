@@ -1,4 +1,5 @@
 import { formatCents, formatPercentage } from "./money";
+import { drawReportFooters } from "./pdf-footers";
 import type { AppliedSalaryRevisionEmployee, SalaryRevisionBranchGroup, SalaryRevisionReport } from "./salary-revision-types";
 
 type ColumnKind = "registration" | "name" | "role" | "current" | "application" | "percentage" | "adjustment" | "new";
@@ -262,35 +263,6 @@ function employeeRow(
   return y + height;
 }
 
-function footers(doc: PDFKit.PDFDocument, report: SalaryRevisionReport) {
-  const range = doc.bufferedPageRange();
-  for (let pageIndex = range.start; pageIndex < range.start + range.count; pageIndex += 1) {
-    doc.switchToPage(pageIndex);
-    const left = doc.page.margins.left;
-    const right = doc.page.width - doc.page.margins.right;
-    const y = doc.page.height - doc.page.margins.bottom - 9;
-    doc
-      .moveTo(left, y - 4)
-      .lineTo(right, y - 4)
-      .strokeColor(COLORS.border)
-      .stroke();
-    doc.fillColor(COLORS.muted).font("Helvetica").fontSize(6.5);
-    doc.text("PerfectUtilitares", left, y, { width: 160, lineBreak: false });
-    if (pageIndex === range.start) {
-      doc.text("Documento confidencial — uso interno", left + 180, y, {
-        width: right - left - 360,
-        align: "center",
-        lineBreak: false,
-      });
-    }
-    doc.text(`Página ${pageIndex - range.start + 1} de ${range.count} | ${report.parserProfile}`, right - 210, y, {
-      width: 210,
-      align: "right",
-      lineBreak: false,
-    });
-  }
-}
-
 export function drawSalaryRevisionReport(doc: PDFKit.PDFDocument, report: SalaryRevisionReport) {
   const left = doc.page.margins.left;
   const usableWidth = doc.page.width - left - doc.page.margins.right;
@@ -339,5 +311,5 @@ export function drawSalaryRevisionReport(doc: PDFKit.PDFDocument, report: Salary
     report.newPayrollCents,
     y + 6,
   );
-  footers(doc, report);
+  drawReportFooters(doc, report.parserProfile);
 }

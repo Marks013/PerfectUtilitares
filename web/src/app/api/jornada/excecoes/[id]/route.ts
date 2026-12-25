@@ -9,9 +9,10 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { db, type DatabaseExecutor } from "@/lib/db";
+import { db } from "@/lib/db";
 import { isRecordNotFound, requireRecord } from "@/lib/db-errors";
 import { jornadaExceptionPatchSchema, zodIssueDetails } from "@/lib/jornada/exception-schema";
+import { exceptionsWithUser } from "@/lib/jornada/exceptions-query";
 
 export const runtime = "nodejs";
 
@@ -29,21 +30,6 @@ function prismaErrorResponse(error: unknown) {
   }
 
   throw error;
-}
-
-function exceptions(executor: DatabaseExecutor) {
-  return executor.orm.public.JornadaException.select(
-    "id",
-    "userId",
-    "nome",
-    "horariosOriginal",
-    "horariosNormalizado",
-    "sabadoOriginal",
-    "sabadoNormalizado",
-    "active",
-    "createdAt",
-    "updatedAt",
-  ).include("user", user => user.select("name", "email"));
 }
 
 export function GET() {
@@ -101,7 +87,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   try {
     const exception = await db.transaction(async tx => {
-      const changed = requireRecord(await exceptions(tx).where({ id }).updateFirst(parsed.data));
+      const changed = requireRecord(await exceptionsWithUser(tx).where({ id }).updateFirst(parsed.data));
 
       await tx.orm.public.AuditLog.create({
         userId: guard.session.user.id,
@@ -146,7 +132,7 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   try {
     const exception = await db.transaction(async tx => {
-      const changed = requireRecord(await exceptions(tx).where({ id }).updateFirst({ active: false }));
+      const changed = requireRecord(await exceptionsWithUser(tx).where({ id }).updateFirst({ active: false }));
 
       await tx.orm.public.AuditLog.create({
         userId: guard.session.user.id,

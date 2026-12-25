@@ -10,25 +10,11 @@ import {
   requireSameOrigin,
   requireSession,
 } from "@/lib/api/security";
-import { db, type DatabaseExecutor } from "@/lib/db";
+import { db } from "@/lib/db";
 import { jornadaExceptionSchema, zodIssueDetails } from "@/lib/jornada/exception-schema";
+import { exceptionsWithUser } from "@/lib/jornada/exceptions-query";
 
 export const runtime = "nodejs";
-
-function exceptionsWithUser(executor: DatabaseExecutor) {
-  return executor.orm.public.JornadaException.select(
-    "id",
-    "userId",
-    "nome",
-    "horariosOriginal",
-    "horariosNormalizado",
-    "sabadoOriginal",
-    "sabadoNormalizado",
-    "active",
-    "createdAt",
-    "updatedAt",
-  ).include("user", user => user.select("name", "email"));
-}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);

@@ -7,7 +7,8 @@ import {
   type JornadaPdfDebugGroup as JornadaPdfDebugGroupData,
   type JornadaPdfEntry,
 } from "./pdf-history-data";
-import { drawFooter, drawGroup, drawHeader, drawSignature } from "./pdf-history-render";
+import { drawFooter } from "./pdf-footer";
+import { drawGroup, drawHeader, drawSignature } from "./pdf-history-render";
 
 export type { JornadaPdfEntry } from "./pdf-history-data";
 

@@ -1,5 +1,6 @@
 import PDFDocument from "pdfkit";
-import { drawSalaryAdvanceReport, drawSalaryAdvanceFooters } from "./pdf-render";
+import { drawReportFooters } from "./pdf-footers";
+import { drawSalaryAdvanceReport } from "./pdf-render";
 import type { SalaryAdvanceReport, SalaryAdvancePdfKind } from "./types";
 import type { EventAdjustmentReport } from "./event-adjustment-types";
 import { buildSalaryAdvanceSummary } from "./advance-events";
@@ -27,7 +28,7 @@ export function generateSalaryAdvancePdf(report: SalaryAdvanceReport, eventRepor
       if (kind === "summary") drawSalaryAdvanceSummary(doc, summary, report, eventReport);
       else if (eventReport) drawSalaryAdvanceEventDetail(doc, summary, report, eventReport);
       else drawSalaryAdvanceReport(doc, report, false);
-      drawSalaryAdvanceFooters(doc, report);
+      drawReportFooters(doc, report.parserProfile);
       doc.end();
     } catch (error) {
       doc.destroy();
