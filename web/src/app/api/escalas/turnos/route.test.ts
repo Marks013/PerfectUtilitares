@@ -614,3 +614,116 @@ describe("POST /api/escalas/turnos code corrections", () => {
     expect((await POST(post(update))).status).toBe(403);
   });
 });
+
+describe("/api/escalas/turnos contract of each action", () => {
+  const markings = ["08:00", "12:00", "14:00", "18:24"];
+  const swapSelection = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", catalogCode: 1500, effectiveFrom: "2026-12-01" };
+  const clockCreation = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", effectiveFrom: "2026-12-01", markings };
+  const correction = { code: 1500, nextCode: 1600, expectedMarkings: markings, markings, confirm: true };
+  const commands = [
+    {
+      body: { action: "SYNC", confirm: true, sources: [{ workspaceId: "w1", expectedRevision: 3, localShiftIds: ["s1"] }] },
+      service: () => mocks.sync,
+      args: (body: object) => [actor, body],
+      status: 201,
+    },
+    { body: { action: "PREVIEW_SWAP", ...swapSelection }, service: () => mocks.preview, args: (body: object) => [actor, body], status: 200 },
+    {
+      body: { action: "APPLY_SWAP", ...swapSelection, previewId: "a".repeat(64), confirm: true },
+      service: () => mocks.apply,
+      args: (body: object) => [actor, body],
+      status: 200,
+    },
+    { body: { action: "CREATE_CATALOG", markings }, service: () => mocks.create, args: () => [actor, markings], status: 201 },
+    { body: { action: "CREATE_CLOCK", ...clockCreation }, service: () => mocks.createClock, args: (body: object) => [actor, body], status: 201 },
+    {
+      body: { action: "SET_CATALOG_ARCHIVED", code: 1500, archived: false, confirm: true },
+      service: () => mocks.archive,
+      args: () => [actor, 1500, false],
+      status: 200,
+    },
+    {
+      body: { action: "DELETE_CATALOG_ENTRY", code: 7, expectedMarkings: markings, confirm: true },
+      service: () => mocks.deleteEntry,
+      args: (body: object) => [actor, body],
+      status: 200,
+    },
+    { body: { action: "UPDATE_CATALOG_ENTRY", ...correction }, service: () => mocks.updateEntry, args: (body: object) => [actor, body], status: 200 },
+    {
+      body: { action: "PREVIEW_CATALOG_MAINTENANCE", operation: "KEEP_ORDER" },
+      service: () => mocks.previewMaintenance,
+      args: () => [actor, "KEEP_ORDER"],
+      status: 200,
+    },
+    {
+      body: { action: "APPLY_CATALOG_MAINTENANCE", operation: "BY_TIME", previewId: "c".repeat(64), confirm: true },
+      service: () => mocks.applyMaintenance,
+      args: () => [actor, "BY_TIME", "c".repeat(64)],
+      status: 200,
+    },
+  ];
+  const writeQuota = { keyPrefix: "escalas-turnos-write", limit: 20, windowMs: 60_000 };
+  const readQuota = { keyPrefix: "escalas-turnos-read", limit: 60, windowMs: 60_000 };
+
+  it.each(commands)("delivers $body.action with its status, body, quota and service arguments", async ({ body, service, args, status }) => {
+    const result = { delivered: body.action };
+    service().mockResolvedValueOnce(result);
+    const response = await POST(post(body));
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual(result);
+    expect(service()).toHaveBeenCalledExactlyOnceWith(...args(body));
+    expect(mocks.rate).toHaveBeenCalledExactlyOnceWith(expect.any(Request), writeQuota);
+    for (const other of commands) if (other.body !== body) expect(other.service()).not.toHaveBeenCalled();
+  });
+
+  it.each(commands)("stops $body.action at the quota and translates the refusal of its service", async ({ body, service }) => {
+    mocks.rate.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    expect((await POST(post(body))).status).toBe(429);
+    expect(service()).not.toHaveBeenCalled();
+    service().mockRejectedValueOnce(new EscalaError(409, "ESCALA_STALE_REVISION", "A versão da proposta mudou."));
+    const response = await POST(post(body));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_STALE_REVISION", message: expect.stringContaining("A versão da proposta mudou.") } });
+  });
+
+  it.each(["PREVIEW_PAYROLL_REFERENCES", "APPLY_PAYROLL_REFERENCES"])("charges the write quota before %s reads the codes", async action => {
+    mocks.rate.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const response = await POST(post(action.startsWith("APPLY") ? { action, previewId: "a".repeat(64), confirm: true } : { action }));
+    expect(response.status).toBe(429);
+    expect(mocks.rate).toHaveBeenCalledExactlyOnceWith(expect.any(Request), writeQuota);
+    expect(mocks.sourceCodes).not.toHaveBeenCalled();
+    expect(mocks.ownCodes).not.toHaveBeenCalled();
+  });
+
+  it("charges the read quota once for each kind of read and stops at it", async () => {
+    mocks.registry.mockResolvedValue({ entries: [], total: 0, nextCursor: null });
+    const urls = [
+      "http://localhost/api/escalas/turnos",
+      "http://localhost/api/escalas/turnos?branchCode=07",
+      "http://localhost/api/escalas/turnos?view=registry",
+    ];
+    for (const url of urls) {
+      mocks.rate.mockClear();
+      const response = await GET(new Request(url));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(mocks.rate).toHaveBeenCalledExactlyOnceWith(expect.any(Request), readQuota);
+    }
+    expect(mocks.registry).toHaveBeenCalledExactlyOnceWith(actor, "", "ALL", 0);
+    expect(mocks.list).toHaveBeenNthCalledWith(1, actor, "", 0, 30, false);
+    expect(mocks.list).toHaveBeenNthCalledWith(2, actor, "", 0, 30, true);
+    mocks.rate.mockResolvedValue(new Response(null, { status: 429 }));
+    for (const url of urls) expect((await GET(new Request(url))).status).toBe(429);
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+    expect(mocks.registry).toHaveBeenCalledOnce();
+  });
+
+  it("refuses oversized and non-JSON commands before reading them", async () => {
+    const send = (headers: Record<string, string>) =>
+      POST(new Request("http://localhost/api/escalas/turnos", { method: "POST", headers: { origin: "http://localhost", ...headers }, body: "{}" }));
+    expect((await send({ "content-type": "text/plain" })).status).toBe(415);
+    expect((await send({ "content-type": "application/json", "content-length": String(512 * 1024 + 1) })).status).toBe(413);
+    expect(mocks.rate).not.toHaveBeenCalled();
+  });
+});
