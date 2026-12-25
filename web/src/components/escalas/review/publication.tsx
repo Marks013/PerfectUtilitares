@@ -2,6 +2,7 @@
 
 import { defaultEscalaExportMode } from "@/lib/escalas/hours/clock-suggestion";
 import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export/export-labels";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
@@ -27,6 +28,11 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context
 import { Button } from "@/components/ui/button";
 
 type Format = "pdf" | "xlsx";
+function exportFailure(cause: Error) {
+  if (cause instanceof TypeError) return "A conexão caiu durante a geração. Confira a internet e tente novamente.";
+  return cause.name !== "TimeoutError" ? cause.message : "A geração demorou mais que o esperado. O rascunho foi preservado. Tente novamente.";
+}
+
 type FileState = {
   url: string;
   filename: string;
@@ -190,13 +196,9 @@ export function Publication({
   useEffect(() => {
     setReviewed(previous => (canReview && isReviewedRevisionCurrent(previous, workspace, dirty, reviewOutdated) ? previous : null));
   }, [workspace, dirty, reviewOutdated, canReview]);
-  const [exporting, setExporting] = useState<Format | null>(null);
-  const [exportHidden, setExportHidden] = useState(false);
-  if (!exporting && exportHidden) setExportHidden(false);
   const [files, setFiles] = useState<Partial<Record<Format, FileState>>>({});
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
-  const [error, setError] = useState("");
   const inFlight = useRef(false);
   const latest = useRef({ workspace, dirty, outdated, needsSync, selectedMode, order, access });
   latest.current = { workspace, dirty, outdated, needsSync, selectedMode, order, access };
@@ -211,6 +213,11 @@ export function Publication({
       owned.clear();
     };
   }, []);
+  const generation = useMutation({ gcTime: 0, retry: false, mutationFn: deliver });
+  const exporting = generation.isPending ? generation.variables.format : null;
+  const error = generation.error ? exportFailure(generation.error) : "";
+  const [exportHidden, setExportHidden] = useState(false);
+  if (!exporting && exportHidden) setExportHidden(false);
   const hasReferences = hasHourReferences(workspace.input);
   const unavailable = busy || needsSync || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
   const blocked = unavailable || outdated;
@@ -264,14 +271,7 @@ export function Publication({
         !needsSync,
     );
 
-  async function prepare(format: Format) {
-    if (!canDownload(format) || exportBlocked(format) || inFlight.current) return;
-    const request = Symbol();
-    inFlight.current = true;
-    setExporting(format);
-    setError("");
-    onExportStateChange?.(request, true);
-    const capturedMode = selectedMode;
+  async function deliver({ format, request, capturedMode }: { format: Format; request: symbol; capturedMode: EscalaExportMode }) {
     try {
       const snapshot = published ? workspace : onPrepare ? await onPrepare() : dirty ? null : workspace;
       if (!mounted.current) return;
@@ -327,20 +327,18 @@ export function Publication({
         ...previous,
         [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order, draftForReview },
       }));
-    } catch (cause) {
-      if (!mounted.current) return;
-      setError(
-        cause instanceof TypeError
-          ? "A conexão caiu durante a geração. Confira a internet e tente novamente."
-          : cause instanceof Error && cause.name !== "TimeoutError"
-            ? cause.message
-            : "A geração demorou mais que o esperado. O rascunho foi preservado. Tente novamente.",
-      );
     } finally {
       inFlight.current = false;
       onExportStateChange?.(request, false);
-      if (mounted.current) setExporting(null);
     }
+  }
+
+  function prepare(format: Format) {
+    if (!canDownload(format) || exportBlocked(format) || inFlight.current) return;
+    const request = Symbol();
+    inFlight.current = true;
+    onExportStateChange?.(request, true);
+    generation.mutate({ format, request, capturedMode: selectedMode });
   }
 
   const fileControls = view !== "review" && (
@@ -421,7 +419,7 @@ export function Publication({
                       Baixar {label}
                     </a>
                   )}
-                  <Button type="button" variant={current ? "default" : "primary"} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>
+                  <Button type="button" variant={current ? "default" : "primary"} disabled={exportBlocked(format)} onClick={() => prepare(format)}>
                     {exporting === format ? "Gerando…" : `Gerar ${label}`}
                   </Button>
                 </article>

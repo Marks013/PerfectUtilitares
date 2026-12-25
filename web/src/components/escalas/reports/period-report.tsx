@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OPERATIONAL_REPORT_SECTION_LABELS, reportDateRequired, type OperationalReportSection } from "@/lib/escalas/reports/operational-report-contracts";
@@ -28,7 +28,24 @@ type Props = {
   disabled: boolean;
   onExportStateChange?: (request: symbol, active: boolean) => void;
 };
-type Feedback = { key: string; state: "loading" | "done" | "error" | "stale"; message: string };
+type Feedback = { state: "loading" | "done" | "error" | "stale"; message: string };
+type PeriodFileRequest = { url: string; format: Format; filename: string; key: string; controller: AbortController };
+
+/** Só mostra o resultado do pedido feito para a seleção que está na tela. */
+function periodFileStatus(
+  file: { variables?: PeriodFileRequest; data?: boolean; error: unknown; isPending: boolean },
+  key: string,
+  activeKey: string | undefined,
+): Feedback | null {
+  const request = file.variables;
+  if (request?.key !== key || request.controller.signal.aborted) return null;
+  if (file.isPending) return activeKey === key ? { state: "loading", message: "Preparando o arquivo do período." } : null;
+  if (file.error) {
+    const stale = file.error instanceof EscalaRequestError && file.error.code === "ESCALA_PERIOD_STALE_REVISION";
+    return { state: stale ? "stale" : "error", message: clientErrorMessage(file.error, "Não foi possível gerar o relatório.") };
+  }
+  return file.data ? { state: "done", message: `${request.format.toUpperCase()} preparado para download.` } : null;
+}
 const contentTypes: Record<Format, string> = {
   pdf: "application/pdf",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -82,7 +99,6 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const [sections, setSections] = useState<OperationalReportSection[]>(["summary", "calendar", "journeys"]);
   const [sectorFilter, setSectorFilter] = useState<string[]>([]);
   const [date, setDate] = useState("");
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const requested = candidates.find(({ plan }) => plan.id === selection.id)?.plan;
   const requestedId = requested?.id;
   const requestedRevision = requested?.revision;
@@ -168,6 +184,8 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const activeContext = useRef(requestKey);
   activeContext.current = requestKey;
   const activeRequest = useRef<{ controller: AbortController; key: string } | null>(null);
+  const file = useMutation({ gcTime: 0, retry: false, mutationFn: deliver });
+  const { reset: clearResult } = file;
   useEffect(
     () => () => {
       if (activeRequest.current?.key === requestKey) {
@@ -177,9 +195,39 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
     },
     [requestKey],
   );
-  const status = feedback?.key === requestKey && (feedback.state !== "loading" || activeRequest.current?.key === requestKey) ? feedback : null;
+  const status = periodFileStatus(file, requestKey, activeRequest.current?.key);
 
-  async function download(format: Format) {
+  async function deliver({ url, format, filename, key, controller }: PeriodFileRequest) {
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
+    const exportId = Symbol();
+    onExportStateChange?.(exportId, true);
+    // Falso: o pedido deixou de valer para a tela e nada é entregue nem anunciado.
+    const valid = () => activeRequest.current?.controller === controller && !controller.signal.aborted && activeContext.current === key;
+    try {
+      const response = await fetch(url, { cache: "no-store", signal });
+      if (!valid()) return false;
+      signal.throwIfAborted();
+      await requireSuccess(response);
+      if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== contentTypes[format]) {
+        throw new Error("O servidor retornou um formato de arquivo inesperado.");
+      }
+      const blob = await response.blob();
+      if (!valid()) return false;
+      signal.throwIfAborted();
+      if (!blob.size) throw new Error("O arquivo retornado está vazio.");
+      const named = /filename="([a-zA-Z0-9_.-]+)"/i.exec(response.headers.get("content-disposition") ?? "")?.[1];
+      downloadBlob(blob, named ?? filename, 60_000);
+      return true;
+    } catch (cause) {
+      if (signal.aborted) throw new Error("O arquivo demorou para ser preparado. Tente novamente.");
+      throw cause;
+    } finally {
+      if (activeRequest.current?.controller === controller) activeRequest.current = null;
+      onExportStateChange?.(exportId, false);
+    }
+  }
+
+  function download(format: Format) {
     if (blocked || !pair || !preview || activeRequest.current || status?.state === "stale" || (format === "pdf" ? !pdf : !xlsx || encOnly)) return;
     const params = new URLSearchParams({
       id: pair.current.id,
@@ -195,46 +243,21 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
     if (operational) for (const section of selectedSections) params.append("section", section);
     if (operational && selectedDate) params.set("date", selectedDate);
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
     activeRequest.current = { controller, key: requestKey };
-    const exportId = Symbol();
-    onExportStateChange?.(exportId, true);
-    const valid = () => activeRequest.current?.controller === controller && !controller.signal.aborted && activeContext.current === requestKey;
-    setFeedback({ key: requestKey, state: "loading", message: "Preparando o arquivo do período." });
-    try {
-      const response = await fetch(`${PERIOD_REPORT_PATH}?${params}`, { cache: "no-store", signal });
-      if (!valid()) return;
-      signal.throwIfAborted();
-      await requireSuccess(response);
-      if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== contentTypes[format]) {
-        throw new Error("O servidor retornou um formato de arquivo inesperado.");
-      }
-      const blob = await response.blob();
-      if (!valid()) return;
-      signal.throwIfAborted();
-      if (!blob.size) throw new Error("O arquivo retornado está vazio.");
-      const filename = /filename="([a-zA-Z0-9_.-]+)"/i.exec(response.headers.get("content-disposition") ?? "")?.[1];
-      downloadBlob(blob, filename ?? `escala-${branch.replace(/[^a-zA-Z0-9_-]/g, "_")}-${preview.startDate}-${preview.endDate}.${format}`, 60_000);
-      setFeedback({ key: requestKey, state: "done", message: `${format.toUpperCase()} preparado para download.` });
-    } catch (cause) {
-      if (!valid()) return;
-      const stale = cause instanceof EscalaRequestError && cause.code === "ESCALA_PERIOD_STALE_REVISION";
-      setFeedback({
-        key: requestKey,
-        state: stale ? "stale" : "error",
-        message: signal.aborted ? "O arquivo demorou para ser preparado. Tente novamente." : clientErrorMessage(cause, "Não foi possível gerar o relatório."),
-      });
-    } finally {
-      if (activeRequest.current?.controller === controller) activeRequest.current = null;
-      onExportStateChange?.(exportId, false);
-    }
+    file.mutate({
+      url: `${PERIOD_REPORT_PATH}?${params}`,
+      format,
+      filename: `escala-${branch.replace(/[^a-zA-Z0-9_-]/g, "_")}-${preview.startDate}-${preview.endDate}.${format}`,
+      key: requestKey,
+      controller,
+    });
   }
 
   function selectOther(id: string) {
     setSelection(previous => ({ id, attempt: previous.attempt + 1 }));
     setSectorFilter([]);
     setDate("");
-    setFeedback(null);
+    clearResult();
   }
 
   if (!canReport) return null;
@@ -263,7 +286,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                 onChange={event => {
                   if (event.target.value !== "schedule" && event.target.value !== "operational") return;
                   setChosenKind(event.target.value);
-                  setFeedback(null);
+                  clearResult();
                 }}
               >
                 <option value="schedule">Escala — folgas e horários</option>
@@ -343,7 +366,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                       onChange={event => {
                         setOnlyEnc(event.target.value === "enc");
                         setDate("");
-                        setFeedback(null);
+                        clearResult();
                       }}
                     >
                       <option value="all">Todos os colaboradores</option>
@@ -363,7 +386,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                         checked={selectedSections.includes(section)}
                         onChange={checked => {
                           setSections(previous => toggle(previous, section, checked));
-                          setFeedback(null);
+                          clearResult();
                         }}
                       />
                     ))}
@@ -385,7 +408,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                           value={selectedDate}
                           onChange={event => {
                             setDate(event.target.value);
-                            setFeedback(null);
+                            clearResult();
                           }}
                         >
                           {!requiresDate && <option value="">Período inteiro</option>}
@@ -412,7 +435,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                       disabled={preview.referencesOnly}
                       onChange={event => {
                         setMode(event.target.value as EscalaExportMode);
-                        setFeedback(null);
+                        clearResult();
                       }}
                     >
                       {!preview.referencesOnly && <option value="both">Folgas e horários</option>}
@@ -443,7 +466,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                               checked,
                             ),
                           );
-                          setFeedback(null);
+                          clearResult();
                         }}
                       />
                     ))}
@@ -470,7 +493,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                       type="button"
                       onClick={() => {
                         setSectorFilter(sectors);
-                        setFeedback(null);
+                        clearResult();
                       }}
                     >
                       {sectors.length ? "Manter apenas os setores disponíveis" : "Limpar filtro de setores"}
@@ -480,12 +503,12 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
               )}
               <div className={layoutStyles.actions}>
                 {pdf && (
-                  <Button type="button" variant="primary" disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("pdf")}>
+                  <Button type="button" variant="primary" disabled={blocked || loading || status?.state === "stale"} onClick={() => download("pdf")}>
                     Gerar PDF de 21 a 20
                   </Button>
                 )}
                 {xlsx && !encOnly && (
-                  <Button type="button" disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("xlsx")}>
+                  <Button type="button" disabled={blocked || loading || status?.state === "stale"} onClick={() => download("xlsx")}>
                     Gerar XLSX de 21 a 20
                   </Button>
                 )}
