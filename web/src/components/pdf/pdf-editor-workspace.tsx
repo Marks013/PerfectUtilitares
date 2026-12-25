@@ -12,11 +12,14 @@ function PdfEditorWorkspaceSession({
   reportActivity: PdfWorkspaceActivityReporter;
 }) {
   const model = usePdfEditorWorkspaceController(props);
-  const hasWork = Boolean(model.jobId || model.recovering || model.uploadProgress !== null);
+  const hasWork = Boolean(model.run.jobId || model.upload.recovering || model.upload.uploadProgress !== null);
   const processing =
-    model.recovering || model.uploadProgress !== null || model.saveState === "saving" || (model.locked && model.processing.status !== "SUCCEEDED");
+    model.upload.recovering ||
+    model.upload.uploadProgress !== null ||
+    model.header.saveState === "saving" ||
+    (model.locked && model.run.processing.status !== "SUCCEEDED");
   useEffect(() => reportActivity({ hasWork, processing }), [hasWork, processing, reportActivity]);
-  return <PdfEditorWorkspaceView model={model} />;
+  return <PdfEditorWorkspaceView {...model} />;
 }
 
 export function PdfEditorWorkspace(props: Parameters<typeof usePdfEditorWorkspaceController>[0]) {

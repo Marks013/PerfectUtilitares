@@ -12,10 +12,10 @@ function OrganizerContent({
   reportActivity: PdfWorkspaceActivityReporter;
 }) {
   const model = usePdfOrganizerWorkspaceController(props);
-  const hasWork = Boolean(model.jobId || model.upload || model.pages.length);
-  const processing = Boolean(model.upload || model.saveState === "saving" || (model.processingLocked && model.processing.status !== "SUCCEEDED"));
+  const hasWork = Boolean(model.run.jobId || model.upload || model.pages.length);
+  const processing = Boolean(model.upload || model.run.saveState === "saving" || (model.processingLocked && model.run.processing.status !== "SUCCEEDED"));
   useEffect(() => reportActivity({ hasWork, processing }), [hasWork, processing, reportActivity]);
-  return <PdfOrganizerWorkspaceView model={model} />;
+  return <PdfOrganizerWorkspaceView {...model} />;
 }
 
 export function PdfOrganizerWorkspace(props: Parameters<typeof usePdfOrganizerWorkspaceController>[0]) {

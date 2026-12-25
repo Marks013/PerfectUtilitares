@@ -12,11 +12,11 @@ function PdfCompressWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
   const model = usePdfCompressWorkspaceController();
   useEffect(() => {
     reportActivity({
-      hasWork: Boolean(model.files.length || model.outputs.length || model.jobId),
-      processing: model.busy,
+      hasWork: Boolean(model.selection.files.length || model.result.outputs.length || model.run.jobId),
+      processing: model.run.busy,
     });
-  }, [model.busy, model.files.length, model.jobId, model.outputs.length, reportActivity]);
-  return <PdfCompressWorkspaceView model={model} />;
+  }, [model.run.busy, model.selection.files.length, model.run.jobId, model.result.outputs.length, reportActivity]);
+  return <PdfCompressWorkspaceView {...model} />;
 }
 
 export function PdfCompressWorkspace() {

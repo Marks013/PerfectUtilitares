@@ -1,5 +1,6 @@
 // PERFECT_PDF_REVALIDATION_V1_2
 
+import Link from "next/link";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
@@ -12,12 +13,38 @@ import {
   type WorkState,
 } from "./pdf-compress-workspace-model";
 
-type ViewModel = Parameters<typeof PdfCompressWorkspaceView>[0]["model"];
+type ViewProps = Parameters<typeof PdfCompressWorkspaceView>[0];
+type ViewModel = ViewProps["dropzone"] &
+  ViewProps["selection"] &
+  ViewProps["analysis"] &
+  ViewProps["options"] &
+  ViewProps["run"] &
+  ViewProps["result"] &
+  ViewProps["messages"];
+
+/** A tela recebe os campos agrupados por assunto; os testes montam o estado como uma lista plana. */
+function screen(state: ViewModel) {
+  return PdfCompressWorkspaceView({
+    dropzone: state,
+    selection: state,
+    analysis: state,
+    options: state,
+    run: state,
+    result: state,
+    messages: state,
+  });
+}
 
 type LooseProps = {
   children?: ReactNode;
   [key: string]: unknown;
 };
+
+/** Entra nas partes da tela, que são funções sem hooks; o Link do Next fica como elemento. */
+function children(element: ReactElement<LooseProps>): ReactNode {
+  if (typeof element.type !== "function" || element.type === Link) return element.props.children;
+  return (element.type as (props: LooseProps) => ReactNode)(element.props);
+}
 
 function visit(node: ReactNode, callback: (element: ReactElement<LooseProps>) => void): void {
   if (Array.isArray(node)) {
@@ -26,7 +53,7 @@ function visit(node: ReactNode, callback: (element: ReactElement<LooseProps>) =>
   }
   if (!isValidElement<LooseProps>(node)) return;
   callback(node);
-  visit(node.props.children, callback);
+  visit(children(node), callback);
 }
 
 function findElement(root: ReactNode, predicate: (element: ReactElement<LooseProps>) => boolean): ReactElement<LooseProps> {
@@ -42,7 +69,7 @@ function textContent(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(textContent).join(" ");
   if (!isValidElement<LooseProps>(node)) return "";
-  return textContent(node.props.children);
+  return textContent(children(node));
 }
 
 function makeOutput(outcome: "COMPRESSED" | "UNCHANGED", id = "output-1"): PdfOutput {
@@ -136,7 +163,7 @@ describe("PDF compression workspace interaction regressions", () => {
     const { model } = makeModel({ outputs: [] });
     const testIds = (state: ViewModel) => {
       const ids: string[] = [];
-      visit(PdfCompressWorkspaceView({ model: state }), ({ props }) => {
+      visit(screen(state), ({ props }) => {
         const id = (props as { "data-testid"?: unknown })["data-testid"];
         if (typeof id === "string") ids.push(id);
       });
@@ -165,7 +192,7 @@ describe("PDF compression workspace interaction regressions", () => {
     output.metadata.compression.planReason = "Original mantido: falha na verificação de integridade.";
     const completion = resolveCompressionCompletion([output]);
     expect(completion.detail).not.toContain("já estavam bem otimizados");
-    const root = PdfCompressWorkspaceView({ model: makeModel({ outputs: [output] }).model });
+    const root = screen(makeModel({ outputs: [output] }).model);
     expect(textContent(root)).not.toContain("já estavam bem otimizados");
     expect(textContent(root)).toContain("Nenhuma redução segura foi obtida");
     expect(textContent(root)).toContain("Original mantido: falha na verificação de integridade.");
@@ -184,9 +211,7 @@ describe("PDF compression workspace interaction regressions", () => {
     if (!output.metadata?.compression) throw new Error("Missing compression metadata");
     output.metadata.compression.analysis = { contentKind: "SCANNED", sourceDpi };
     const { model } = makeModel({ outputs: [output] });
-    const root = PdfCompressWorkspaceView({
-      model: { ...model, settings: { ...makeSettings(), preset, dpi } },
-    });
+    const root = screen({ ...model, settings: { ...makeSettings(), preset, dpi } });
     if (expected) expect(textContent(root)).toContain(expected);
     else expect(textContent(root)).not.toContain("Se precisar reduzir mais");
   });
@@ -198,7 +223,7 @@ describe("PDF compression workspace interaction regressions", () => {
     signed.metadata.compression.analysis = null;
     signed.metadata.compression.planReason = "Original mantido para preservar a assinatura digital.";
     vector.metadata.compression.analysis = { contentKind: "VECTOR", sourceDpi: 240 };
-    const root = PdfCompressWorkspaceView({ model: makeModel({ outputs: [signed, vector] }).model });
+    const root = screen(makeModel({ outputs: [signed, vector] }).model);
     expect(textContent(root)).toContain("Original mantido para preservar a assinatura digital.");
     expect(textContent(root)).toMatch(/Originais:\s*2/);
     expect(textContent(root)).not.toContain("Se precisar reduzir mais");
@@ -209,15 +234,13 @@ describe("PDF compression workspace interaction regressions", () => {
     if (!output.metadata?.compression) throw new Error("Missing compression metadata");
     output.metadata.compression.analysis = { contentKind: "SCANNED_OCR", sourceDpi: 200 };
     output.metadata.compression.requested = { quality: "CUSTOM", dpi: 96 };
-    const root = PdfCompressWorkspaceView({ model: makeModel({ outputs: [output] }).model });
+    const root = screen(makeModel({ outputs: [output] }).model);
     expect(textContent(root)).toContain("tente 72 DPI");
     expect(textContent(root)).not.toContain("experimente o perfil Compacto");
   });
 
   it("keeps technical details closed and outside the download link", () => {
-    const root = PdfCompressWorkspaceView({
-      model: makeModel({ phase: "SUCCEEDED", outputs: [makeOutput("COMPRESSED")] }).model,
-    });
+    const root = screen(makeModel({ phase: "SUCCEEDED", outputs: [makeOutput("COMPRESSED")] }).model);
     const link = findElement(root, element => element.type === "a" && element.props.href === "/api/pdf/jobs/job-1/outputs/output-1");
     expect(textContent(link)).toContain("documento.pdf");
     expect(textContent(link)).not.toContain("IMAGE_RECOMPRESSION");
@@ -232,7 +255,7 @@ describe("PDF compression workspace interaction regressions", () => {
 
   it("keeps recompression available and wires user overrides after a result", () => {
     const { model, updateSettings, applyPreset } = makeModel();
-    const root = PdfCompressWorkspaceView({ model });
+    const root = screen(model);
 
     expect(textContent(root)).toContain("Comprimir novamente");
     expect(textContent(root)).toContain("Opções avançadas");
@@ -262,27 +285,27 @@ describe("PDF compression workspace interaction regressions", () => {
   });
 
   it("renders UNCHANGED and PARTIAL as distinct result states", () => {
-    const unchangedRoot = PdfCompressWorkspaceView({
-      model: makeModel({
+    const unchangedRoot = screen(
+      makeModel({
         phase: "UNCHANGED",
         outputs: [makeOutput("UNCHANGED")],
       }).model,
-    });
+    );
     expect(textContent(unchangedRoot)).toContain("Nenhuma redução segura foi obtida");
     expect(textContent(unchangedRoot)).toContain("original disponível");
 
-    const partialRoot = PdfCompressWorkspaceView({
-      model: makeModel({
+    const partialRoot = screen(
+      makeModel({
         phase: "PARTIAL",
         outputs: [makeOutput("COMPRESSED")],
       }).model,
-    });
+    );
     expect(textContent(partialRoot)).toContain("Lote concluído com falhas");
   });
 
   it("counts a mixed batch and distinguishes the available downloads from the whole lot", () => {
     const { model } = makeModel({ phase: "PARTIAL", outputs: [makeOutput("COMPRESSED"), makeOutput("UNCHANGED", "kept")] });
-    const root = PdfCompressWorkspaceView({ model: { ...model, savedPercent: 25 } });
+    const root = screen({ ...model, savedPercent: 25 });
     const status = findElement(root, panel => panel.props.role === "status" && textContent(panel).includes("Lote concluído com falhas"));
     expect(textContent(status)).toMatch(/Com redução:\s*1\s*·\s*Originais:\s*1/);
     expect(textContent(status)).toContain("25% menor nos arquivos disponíveis");
@@ -296,7 +319,7 @@ describe("PDF compression workspace interaction regressions", () => {
     if (!original.metadata?.compression) throw new Error("Missing compression metadata");
     delete original.metadata.compression.sourceSizeBytes;
     const { model } = makeModel({ phase: "PARTIAL", outputs: [original] });
-    const root = PdfCompressWorkspaceView({ model: { ...model, savedPercent: 56 } });
+    const root = screen({ ...model, savedPercent: 56 });
     expect(textContent(root)).toContain("Lote concluído com falhas");
     expect(textContent(root)).toContain("comparação de tamanho indisponível");
     expect(textContent(root)).not.toContain("Alguns arquivos foram compactados");
