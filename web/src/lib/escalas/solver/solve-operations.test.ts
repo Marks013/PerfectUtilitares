@@ -284,6 +284,8 @@ describe("generation operation ownership and atomic lifecycle", () => {
   it("allows a fresh February hours-only reference but does not reserve a slot for an incomplete roster", async () => {
     const input = {
       ...scopedMonthDraft("02", "2027-02"),
+      // "Só horários" só existe fora das 42h.
+      defaultWeeklyHours: 40 as const,
       generationMode: "HOURS_ONLY" as const,
       employees: [{ ...newEmployee(42, "day"), id: "p1", activeFrom: "2027-02-01" }],
     };

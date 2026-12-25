@@ -1,7 +1,12 @@
 import { canonicalBranchCode } from "../branch/branch-code";
 import { EscalaError } from "../errors";
 import { type EscalaPeriodMode, planningPeriodForMonth } from "../calendar/planning-calendar";
-import type { EscalaInput } from "../types";
+import { clockSuggestionDisabled } from "../hours/clock-suggestion";
+import type { EscalaInput, WeeklyHours } from "../types";
+import { legalWeeklyHours } from "../validation/labor-rules";
+
+/** 8h24 é o padrão de todas as filiais; do período que já começa nas 40h (16/12/2027) em diante, vale o teto legal. */
+const STANDARD_WEEKLY_HOURS: WeeklyHours = 42;
 
 /** A new month may be prepared without claiming administrative approval. */
 export function scopedMonthDraft(branch: string, month: string, mode?: EscalaPeriodMode, branchName?: string): EscalaInput {
@@ -19,6 +24,7 @@ export function scopedMonthDraft(branch: string, month: string, mode?: EscalaPer
   } catch {
     throw new EscalaError(400, "ESCALA_INVALID_INPUT", "Selecione uma competência válida para este calendário.");
   }
+  const defaultWeeklyHours = Math.min(STANDARD_WEEKLY_HOURS, legalWeeklyHours(period.startDate)) as WeeklyHours;
   return {
     ...calendar,
     ...period,
@@ -26,7 +32,8 @@ export function scopedMonthDraft(branch: string, month: string, mode?: EscalaPer
     branchCode,
     branchName: branchName || `Filial ${branchCode}`,
     ...(period.periodMode ? {} : { visibleMonth: month }),
-    defaultWeeklyHours: 40,
+    defaultWeeklyHours,
+    ...(clockSuggestionDisabled({ defaultWeeklyHours, endDate: period.endDate }) ? { generationMode: "REST_ONLY" as const } : {}),
     timeZone: "America/Sao_Paulo",
     needsRegeneration: true,
     policy: {
