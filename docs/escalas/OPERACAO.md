@@ -194,7 +194,7 @@ Use **Editar** na linha do turno. Vale para os códigos da folha (1 a 1499) e de
 
 Escalas já salvas, publicadas ou em rascunho, não são reescritas: continuam com o código e o horário gravados. A alteração vale para novas escolhas, importações e relatórios de horários. Se o horário mudou, a pessoa que usava o anterior precisa receber o turno novamente (Trocar turno ou Base Global); na abertura do mês seguinte ela aparece na lista de horários não herdados. A Base Global e o sistema da folha não são atualizados automaticamente. Cada alteração fica no registro de auditoria.
 
-Uma **folga aprovada em feriado** numa semana que cruza o período (por exemplo, 1º de janeiro depois de duas folgas publicadas no fim de dezembro) pode ser uma folga a mais, com aviso. A geração segue a mesma regra da conferência: a folga extra só aparece quando folgas publicadas ou bloqueadas não deixam outra opção, nunca numa data livre.
+Uma **folga aprovada em feriado** numa semana que cruza o período (por exemplo, 1º de janeiro depois de duas folgas publicadas no fim de dezembro) pode ser uma folga a mais, com aviso. A geração segue a mesma regra da conferência: a folga extra só aparece quando folgas publicadas ou bloqueadas não deixam outra opção, nunca numa data livre. Para quem tem folgas consecutivas obrigatórias, essa folga do feriado pode ficar sem outra ao lado.
 
 No **fim de semana fixo** a pessoa já folga sábado e domingo, então a folga em feriado de segunda a sexta não pode ser aceita: o sistema explica o motivo e mantém o feriado apenas como dia fechado. Liberações permanentes ou herdadas e confirmações antigas nesses dias são ignoradas na conferência e na geração. O feriado de sábado continua podendo ser aceito.
 
