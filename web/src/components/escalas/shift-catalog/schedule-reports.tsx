@@ -7,7 +7,7 @@ import { controlClass, Field, panelClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { planPeriod } from "../plan/plan-selector";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import { responseMessage } from "../workspace/workspace-model";
 import { Button } from "@/components/ui/button";
 

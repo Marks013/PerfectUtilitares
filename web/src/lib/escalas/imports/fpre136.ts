@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { EscalaError } from "../errors";
-import type { EscalaImportPreview, ImportOptions } from "./import";
+import type { EscalaImportPreview } from "./import-preview-contracts";
+import type { ImportOptions } from "./import-preview-contracts";
 import { sortEmployees } from "../presentation/order";
 import { applyRestEligibility } from "../roster/eligibility";
 import type { EscalaEmployee, EscalaShift } from "../types";

@@ -1,4 +1,4 @@
-import type { ReviewTarget } from "./validation-guidance";
+import type { ReviewTarget } from "./review-target";
 
 type RuleGuidance = { title: string; instruction: string; target?: ReviewTarget; action?: string };
 

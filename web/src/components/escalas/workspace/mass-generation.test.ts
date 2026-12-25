@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
+import { requestMassGeneration } from "./mass-generation";
+import type { GeneratedProposal } from "./generated-proposal";
 import { newInput } from "./workspace-model";
 import type { EscalaCandidateReceipt } from "@/lib/escalas/solver/candidate-reference";
 

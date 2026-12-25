@@ -322,8 +322,8 @@ export type EscalaSolveResult = {
   outcome?: EscalaGenerationOutcome;
   /** Independently derived diagnostics; never accepted as input or persisted as scheduling rules. */
   restQuality?: {
-    before: import("./rest/rest-quality").RestPairSummary;
-    after: import("./rest/rest-quality").RestPairSummary;
+    before: import("./rest/rest-quality-contracts").RestPairSummary;
+    after: import("./rest/rest-quality-contracts").RestPairSummary;
     search: { attempted: boolean; retainedReference: boolean; retentionReason?: string };
     preparationSeconds: number;
     requestSeconds: number;

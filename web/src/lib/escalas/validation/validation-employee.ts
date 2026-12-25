@@ -21,7 +21,7 @@ import {
 import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "../calendar/planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "../shift-catalog/manual-override";
-import type { RestProtection } from "./validation";
+import type { RestProtection } from "./rest-protection";
 function isActive(person: EscalaEmployee, day: string): boolean {
   return day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil);
 }

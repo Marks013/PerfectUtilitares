@@ -3,26 +3,7 @@ import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { addDays, dayOfWeek, planningWeekDates, visibleDates, weekStart } from "../dates";
 import { effectiveSundayLimit, effectiveWeeklyHours } from "../validation/labor-rules";
 import type { EscalaEmployee, EscalaInput } from "../types";
-
-type RestPersonQuality = {
-  employeeId: string;
-  totalPairs: number;
-  imposedPairs: number;
-  adjustablePairs: number;
-  correctableExcess: number;
-  weeklyRepetitions: number;
-};
-export type RestPairSummary = {
-  targetMonthlyPairs: 2;
-  totalPairs: number;
-  imposedPairs: number;
-  adjustablePairs: number;
-  correctableExcess: number;
-  peopleAboveTarget: number;
-  concentration: number;
-  weeklyRepetitions: number;
-  people: RestPersonQuality[];
-};
+import type { RestPairSummary } from "./rest-quality-contracts";
 
 /** Only explicitly variable, adjustable dates participate in automatic spacing. */
 function personPairs(input: EscalaInput, person: EscalaEmployee, protectedDays?: ReadonlySet<string>) {

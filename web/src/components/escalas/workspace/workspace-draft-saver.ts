@@ -1,4 +1,5 @@
-import { DraftSaveQueue, type SaveState } from "../plan/draft-persistence";
+import { DraftSaveQueue } from "../plan/draft-persistence";
+import type { SaveState } from "../plan/save-state";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { hasOutdatedResults } from "./workspace-model";
 import { loadWorkspaceSnapshot, requestWorkspaceJson } from "./workspace-client";

@@ -1,8 +1,8 @@
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaRequestError } from "../workspace/workspace-feedback-model";
+import type { SaveState } from "./save-state";
 
-export type SaveState = "saved" | "pending" | "saving" | "error" | "conflict" | "invalid";
 export const SAVE_LABEL: Record<SaveState, string> = {
   saved: "Salvo",
   pending: "Alterações pendentes",

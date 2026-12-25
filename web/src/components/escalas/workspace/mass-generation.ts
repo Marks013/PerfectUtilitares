@@ -1,15 +1,8 @@
-import type { EscalaInput, EscalaSolveResult, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
-import type { EscalaCandidateReference, EscalaCandidateResponse } from "@/lib/escalas/solver/candidate-reference";
+import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaCandidateReference } from "@/lib/escalas/solver/candidate-reference";
 import { GenerationOperation } from "./generation-operation";
 import { EscalaRequestError } from "./workspace-feedback-model";
-
-export type GeneratedProposal = EscalaCandidateResponse & {
-  result: EscalaSolveResult;
-  proposalInput: EscalaInput;
-  validation: EscalaValidation;
-  proposalProof?: string;
-  automatic?: boolean;
-};
+import type { GeneratedProposal } from "./generated-proposal";
 
 /** Save explicitly selected hours before solving the exact returned revision. */
 export async function requestMassGeneration({

@@ -15,7 +15,7 @@ import { RevisionHistory } from "../shared/lazy-panels";
 import type { EscalaRecoveryContext, EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import { RestDistributionSummary } from "../roster/rest-distribution-summary";
 import { Publication, ValidationResults, type ReviewSection } from "../review/results";
-import type { ReviewTarget } from "../review/validation-guidance";
+import type { ReviewTarget } from "../review/review-target";
 import { AreaContent } from "../shared/view-activity";
 import type { Area, Can, EscalasModel } from "./types";
 import { Button } from "@/components/ui/button";

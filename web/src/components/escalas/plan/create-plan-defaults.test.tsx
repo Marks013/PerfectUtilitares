@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatePlan } from "./create-plan";
 import { createPlanDefaults } from "./create-plan-defaults";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 
 const plan = (id: string, branchCode: string, branchName: string, month: string, status: "DRAFT" | "PUBLISHED" = "DRAFT"): WorkspaceSummary => ({
   id,

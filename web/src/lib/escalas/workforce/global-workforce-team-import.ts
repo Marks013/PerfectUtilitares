@@ -4,7 +4,7 @@ import { EscalaError } from "../errors";
 import { applyJourney } from "../hours/journey";
 import { hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
-import type { EscalaImportPreview } from "../imports/import";
+import type { EscalaImportPreview } from "../imports/import-preview-contracts";
 import { stableEscalaJson } from "../policy/operational-input-policy";
 
 type WorkforcePerson = EscalaWorkforceSnapshot["people"][number];

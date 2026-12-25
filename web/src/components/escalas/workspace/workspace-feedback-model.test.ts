@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GeneratedProposal } from "./mass-generation";
+import type { GeneratedProposal } from "./generated-proposal";
 import {
   EscalaRequestError,
   generationSuccessNotice,

@@ -12,7 +12,7 @@ import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } 
 import { Check, controlClass, Field, panelClass } from "../controls";
 import { parseSavedWorkspace } from "../plan/draft-persistence";
 import { periodReportCandidates, periodReportDaySectors, periodReportPlanLabel, periodReportPreview } from "./period-report-model";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import { displayDate, responseMessage } from "../workspace/workspace-model";
 import { EscalaRequestError, responseCode } from "../workspace/workspace-feedback-model";
 import disclosureStyles from "../styles/disclosure.module.css";

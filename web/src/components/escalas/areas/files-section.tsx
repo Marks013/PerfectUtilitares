@@ -3,7 +3,7 @@
 import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { FilesArea, type FilesTab } from "../reports/files-area";

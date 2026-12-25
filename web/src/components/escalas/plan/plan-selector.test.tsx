@@ -5,7 +5,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import * as dates from "@/lib/escalas/dates";
 import { EscalaAccessProvider } from "../access-context";
 import { PlanSelector, planPeriod, planSelection } from "./plan-selector";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import { newInput } from "../workspace/workspace-model";
 
 function plan(id: string, branch: string, month: string, revision = 1): WorkspaceSummary {

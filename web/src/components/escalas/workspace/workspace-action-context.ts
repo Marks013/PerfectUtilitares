@@ -3,11 +3,11 @@ import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escal
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { DraftSaveQueue } from "../plan/draft-persistence";
 import type { RecoverableDraft, recoveryFor } from "../plan/draft-recovery";
-import type { GeneratedProposal } from "./mass-generation";
+import type { GeneratedProposal } from "./generated-proposal";
 import type { GenerationOperation } from "./generation-operation";
 import type { EscalaProblem } from "./workspace-feedback-model";
 import type { StoredPreview } from "./workspace-opening";
-import type { WorkspaceSummary } from "./use-escalas-workspace";
+import type { WorkspaceSummary } from "./workspace-summary";
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 

@@ -16,7 +16,7 @@ import { admitCandidateReference, issueCandidateReceipt } from "./candidate-refe
 import { decemberEstimatedCoverageNotice, isOperationallyReusable } from "../generation/roster-quality";
 import type { EscalaCandidateResponse } from "./candidate-reference";
 import { dailyMinuteCeiling, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "../validation/labor-rules";
-import type { EscalaInput, EscalaSolveResult, EscalaWorkspace } from "../types";
+import type { EscalaInput, EscalaSolveResult } from "../types";
 import { storeClosingLabel, workAfterStoreClosing } from "../hours/store-hours";
 import { manualAssignmentIssues } from "../shift-catalog/manual-override";
 import { requireEscalaCapability } from "../access/access";
@@ -37,8 +37,11 @@ import { prepareWithWorkforceClockRecovery } from "../workforce/workforce-clock-
 import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "../holidays/municipal-holiday-projection.server";
 import { weeklyContinuityConflicts } from "../generation/weekly-continuity-feedback";
 
-type GenerationDependencies = Pick<typeof import("../workspace/service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
-  assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
+type GenerationDependencies = {
+  getEscala: typeof import("../workspace/service-read").getEscala;
+  assertRevision: typeof import("../workspace/service-shared").assertRevision;
+  parseEscalaInput: typeof import("../workspace/service-shared").parseEscalaInput;
+  recheckEscalaGeneration: typeof import("../workspace/service-proposal-scope").recheckEscalaGeneration;
 };
 
 function requireSolverSetup(input: EscalaInput) {

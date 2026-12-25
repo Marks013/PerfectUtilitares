@@ -13,7 +13,7 @@ import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { ManualAbsences } from "../absences/manual-absences";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
-import type { ReviewTarget } from "../review/validation-guidance";
+import type { ReviewTarget } from "../review/review-target";
 import { AreaContent } from "../shared/view-activity";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { pruneMixed42Sectors } from "../workspace/workspace-model";

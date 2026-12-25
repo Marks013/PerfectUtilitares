@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { absencePropagationNotice } from "../absences/absence-propagation-notice";
 import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceMutation } from "./workforce-panel-client";
-import type { Mutate } from "./workforce-person-forms";
+import type { Mutate } from "./workforce-mutate";
 
 const describeWorkforceError = (error: unknown) => clientErrorMessage(error, "Não foi possível acessar a base de pessoal.");
 

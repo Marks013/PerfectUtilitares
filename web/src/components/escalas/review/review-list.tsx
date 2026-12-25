@@ -6,7 +6,7 @@ import { controlClass, Field } from "../controls";
 import type { EscalaRecoveryContext } from "../workspace/recovery-navigation";
 import { copyToClipboard } from "./review-clipboard";
 import { datesText, groupReviewRows, listTable, listText, type ReviewGrouping, type ReviewRow, rowContext, rowText } from "./review-model";
-import type { ReviewTarget } from "./validation-guidance";
+import type { ReviewTarget } from "./review-target";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import local from "./review-list.module.css";

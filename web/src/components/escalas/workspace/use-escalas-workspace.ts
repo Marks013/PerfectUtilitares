@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type DraftSaveQueue, parseSavedWorkspace, type SaveState, sameDraft } from "../plan/draft-persistence";
+import { type DraftSaveQueue, parseSavedWorkspace, sameDraft } from "../plan/draft-persistence";
+import type { SaveState } from "../plan/save-state";
 import { recoveryFor, type RecoverableDraft } from "../plan/draft-recovery";
 import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scenarioDefinitionChanged } from "./workspace-model";
 import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/policy/operational-input-policy";
-import type { GeneratedProposal } from "./mass-generation";
+import type { GeneratedProposal } from "./generated-proposal";
 import type { GenerationOperation } from "./generation-operation";
 import { EscalaRequestError, generationBlockReason, invalidatesCandidate, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
@@ -23,10 +24,7 @@ import { workspaceActionTargets } from "./workspace-action-targets";
 import { workspaceGenerationActions } from "./workspace-generation-actions";
 import { workspaceNavigationActions } from "./workspace-navigation-actions";
 import { workspaceDraftActions } from "./workspace-draft-actions";
-
-export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
-  input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "periodMode" | "visibleMonth" | "planningWeekStartsOn">;
-};
+import type { WorkspaceSummary } from "./workspace-summary";
 
 export function useEscalasWorkspace() {
   const access = useEscalaClientAccess();

@@ -18,8 +18,7 @@ import { referenceExpiryNotice, referenceNotices } from "../hours/reference-noti
 import { inheritedOpenHolidayRestKeys, usesSoftMonthlyCarry } from "../monthly/monthly-carry-guard";
 import { requiredMonthlyBoundaryRests } from "../monthly/monthly-boundary-rest";
 import { trainingJourneyIssues } from "../training/training-journey-guard";
-
-export type RestProtection = { lockedDays: ReadonlySet<string>; saturdayRests: ReadonlySet<string> };
+import type { RestProtection } from "./rest-protection";
 
 /** Use the trusted source for rest checks while retaining the saved lock flags. */
 export function protectedRestFrom(source: EscalaInput, implicitLocks: "NONE" | "OPERATOR" | "SAVED_REST" = "NONE"): RestProtection {

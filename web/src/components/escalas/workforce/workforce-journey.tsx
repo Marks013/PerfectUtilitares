@@ -2,7 +2,7 @@
 
 import { journeyOptions, type EscalaJourneyChoice } from "@/lib/escalas/hours/journey";
 import { controlClass, Field } from "../controls";
-import type { Mutate } from "./workforce-person-forms";
+import type { Mutate } from "./workforce-mutate";
 import type { WorkforcePerson } from "./workforce-panel-client";
 
 export function JourneyOptions() {

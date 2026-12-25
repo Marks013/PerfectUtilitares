@@ -4,8 +4,9 @@ import { retryAfterInstruction } from "@/lib/api/retry-after";
 import type { WorkforceConflictContext } from "@/lib/escalas/workforce/workforce-conflict";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import { WEEKLY_CONTINUITY_CONFLICT } from "@/lib/escalas/generation/weekly-continuity-feedback";
-import type { SaveState } from "../plan/draft-persistence";
+import type { SaveState } from "../plan/save-state";
 import { shouldShowReviewIssue } from "../review/validation-guidance";
+import type { GeneratedProposal } from "./generated-proposal";
 
 export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster" | "select-plan";
 export type EscalaProblem = {
@@ -485,7 +486,7 @@ export function workforceSyncProblem(cause: unknown, phase?: "preview" | "apply"
   };
 }
 
-export function generationSuccessNotice(result: import("./mass-generation").GeneratedProposal, canApply: boolean) {
+export function generationSuccessNotice(result: GeneratedProposal, canApply: boolean) {
   const preview = "Confira a proposta. Para aplicar ou salvar alterações, peça ajuda a uma pessoa autorizada nesta filial.";
   const comparison =
     result.result.outcome?.kind === "REFERENCE_RETAINED" || result.comparison?.selection === "REFERENCE_RETAINED"

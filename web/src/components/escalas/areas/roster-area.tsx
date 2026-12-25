@@ -15,7 +15,7 @@ import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import { Proposals } from "../review/results";
 import { Roster } from "../roster/roster";
 import { TrainingRosterNotice } from "../workforce/training-roster-notice";
-import type { ReviewTarget } from "../review/validation-guidance";
+import type { ReviewTarget } from "../review/review-target";
 import { AreaContent } from "../shared/view-activity";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import type { Area, Can, EscalasModel } from "./types";
