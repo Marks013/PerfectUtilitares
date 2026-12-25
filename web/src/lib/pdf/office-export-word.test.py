@@ -17,7 +17,8 @@ engine = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(engine)
 
 
-def make_pdf(path, pages):
+def make_pdf(path, pages, signed=False):
+    """Write a synthetic PDF; `signed` adds a signature field like the ones ocrmypdf refuses."""
     objects = [b"", b""]
     def add(value):
         objects.append(value)
@@ -49,7 +50,16 @@ def make_pdf(path, pages):
         stream = "\n".join(commands).encode("cp1252")
         content = add(f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream")
         page_ids.append(add(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] {page.get('options', '')} /Resources << /Font << /F1 {regular} 0 R /F2 {bold} 0 R /F3 {italic} 0 R >> /XObject << {xobjects} >> >> /Contents {content} 0 R >>".encode()))
-    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    catalog = "/Type /Catalog /Pages 2 0 R"
+    if signed:
+        signature = add(b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 0 0 0] /Contents <00> >>")
+        # The visible seal signing tools draw lives in the widget, not in the page text.
+        seal = b"BT /F1 14 Tf 0 0 0 rg 4 16 Td (SELO DE ASSINATURA) Tj ET"
+        appearance = add(f"<< /Type /XObject /Subtype /Form /BBox [0 0 220 44] /Resources << /Font << /F1 {regular} 0 R >> >> /Length {len(seal)} >>\nstream\n".encode() + seal + b"\nendstream")
+        field = add(f"<< /Type /Annot /Subtype /Widget /FT /Sig /T (Assinatura) /Rect [340 120 560 164] /AP << /N {appearance} 0 R >> /F 132 /P {page_ids[0]} 0 R /V {signature} 0 R >>".encode())
+        objects[page_ids[0] - 1] = objects[page_ids[0] - 1].replace(b"/Type /Page ", f"/Type /Page /Annots [{field} 0 R] ".encode(), 1)
+        catalog += f" /AcroForm << /Fields [{field} 0 R] /SigFlags 3 >>"
+    objects[0] = f"<< {catalog} >>".encode()
     objects[1] = f"<< /Type /Pages /Kids [{' '.join(f'{index} 0 R' for index in page_ids)}] /Count {len(page_ids)} >>".encode()
     content = b"%PDF-1.4\n"
     offsets = []
@@ -262,6 +272,22 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(sum(value.count("2026") for value in doc.element.xpath("//w:t/text()")), 6)
         self.assertTrue(doc.element.xpath("//wp:anchor"))
 
+    def test_unread_mark_inside_a_table_rebuilt_from_a_scan_survives(self):
+        with Image.new("RGB", (600, 800), "white") as scan:
+            draw = ImageDraw.Draw(scan)
+            # A pen tick between the columns, far from any recognized word.
+            draw.line([(110, 150), (125, 170), (160, 128)], fill=(15, 30, 70), width=4)
+            rows = [("Item", "Valor"), ("Caneta", "12,50"), ("Papel", "25,00"), ("Pasta", "30,00")]
+            commands = [f"BT 3 Tr /F1 10 Tf {x} {700-index*25} Td ({value}) Tj ET"
+                        for index, row in enumerate(rows) for x, value in zip((40, 190), row)]
+            document, metrics, _ = self.convert([{"scan_image": scan, "commands": commands}])
+        self.assertEqual(metrics["tables"], 1)
+        anchors = document.element.xpath("//wp:anchor")
+        self.assertEqual(len(anchors), 1)
+        x, y = [int(value) / 12700 for value in anchors[0].xpath("./wp:positionH/wp:posOffset/text() | ./wp:positionV/wp:posOffset/text()")]
+        self.assertTrue(102 <= x <= 112, x)
+        self.assertTrue(122 <= y <= 132, y)
+
     def test_two_physical_pages_do_not_overflow(self):
         pages = [{"texts": [(40, 750-i*14, f"Page{page} Line{i:02d} synthetic paragraph text for pagination check") for i in range(48)]} for page in [1, 2]]
         document, metrics, path = self.convert(pages)
@@ -273,11 +299,10 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(text.count("Page2"), 48)
 
     def test_scanned_pages_keep_editable_text_and_stamp_positions(self):
+        # A blank scan: every mark that is not text comes from the separate stamp.
         pages = [{
-            "backgrounds": [
-                "q 600 0 0 800 0 0 cm /Im1 Do Q",
-                "q 55 0 0 38 480 55 cm /Im1 Do Q",
-            ],
+            "scan_image": Image.new("RGB", (600, 800), "white"),
+            "backgrounds": ["q 55 0 0 38 480 55 cm /Im1 Do Q"],
             "commands": [
                 f"BT 3 Tr /F1 11 Tf 40 {748-index*14} Td "
                 f"(Scan{page} linha-{index:02d} para conferir a paginacao) Tj ET"

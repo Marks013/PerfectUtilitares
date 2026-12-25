@@ -20,6 +20,9 @@ import pdfplumber
 OCR_BUDGET_SECONDS = 240
 OCR_REDO_SECONDS = 90
 OCR_REDO_PAGE_LIMIT = 12
+# Unexplained ink is counted in cells of this many points; about one short word fills the minimum.
+INK_CELL = 4
+MIN_INK_CELLS = 12
 PORTUGUESE_MARKERS = frozenset({"de", "da", "do", "das", "dos", "com", "que", "para", "uma", "entre", "por", "pela", "pelo", "sobre", "nos", "nas", "sem"})
 
 
@@ -67,32 +70,75 @@ def likely_deaccented_portuguese(value):
     return len(markers) >= 3 and sum(markers.values()) >= 6
 
 
+def text_render_modes(document, number):
+    """Which kinds of text a page has (True means invisible); None when it cannot be told."""
+    import pypdfium2 as pdfium
+    max_depth = 8
+    modes = set()
+    with closing(document[number - 1]) as page:
+        for count, obj in enumerate(page.get_objects(max_depth=max_depth)):
+            if count >= 20_000 or (obj.type == pdfium.raw.FPDF_PAGEOBJ_FORM and obj.level >= max_depth - 1):
+                return None
+            if obj.type == pdfium.raw.FPDF_PAGEOBJ_TEXT:
+                modes.add(pdfium.raw.FPDFTextObj_GetTextRenderMode(obj) == pdfium.raw.FPDF_TEXTRENDERMODE_INVISIBLE)
+    return modes
+
+
 def invisible_text_pages(source, candidates):
     if not candidates:
         return {}
     import pypdfium2 as pdfium  # Same PDFium runtime as the Word exporter.
-    selected = {}
-    max_depth = 8
     try:
         with closing(pdfium.PdfDocument(source)) as doc:
-            for number, text in candidates.items():
-                with closing(doc[number - 1]) as page:
-                    text_found = False
-                    for count, obj in enumerate(page.get_objects(max_depth=max_depth)):
-                        if count >= 20_000 or (obj.type == pdfium.raw.FPDF_PAGEOBJ_FORM and obj.level >= max_depth - 1):
-                            # If inspection is incomplete, leave the text layer intact.
-                            break
-                        if obj.type == pdfium.raw.FPDF_PAGEOBJ_TEXT:
-                            text_found = True
-                            if pdfium.raw.FPDFTextObj_GetTextRenderMode(obj) != pdfium.raw.FPDF_TEXTRENDERMODE_INVISIBLE:
-                                break
-                    else:
-                        if text_found:
-                            selected[number] = text
+            # If inspection is incomplete, leave the text layer intact.
+            return {number: text for number, text in candidates.items() if text_render_modes(doc, number) == {True}}
     except (OSError, ValueError, pdfium.PdfiumError):
         # Inability to prove the text is invisible is not permission to replace it.
         return {}
-    return selected
+
+
+def unaccounted_ink(source, page):
+    """Whether the page's pictures carry marks that no text of the page accounts for."""
+    import pypdfium2 as pdfium
+    from PIL import ImageDraw
+
+    with closing(pdfium.PdfDocument(source)) as document, closing(document[page.page_number - 1]) as drawn:
+        for item in drawn.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT]):
+            pdfium.raw.FPDFPageObj_SetIsActive(item, False)
+        with closing(drawn.render(scale=1, draw_annots=False)) as bitmap:
+            image = bitmap.to_pil().convert("L")
+    histogram = image.histogram()
+    paper = max(range(256), key=histogram.__getitem__)
+    dark = max(100, min(200, paper - 45))
+    mask = image.point(lambda value: 255 if value < dark else 0)
+    image.close()
+    draw = ImageDraw.Draw(mask)
+    left, top = page.cropbox[:2]
+    for word in page.extract_words(x_tolerance=2, y_tolerance=3):
+        # OCR boxes hug the baseline; leave room for accents and descenders.
+        margin = max(2, (word["bottom"] - word["top"]) * .3)
+        draw.rectangle((word["x0"] - left - 2, word["top"] - top - margin,
+                        word["x1"] - left + 2, word["bottom"] - top + margin), fill=0)
+    # Scanner edge shadows are not content.
+    draw.rectangle((0, 0, mask.width - 1, mask.height - 1), outline=0, width=max(3, max(mask.size) // 100))
+    # A cell counts from 3 dark pixels in 16, which leaves isolated specks out.
+    with mask, mask.reduce(INK_CELL) as cells:
+        return sum(cells.histogram()[48:]) >= MIN_INK_CELLS
+
+
+def has_unread_scan(source, page):
+    """A scan under visible native text (signature footer, stamp) that no text layer covers."""
+    if not has_scan_background(page, 0.70):
+        return False
+    import pypdfium2 as pdfium
+    try:
+        with closing(pdfium.PdfDocument(source)) as document:
+            # An invisible layer means the scan was already recognized; keep it.
+            if text_render_modes(document, page.page_number) != {False}:
+                return False
+        return unaccounted_ink(source, page)
+    except (OSError, ValueError, pdfium.PdfiumError):
+        return False
 
 
 def inspect_pdf(source, redo_searchable=False, detect_mixed=False):
@@ -110,7 +156,8 @@ def inspect_pdf(source, redo_searchable=False, detect_mixed=False):
             chars = [c for c in page.chars if c.get("text", "").strip()]
             if not chars and page.images:
                 scans.append(page.page_number)
-            elif chars and detect_mixed and has_sparse_text(page, chars) and has_scan_background(page, 0.50):
+            elif chars and detect_mixed and (has_sparse_text(page, chars) and has_scan_background(page, 0.50)
+                                             or has_unread_scan(source, page)):
                 mixed[page.page_number] = text_tokens(page)
             elif (chars and redo_searchable and len(candidates) < OCR_REDO_PAGE_LIMIT
                   and has_scan_background(page)):
@@ -269,11 +316,16 @@ def main():
         if unread and not any(map(has_text, pages)):
             raise ExportError("PDF_OFFICE_OCR_NO_TEXT")
         emit(progress=40, ocrPages=len(scans) + len(mixed) + refreshed)
-        result = getattr(module, "export_" + name)(SimpleNamespace(pages=pages), output, frozenset(unread))
+        pictured = set(unread)
+        if extension == "xlsx":
+            # Word keeps leftover marks in place; a sheet can only hold them as a picture of the page.
+            pictured |= {number for number in {*scans, *mixed} - pictured - set(kept)
+                         if unaccounted_ink(source, pages[number - 1])}
+        result = getattr(module, "export_" + name)(SimpleNamespace(pages=pages), output, frozenset(pictured))
     if not Path(output).is_file() or Path(output).stat().st_size > 100 * 1024**2:
         raise ExportError("PDF_OFFICE_OUTPUT_TOO_LARGE")
     # The page numbers reach the screen, which warns about them.
-    emit(progress=95, imagePages=sorted(unread), **result)
+    emit(progress=95, imagePages=sorted(pictured), **result)
 
 
 if __name__ == "__main__":

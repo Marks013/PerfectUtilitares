@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 import pdfplumber
 from docx import Document
 from openpyxl import load_workbook
+from PIL import Image
 
 
 def load(name, filename):
@@ -280,7 +281,8 @@ class SelectiveOcrTests(unittest.TestCase):
                 self.run_main([sample([]), sample([])], extension)
 
     def test_a_searchable_scan_with_little_text_keeps_its_normal_layout(self):
-        word = Document(self.run_main([sample(["Recibo 42"])], "docx"))
+        page = {**sample(["Recibo 42"], background=False), "scan_image": Image.new("RGB", (600, 800), "white")}
+        word = Document(self.run_main([page], "docx"))
         self.assertIn("Recibo 42", "".join(t.text or "" for t in word.element.body.xpath(".//w:t")))
         self.assertFalse(word.element.xpath("//wp:anchor[@behindDoc='1']"))
 
