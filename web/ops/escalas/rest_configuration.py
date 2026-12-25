@@ -54,6 +54,18 @@ def branch_closes_on_sunday(data):
     return code.isascii() and code.isdigit() and int(code) == 2
 
 
+def _without_weekday_holiday_rests(data):
+    """The weekend is already rest: a weekday holiday approval never becomes another one."""
+    def ignored(entries):
+        return [{key: value for key, value in entry.items() if key != 'holidayRestApproved'}
+                if entry.get('holidayRestApproved') and date.fromisoformat(entry['date']).weekday() < 5
+                else entry for entry in entries]
+    fields = ('history', 'planningHistory', 'planningFuture')
+    return {**data, 'assignments': ignored(data['assignments']), 'employees': [
+        {**person, **{field: ignored(person[field]) for field in fields if field in person}}
+        for person in data['employees']]}
+
+
 def effective_rest_input(data):
     """v3 branch 02 Sundays are closures, not paid holidays or personal settings."""
     for person in data['employees']:
@@ -64,6 +76,7 @@ def effective_rest_input(data):
              'fixedRestSlots': [{'enabled': True, 'weekday': weekday} for weekday in (5, 6)]}
             if person.get('planningEnabled') is not False else person for person in data['employees']
         ]}
+        data = _without_weekday_holiday_rests(data)
     if data.get('restRulesVersion', 1) < 3 or not branch_closes_on_sunday(data):
         return data
     first = date.fromisoformat(data['startDate']) - timedelta(days=1)

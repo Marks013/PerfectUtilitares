@@ -2,6 +2,7 @@ import { assignmentKey } from "../roster/assignment-key";
 import { isSaturdayClockDay } from "../rest/saturday-clock";
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "../dates";
 import { regularRestQuality } from "../rest/rest-spacing";
+import { ignoresHolidayRestApproval } from "../holidays/holiday-rest-approval";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import { closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates, preservesLegacyClosedSundayRest } from "../calendar/calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "../types";
@@ -103,6 +104,7 @@ export function validateEmployee(
     )
       approvedHolidayRests.add(entry.date);
   }
+  for (const date of approvedHolidayRests) if (ignoresHolidayRestApproval(input, date)) approvedHolidayRests.delete(date);
   const rotationStart = decemberWorkbookRotationStart(input);
   const isRegularRest = (date: string) => {
     if (rotationStart && date < rotationStart) return false;

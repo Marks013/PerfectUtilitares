@@ -11,7 +11,7 @@ import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
-import { canApproveClosedHolidayRest } from "@/lib/escalas/holidays/holiday-rest-approval";
+import { canApproveClosedHolidayRest, ignoresHolidayRestApproval } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { planningWeekStartsOn } from "@/lib/escalas/calendar/planning-calendar";
 import { missingClosedHolidayAssignments } from "@/lib/escalas/calendar/closed-holiday-assignments";
 import { sortHoursEmployees } from "@/lib/escalas/presentation/order";
@@ -166,7 +166,10 @@ export const Roster = memo(function Roster({
   const bulkReviewHeading = useRef<HTMLHeadingElement>(null);
   const focusFrame = useRef(0);
   useEffect(() => () => window.cancelAnimationFrame(focusFrame.current), []);
-  const [undo, setUndo] = useState<{ previous: EscalaInput; applied: EscalaInput } | null>(null);
+  const [undo, setUndo] = useState<{
+    previous: EscalaInput;
+    applied: EscalaInput;
+  } | null>(null);
   const [notice, setNotice] = useState("");
   const [focusedId, setFocusedId] = useRosterFocus();
   const shiftSummary = useMemo(() => (active && shiftSummaryOpen ? <ShiftSummary input={input} usedOnly /> : null), [active, input, shiftSummaryOpen]);
@@ -294,7 +297,10 @@ export const Roster = memo(function Roster({
       ? (restByEmployee.get(selected.employeeId) ?? input.employees.find(person => person.id === selected.employeeId))
       : undefined;
   const selectedAssignment = selected ? assignments.get(`${selected.employeeId}:${selected.date}`) : undefined;
-  const selectedHolidayRest = selected && canInspectHolidayRest(selectedAssignment) && canApproveClosedHolidayRest(input, selected.employeeId, selected.date);
+  const selectedHolidayRest =
+    selected &&
+    canInspectHolidayRest(selectedAssignment) &&
+    (ignoresHolidayRestApproval(input, selected.date) || canApproveClosedHolidayRest(input, selected.employeeId, selected.date));
   const holidayHeading = useRef<HTMLHeadingElement>(null);
   const holidayEditorKey = selectedHolidayRest || selectedHolidayWork ? selectedHolidayKey : "";
   useEffect(() => {
@@ -473,7 +479,10 @@ export const Roster = memo(function Roster({
               type="button"
               onClick={() => {
                 setSelected(null);
-                onChange({ ...input, assignments: [...input.assignments, ...missingHolidays] });
+                onChange({
+                  ...input,
+                  assignments: [...input.assignments, ...missingHolidays],
+                });
                 rosterHeading.current?.focus({ preventScroll: true });
                 setNotice("Feriados preenchidos no rascunho, sem recalcular a grade. Confira a confirmação do salvamento.");
               }}

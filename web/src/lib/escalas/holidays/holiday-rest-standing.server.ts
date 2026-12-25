@@ -3,7 +3,7 @@ import { operationalClosedHolidayDates } from "../calendar/calendar";
 import { operationalDates } from "../dates";
 import { and, db } from "@/lib/db";
 import { isEscalaPlanningParticipant } from "../roster/eligibility";
-import { canApproveClosedHolidayRest, editClosedHolidayRest, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
+import { canApproveClosedHolidayRest, editClosedHolidayRest, ignoresHolidayRestApproval, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
 import { changeClosedHolidayRest } from "./holiday-rest-approval.server";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { getEscala, saveEscala } from "../workspace/service";
@@ -91,7 +91,8 @@ export async function setStandingHolidayRestAll(actor: EscalaActor, id: string, 
     workspace = await saveEscala(actor, id, workspace.revision, { ...workspace.input, employees });
   }
   const closed = operationalClosedHolidayDates(workspace.input);
-  const dates = operationalDates(workspace.input).filter(day => closed.has(day));
+  // Dias em que a liberação não se aplica ao perfil não contam como confirmação que falhou.
+  const dates = operationalDates(workspace.input).filter(day => closed.has(day) && !(enabled && ignoresHolidayRestApproval(workspace.input, day)));
   const worked =
     enabled && dates.length
       ? await db.orm.public.EscalaHolidayWorkHours.where(row =>

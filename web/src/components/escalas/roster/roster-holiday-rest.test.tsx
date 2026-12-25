@@ -38,11 +38,12 @@ const operator: EscalaClientAccess = {
 };
 
 const changeClosedHolidayRest = vi.fn();
-function render(access = admin, { approved = false, published = false, pending = false } = {}) {
+function render(access = admin, { approved = false, published = false, pending = false, fixedWeekend = false } = {}) {
   const input = newInput("18", "Filial sintética", "2026-12", 42);
   input.policy.holidayDates = ["2026-12-25"];
   input.policy.paidHolidayDates = ["2026-12-25"];
   input.policy.closedDates = ["2026-12-25"];
+  if (fixedWeekend) input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
   input.employees = [
     { ...newEmployee(42), id: "p1", registration: "1", name: "Pessoa sintética", activeFrom: "2026-12-01", role: "Reposição", sector: "Loja" },
   ];
@@ -99,5 +100,15 @@ describe("exceção de folga no feriado pela grade", () => {
     const html = render(admin, { pending: true });
     expect(html).toContain("conclua as alterações pendentes");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Aceitar folga neste feriado<\/button>/);
+  });
+
+  it("no fim de semana fixo explica por que o feriado de dia útil não vira folga", () => {
+    const html = render(admin, { fixedWeekend: true });
+    expect(html).toContain("No fim de semana fixo a pessoa já folga sábado e domingo.");
+    expect(html).not.toContain("Aceitar folga neste feriado");
+
+    const saved = render(admin, { fixedWeekend: true, approved: true });
+    expect(saved).toContain("Retirar exceção de folga");
+    expect(saved).not.toContain("Folga aceita neste feriado para esta pessoa.");
   });
 });

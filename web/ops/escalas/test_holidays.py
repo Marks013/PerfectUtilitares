@@ -96,20 +96,29 @@ class HolidayTests(unittest.TestCase):
                                 "locked": True, "holidayRestApproved": True}]
         self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
 
-    def test_fixed_weekend_cannot_add_an_approved_weekday_as_a_third_rest(self):
-        for day, start, expected in (("2026-12-25", "2026-12-21", False),
-                                     ("2027-12-25", "2027-12-20", True)):
+    def test_fixed_weekend_ignores_an_approved_weekday_holiday(self):
+        """The weekend is already rest: Friday stays closed and Saturday approval keeps working."""
+        for day, start, work in (("2026-12-25", "2026-12-21", 4), ("2027-12-25", "2027-12-20", 5)):
             with self.subTest(day=day):
                 data = holiday_data(day, start, hours=40)
                 data["policy"]["planningProfile"] = "FIXED_WEEKEND_ENTRY_ONLY"
                 data["assignments"] = [{"employeeId": "p0", "date": day, "kind": "HOLIDAY",
                                         "locked": True, "holidayRestApproved": True}]
-                if expected:
-                    entries = self.feasible(solver, data)
-                    self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 5)
-                    self.assertEqual(sum(a["kind"] == "OFF" for a in entries), 1)
-                else:
-                    self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+                entries = self.feasible(solver, data)
+                self.assertEqual(sum(a["kind"] == "WORK" for a in entries), work)
+                self.assertEqual(sum(a["kind"] == "OFF" for a in entries), 6 - work)
+
+    def test_fixed_weekend_ignores_a_published_weekday_approval_at_the_month_boundary(self):
+        data = self.january_crossing_week(())
+        data["policy"]["planningProfile"] = "FIXED_WEEKEND_ENTRY_ONLY"
+        person = data["employees"][0]
+        for entry in person["planningHistory"]:
+            if entry["date"] == "2026-12-27":
+                entry.pop("shiftId"); entry["kind"] = "OFF"
+            if entry["date"] == "2026-12-31":
+                entry.pop("shiftId"); entry.update(kind="HOLIDAY", holidayRestApproved=True)
+        entries = self.feasible(solver, data)
+        self.assertEqual(self.kinds(entries, "2027-01-01", "2027-01-02"), ["HOLIDAY", "OFF"])
 
     def test_approval_on_official_sunday_does_not_count_the_same_rest_twice(self):
         data = holiday_data("2023-01-01", "2022-12-26")

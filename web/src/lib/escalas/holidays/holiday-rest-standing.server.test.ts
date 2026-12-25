@@ -85,6 +85,21 @@ describe("folga permanente em feriado: liberar e retirar no rascunho", () => {
     expect(result).toMatchObject({ skippedDates: [], workspace: { revision: 7 } });
   });
 
+  it("no fim de semana fixo liga a liberação sem confirmar nem relatar os feriados de segunda a sexta", async () => {
+    let current = workspace();
+    current.input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    mocks.get.mockImplementation(async () => current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => (current = { ...current, revision: revision + 1, input }));
+
+    await expect(setStandingHolidayRest(admin, "w", 4, { employeeId: "p", enabled: true })).resolves.toMatchObject({
+      skippedDates: [],
+      workspace: { revision: 5 },
+    });
+    await expect(setStandingHolidayRestAll(admin, "w", 5, true)).resolves.toMatchObject({ confirmedDays: 0, skippedDays: 0 });
+    expect(mocks.change).not.toHaveBeenCalled();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
   it("retira a liberação e só as confirmações já feitas, sem tocar em outras datas", async () => {
     let current = workspace({ holidayRestStanding: true }, ["2026-12-25"]);
     mocks.get.mockResolvedValue(current);

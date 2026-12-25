@@ -6,6 +6,7 @@ import textStyles from "../styles/text.module.css";
 import { RosterCellAbsence } from "../absences/roster-cell-absence";
 import { HolidayWorkHours } from "../holidays/holiday-work-hours";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
+import { FIXED_WEEKEND_HOLIDAY_REST_MESSAGE, ignoresHolidayRestApproval } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { displayDate } from "../workspace/workspace-model";
 import { CellEditor, SwapEditor } from "./roster-editor";
 import type { RosterDay } from "./roster-model";
@@ -93,9 +94,11 @@ export function RosterDayPanel({
       {selectedHolidayRest && (
         <div className={layoutStyles.stackSmall}>
           <p className={textStyles.muted}>
-            {selectedAssignment?.holidayRestApproved
-              ? "Folga aceita neste feriado para esta pessoa."
-              : "Você pode aceitar a folga neste feriado apenas para esta pessoa. A loja continua fechada e nenhuma hora trabalhada será lançada."}
+            {ignoresHolidayRestApproval(input, selected.date)
+              ? FIXED_WEEKEND_HOLIDAY_REST_MESSAGE
+              : selectedAssignment?.holidayRestApproved
+                ? "Folga aceita neste feriado para esta pessoa."
+                : "Você pode aceitar a folga neste feriado apenas para esta pessoa. A loja continua fechada e nenhuma hora trabalhada será lançada."}
           </p>
           {holidayEntry(selected.employeeId, selected.date) ? (
             <p role="status" className={textStyles.muted}>
@@ -108,15 +111,21 @@ export function RosterDayPanel({
               </p>
             )
           )}
-          <Button
-            type="button"
-            disabled={disabled || holidayHoursEditDisabled || workforceSyncRequired || Boolean(holidayEntry(selected.employeeId, selected.date))}
-            onClick={() =>
-              changeClosedHolidayRest?.({ employeeId: selected.employeeId, date: selected.date, approved: !selectedAssignment?.holidayRestApproved })
-            }
-          >
-            {selectedAssignment?.holidayRestApproved ? "Retirar exceção de folga" : "Aceitar folga neste feriado"}
-          </Button>
+          {(selectedAssignment?.holidayRestApproved || !ignoresHolidayRestApproval(input, selected.date)) && (
+            <Button
+              type="button"
+              disabled={disabled || holidayHoursEditDisabled || workforceSyncRequired || Boolean(holidayEntry(selected.employeeId, selected.date))}
+              onClick={() =>
+                changeClosedHolidayRest?.({
+                  employeeId: selected.employeeId,
+                  date: selected.date,
+                  approved: !selectedAssignment?.holidayRestApproved,
+                })
+              }
+            >
+              {selectedAssignment?.holidayRestApproved ? "Retirar exceção de folga" : "Aceitar folga neste feriado"}
+            </Button>
+          )}
         </div>
       )}
       {selectedHolidayWork &&
@@ -140,7 +149,12 @@ export function RosterDayPanel({
                 saved.set(key, entry);
                 if (entry === null) values.delete(key);
                 else values.set(key, entry);
-                return { scope: holidayScope, values, saved, denied: current?.denied ?? new Set() };
+                return {
+                  scope: holidayScope,
+                  values,
+                  saved,
+                  denied: current?.denied ?? new Set(),
+                };
               });
             }}
           />

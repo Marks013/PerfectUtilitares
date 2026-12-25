@@ -1,15 +1,27 @@
 import { operationalClosedHolidayDates } from "../calendar/calendar";
-import { operationalDates } from "../dates";
+import { dayOfWeek, operationalDates } from "../dates";
+import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import type { EscalaAssignment, EscalaInput } from "../types";
 
 export type ClosedHolidayRestCommand = { employeeId: string; date: string; approved: boolean };
 
+/**
+ * No fim de semana fixo a pessoa já folga sábado e domingo: a folga em feriado de segunda a sexta não se aplica.
+ * Confirmações antigas, permanentes ou herdadas nesses dias são ignoradas na conferência e na geração.
+ */
+export const ignoresHolidayRestApproval = (input: Pick<EscalaInput, "branchCode" | "branchName" | "policy">, date: string) =>
+  usesFixedWeekendProfile(input) && dayOfWeek(date) < 5;
+
+export const FIXED_WEEKEND_HOLIDAY_REST_MESSAGE =
+  "No fim de semana fixo a pessoa já folga sábado e domingo. O feriado de segunda a sexta continua fechado e não vira mais uma folga; só o feriado de sábado ou domingo pode ser aceito.";
+
 export function canApproveClosedHolidayRest(input: EscalaInput, employeeId: string, date: string): boolean {
   const person = input.employees.find(item => item.id === employeeId);
   return (
     input.generationMode !== "HOURS_ONLY" &&
+    !ignoresHolidayRestApproval(input, date) &&
     operationalDates(input).includes(date) &&
     operationalClosedHolidayDates(input).has(date) &&
     Boolean(person && isEscalaPlanningParticipant(person) && person.activeFrom <= date && (!person.activeUntil || date <= person.activeUntil)) &&
@@ -20,6 +32,7 @@ export function canApproveClosedHolidayRest(input: EscalaInput, employeeId: stri
 
 export function editClosedHolidayRest(input: EscalaInput, { employeeId, date, approved }: ClosedHolidayRestCommand): EscalaInput {
   const saved = input.assignments.find(day => day.employeeId === employeeId && day.date === date);
+  if (approved && ignoresHolidayRestApproval(input, date)) throw new EscalaError(422, "ESCALA_HOLIDAY_REST_FIXED_WEEKEND", FIXED_WEEKEND_HOLIDAY_REST_MESSAGE);
   if (approved ? !canApproveClosedHolidayRest(input, employeeId, date) : !saved?.holidayRestApproved)
     throw new EscalaError(
       422,
