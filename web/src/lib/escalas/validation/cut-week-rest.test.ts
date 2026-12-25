@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { addDays, dateRange, dayOfWeek } from "../dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 
 const work = (date: string): EscalaAssignment => ({ employeeId: "p", date, kind: "WORK", shiftId: "day" });
 const rest = (date: string): EscalaAssignment => ({ employeeId: "p", date, kind: "OFF" });
@@ -65,6 +65,16 @@ describe("semana que o período corta continua com duas folgas", () => {
     // Setembro/2027 termina na quinta; a sexta 01/10, folga fixa, já é uma das duas.
     const fixed = civilMonth("2027-09-01", "2027-09-30", ["2027-09-26", "2027-09-27"], { offMode: "MIXED", fixedOffDays: [4] });
     expect(excess(fixed)).toHaveLength(1);
+  });
+
+  it("não passa a acusar o que já estava publicado antes da regra", () => {
+    const input = april(["2027-04-25", "2027-04-26", "2027-04-29", "2027-04-30"]);
+    // Grade gerada: as folgas vêm sem bloqueio.
+    input.assignments = input.assignments.map(day => ({ ...day, locked: false }));
+    const lastWeek = (published: boolean) =>
+      validateSavedEscala(input, published).issues.filter(issue => issue.code === "FIVE_BY_TWO" && issue.date === "2027-04-25");
+    expect(lastWeek(false)).toHaveLength(1);
+    expect(lastWeek(true)).toEqual([]);
   });
 
   it("mantém as folgas bloqueadas e não deixa somar outra", () => {

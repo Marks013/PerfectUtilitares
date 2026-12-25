@@ -6,6 +6,8 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from 
 import { SUPERMARKET_CCT } from "./labor-rules";
 
 type BoundaryContext = {
+  /** Cobrança criada depois: fica fora da leitura de escalas já publicadas. */
+  checkOpeningPair: boolean;
   byDate: ReadonlyMap<string, EscalaAssignment>;
   approvedHolidayRests: ReadonlySet<string>;
   isRegularRest: (date: string) => boolean;
@@ -62,7 +64,7 @@ function publishedRestAwaitsPair(input: EscalaInput, person: EscalaEmployee, con
 /** Mandatory consecutive rests that cross either edge of the period. */
 export function checkConsecutiveBoundary(input: EscalaInput, person: EscalaEmployee, context: BoundaryContext): void {
   const { byDate, isRegularRest, issue } = context;
-  if (publishedRestAwaitsPair(input, person, context))
+  if (context.checkOpeningPair && publishedRestAwaitsPair(input, person, context))
     issue("CONSECUTIVE_OFF", "A folga publicada no último dia do período anterior precisa do par no primeiro dia deste período.", input.startDate);
   for (const future of person.planningFuture ?? []) {
     if (!isRegularRest(future.date) || future.date !== addDays(input.endDate, 1)) continue;

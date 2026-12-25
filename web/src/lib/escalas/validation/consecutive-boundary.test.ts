@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { dateRange } from "../dates";
 import type { EscalaAssignment, EscalaInput } from "../types";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 
 const work = (date: string): EscalaAssignment => ({ employeeId: "p", date, kind: "WORK", shiftId: "day" });
 const rest = (date: string): EscalaAssignment => ({ employeeId: "p", date, kind: "OFF" });
@@ -54,6 +54,14 @@ describe("folga publicada sozinha na véspera de um período que corta a semana"
   it("exige o par no primeiro dia", () => {
     expect(unpaired(february({ first: "WORK" }))).toEqual([expect.objectContaining({ severity: "ERROR", employeeId: "p" })]);
     expect(unpaired(february())).toEqual([]);
+  });
+
+  it("não passa a acusar o que já estava publicado antes da regra", () => {
+    const input = february({ first: "WORK" });
+    const opening = (published: boolean) =>
+      validateSavedEscala(input, published).issues.filter(issue => issue.code === "CONSECUTIVE_OFF" && issue.date === "2027-02-01");
+    expect(opening(false)).toHaveLength(1);
+    expect(opening(true)).toEqual([]);
   });
 
   it("não cobra quando o par já existe ou a semana já tem as duas folgas", () => {

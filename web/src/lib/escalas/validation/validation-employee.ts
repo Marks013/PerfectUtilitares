@@ -36,6 +36,7 @@ type EmployeeValidationContext = {
   visible: ReadonlySet<string>;
   weekByDate: ReadonlyMap<string, string>;
   enforceRestSpacing?: boolean;
+  enforceCutWeek?: boolean; // fora da leitura de escalas já publicadas
   enforceSaturdayRest?: boolean;
   acceptLegacyWorkbookSundays?: boolean;
   allowMissingDays?: boolean;
@@ -55,7 +56,6 @@ function weeklyMinutesMessage(days: number[], total: number, target: number) {
       : "";
   return `A semana soma ${escalaDuration(total)} de trabalho${breakdown}. A carga semanal cadastrada é ${escalaDuration(target)}. ${gap}${perDay}`;
 }
-
 export function validateEmployee(
   input: EscalaInput,
   person: EscalaEmployee,
@@ -67,6 +67,7 @@ export function validateEmployee(
     visible,
     weekByDate,
     enforceRestSpacing = true,
+    enforceCutWeek = true,
     enforceSaturdayRest = true,
     acceptLegacyWorkbookSundays = false,
     allowMissingDays = false,
@@ -621,12 +622,11 @@ export function validateEmployee(
             : `Nesta semana, podem ser marcados até ${maxWork} dias de trabalho no período.`;
       issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
     }
-    if (monthlyPeriod && week.length < 7 && !enforceRestCount && !fixedWeekend && input.generationMode !== "HOURS_ONLY") {
-      const outside = boundaryDays.filter(day => isActive(person, day));
+    if (enforceCutWeek && monthlyPeriod && week.length < 7 && !enforceRestCount && !fixedWeekend && input.generationMode !== "HOURS_ONLY") {
       const isLocked = (record: EscalaAssignment) => restProtection?.lockedDays.has(assignmentKey(record)) ?? record.locked === true;
       const cut = {
         inside: activeWeek,
-        outside,
+        outside: boundaryDays.filter(day => isActive(person, day)),
         byDate,
         approvedHolidayRests,
         closedHolidays,
@@ -719,6 +719,6 @@ export function validateEmployee(
       issue("OFF_OCCUPIED", "Uma jornada deste período ocupa uma folga já publicada no próximo período.", future.date);
   }
   if (!fixedWeekend && person.offPattern === "CONSECUTIVE")
-    checkConsecutiveBoundary(input, person, { byDate, approvedHolidayRests, isRegularRest, outsideWorkbook, issue });
+    checkConsecutiveBoundary(input, person, { byDate, approvedHolidayRests, isRegularRest, outsideWorkbook, issue, checkOpeningPair: enforceCutWeek });
   return { issues, summary };
 }

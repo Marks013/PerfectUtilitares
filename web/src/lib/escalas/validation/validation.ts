@@ -243,6 +243,7 @@ export function validateEscala(
       visible,
       weekByDate,
       enforceRestSpacing: !options.publishedSnapshot,
+      enforceCutWeek: !options.publishedSnapshot,
       enforceSaturdayRest: options.solverProposal === true,
       allowMissingDays: options.solverProposal === true && input.generationMode === "HOURS_ONLY" && hasPreparedReducedClock(person),
       acceptLegacyWorkbookSundays: !options.solverProposal && options.workbookReview === true,
