@@ -8,7 +8,9 @@ from unittest.mock import patch
 from ortools.sat.python import cp_model
 from control import SolveCancelled, SolveControl, SolveTimedOut
 from optimization import ImprovementContext, Snapshot, improve, _movable_people
-from solver import MAX_SECONDS, _coverage, _coverage_reference_slices, solve
+from coverage_model import _coverage_reference_slices
+from runtime_settings import MAX_SECONDS
+from solver import _coverage, solve
 from test_solver import fixture
 
 

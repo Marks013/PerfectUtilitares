@@ -2,7 +2,8 @@
 import copy
 import unittest
 
-from solver import admissible, maximum_meal_minutes, solve
+from shift_rules import maximum_meal_minutes
+from solver import admissible, solve
 from test_solver import fixture
 
 

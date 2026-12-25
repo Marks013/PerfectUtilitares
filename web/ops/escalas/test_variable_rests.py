@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from ortools.sat.python import cp_model
 from optimization import Snapshot, _phase_budget, _spacing_people
 from rest_quality import build_rest_quality
+import labor_constraints
 import solver
 from solver import _rest_distribution, solve
 from test_solver import fixture, make_untimed
@@ -20,7 +21,7 @@ class VariableRestTests(unittest.TestCase):
         active = dates if active is None else active
         model = cp_model.CpModel()
         offs = {("p0", day): model.new_bool_var("off:" + day) for day in active}
-        solver._variable_rest_streaks(model, person, dates, offs, prior or {}, active,
+        labor_constraints._variable_rest_streaks(model, person, dates, offs, prior or {}, active,
                               baseline or {}, {**data["policy"], "_planningWeekStartsOn": convention})
         for variable in offs.values():
             model.add(variable == 1)
@@ -53,7 +54,7 @@ class VariableRestTests(unittest.TestCase):
             model = cp_model.CpModel()
             offs = {("p0", day): model.new_bool_var(day) for day in ("2026-11-08", "2026-11-09", "2026-11-10")}
             baseline = {middle: {"kind": kind}}
-            solver._variable_rest_streaks(model, data["employees"][0], [key[1] for key in offs], offs, {},
+            labor_constraints._variable_rest_streaks(model, data["employees"][0], [key[1] for key in offs], offs, {},
                                   [key[1] for key in offs], baseline, data["policy"])
             for key, variable in offs.items():
                 model.add(variable == int(key != middle))
@@ -77,7 +78,7 @@ class VariableRestTests(unittest.TestCase):
                           '_planningWeekStartsOn': 'SUNDAY'}
                 model = cp_model.CpModel()
                 offs = {('p0', day): model.new_bool_var(day) for day in dates}
-                solver._variable_rest_streaks(model, person, dates, offs, {}, dates, baseline, policy)
+                labor_constraints._variable_rest_streaks(model, person, dates, offs, {}, dates, baseline, policy)
                 for key, variable in offs.items():
                     model.add(variable == int(key[1] != holiday))
                 engine = cp_model.CpSolver()
@@ -107,7 +108,7 @@ class VariableRestTests(unittest.TestCase):
         model = cp_model.CpModel()
         dates = ["2026-11-08", "2026-11-09", "2026-11-10"]
         offs = {("p0", day): model.new_bool_var(day) for day in dates}
-        solver._variable_rest_streaks(model, person, dates, offs, {}, dates, {}, data["policy"])
+        labor_constraints._variable_rest_streaks(model, person, dates, offs, {}, dates, {}, data["policy"])
         for variable in offs.values():
             model.add(variable == 1)
         engine = cp_model.CpSolver()

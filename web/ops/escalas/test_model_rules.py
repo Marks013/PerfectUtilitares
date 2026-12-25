@@ -4,7 +4,8 @@ import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
 
-from solver import _feasibility_hints, admissible, effective_weekly_minutes, shift_metrics, solve
+from policy_reference import effective_weekly_minutes
+from solver import _feasibility_hints, admissible, shift_metrics, solve
 from test_solver import fixture
 
 

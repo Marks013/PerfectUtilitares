@@ -3,6 +3,8 @@ import copy
 import time
 import unittest
 from unittest.mock import patch
+import runtime_settings
+import shift_rules
 import solver
 from hints import balanced_rest_hints, closed_holiday_dates, paid_holiday_dates
 from test_solver import fixture
@@ -24,7 +26,7 @@ class HolidayTests(unittest.TestCase):
         return (solver,)
 
     def feasible(self, module, data):
-        with patch.object(module, "MAX_SECONDS", 2):
+        with patch.object(runtime_settings, "MAX_SECONDS", 2):
             result = module.solve(data)
         self.assertIn(result["status"], ("FEASIBLE", "OPTIMAL"), result)
         return result["assignments"]
@@ -147,7 +149,7 @@ class HolidayTests(unittest.TestCase):
         choices = {("p0", day): {"day": 1} for day in dates}
         metrics = {s["id"]: solver.shift_metrics(s) for s in data["shifts"]}
         proposals = balanced_rest_hints(data["employees"], dates, {"p0": dates}, baseline, choices,
-            metrics, {**data["policy"], "_simulation": True}, solver.instant, solver.sunday_limit)
+            metrics, {**data["policy"], "_simulation": True}, shift_rules.instant, shift_rules.sunday_limit)
         self.assertIn("p0", proposals)
         self.assertEqual(sum(a["kind"] == "WORK" for a in proposals["p0"].values()), 5)
         self.assertEqual(sum(a["kind"] == "OFF" for a in proposals["p0"].values()), 1)

@@ -8,6 +8,7 @@ from datetime import date
 from unittest.mock import patch
 
 from ortools.sat.python import cp_model
+import shift_rules
 import solver
 from hints import balanced_rest_hints, _mixed_week_variants
 from optimization import improve
@@ -48,7 +49,7 @@ class MixedWarmStartTests(unittest.TestCase):
         policy = {**data["policy"], "_simulation": True}
         proposals = balanced_rest_hints(
             people, dates, active, baseline, choices, metrics, policy,
-            solver.instant, solver.sunday_limit,
+            shift_rules.instant, shift_rules.sunday_limit,
             mixed_people={p["id"] for p in people})
         self.assertEqual(set(proposals), set(active))
         for entries in proposals.values():

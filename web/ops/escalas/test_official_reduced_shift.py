@@ -2,7 +2,8 @@
 import copy
 import unittest
 
-from solver import days_between, effective_weekly_minutes, solve
+from policy_reference import effective_weekly_minutes
+from solver import days_between, solve
 from test_solver import authorize_transition, fixture
 
 

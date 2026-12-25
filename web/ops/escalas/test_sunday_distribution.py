@@ -7,8 +7,8 @@ from unittest.mock import patch
 from ortools.sat.python import cp_model
 import optimization
 from optimization import ImprovementContext, Snapshot, _movable_people, improve
-from solver import (_composed_decision_hints, _coverage, days_between, instant,
-                    shift_metrics, sunday_limit)
+from shift_rules import instant, sunday_limit
+from solver import _composed_decision_hints, _coverage, days_between, shift_metrics
 from hints import balanced_rest_hints
 from test_solver import fixture
 from weekend_balance import sunday_distribution, weekend_objectives
@@ -91,7 +91,7 @@ class SundayDistributionTests(unittest.TestCase):
         proposed = {'p0': {day: {'kind': 'OFF'} for day in days}}
         # A nonparticipant's ambiguous clocks must not reject a sector calendar.
         choices['p1', days[0]] = {'other': choices['p1', days[0]]['day']}
-        with patch('solver.balanced_rest_hints', return_value=proposed) as builder:
+        with patch('seed_hints.balanced_rest_hints', return_value=proposed) as builder:
             result = _composed_decision_hints(people, days, active, {}, off, work, choices,
                 {'day': shift_metrics(data['shifts'][0])}, data['policy'], values,
                 time.monotonic() + 5, movable_people={'p0'})
@@ -209,7 +209,7 @@ class SundayDistributionTests(unittest.TestCase):
             variables = {p['id']: model.new_bool_var('clock:' + p['id']) for p in data['employees']}
             choices = {(pid, day): {'day': v} for pid, v in variables.items()}
             values = {v.index: 1 for v in variables.values()}
-            with patch('solver.instant', wraps=instant) as clock:
+            with patch('coverage_model.instant', wraps=instant) as clock:
                 terms = _coverage(model, data, data['employees'], choices,
                     {'day': data['shifts'][0]}, time.monotonic(), 'ESTIMATED', values)
             counts.append(clock.call_count)
