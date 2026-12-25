@@ -15,7 +15,7 @@ export function workbookTechnicalReferences(
   formulas: ReadonlyMap<number, ReadonlySet<number>>,
   readClockReferences: boolean,
 ) {
-  const references = new Map<string, { display: string; reference: string } | null>();
+  const references = new Map<number, { registration: string; display: string; reference: string }>();
   const trainingDates = new Map<string, Set<string>>();
   for (const { row, line } of data) {
     const cell = row[afterCalendar];
@@ -49,7 +49,7 @@ export function workbookTechnicalReferences(
       const [current, changed, ...rest] = value.display.split("\n");
       const onlyCurrent = !rest.length && (!changed || /^Última alteração dia \d{2}\/\d{2}$/.test(changed)) && display.includes(current);
       if ([...new Set(display)].join("\n") !== value.display && !onlyCurrent) continue;
-      references.set(value.registration, references.has(value.registration) ? null : { display: value.display, reference: value.reference });
+      references.set(line, { registration: value.registration, display: value.display, reference: value.reference });
     } catch {
       /* Missing or malformed technical data never overrides the visible cell. */
     }

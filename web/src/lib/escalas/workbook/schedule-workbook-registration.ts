@@ -64,10 +64,65 @@ export function resolveNumericRegistrations(rows: readonly unknown[][], firstLin
   return { rows: resolved, problems, corrected };
 }
 
-type Binding = { registration: string; activeFrom: string; activeUntil?: string };
+type Binding = { id?: string; registration: string; activeFrom: string; activeUntil?: string };
 
-/** A rehired person keeps one registration with two bindings: a row belongs to the latest one working on its dates. */
-export function workbookBinding<Person extends Binding>(people: readonly Person[], registration: string, dates: readonly string[]) {
-  const bindings = people.filter(person => person.registration === registration).sort((left, right) => right.activeFrom.localeCompare(left.activeFrom));
-  return bindings.find(person => dates.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil))) ?? bindings[0];
+const bindingsOf = <Person extends Binding>(people: readonly Person[], registration: string) =>
+  people.filter(person => person.registration === registration).sort((left, right) => right.activeFrom.localeCompare(left.activeFrom));
+
+/**
+ * A rehired person keeps one registration with two bindings: a row belongs to the binding the reading told apart,
+ * or else to the latest one working on its dates.
+ */
+export function workbookBinding<Person extends Binding>(people: readonly Person[], registration: string, dates: readonly string[], id?: string) {
+  const bindings = bindingsOf(people, registration);
+  return (
+    bindings.find(person => person.id === id) ??
+    bindings.find(person => dates.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil))) ??
+    bindings[0]
+  );
+}
+
+/** How far a row's marks are from one binding: work or rest outside the employment counts above a swapped FV/AF. */
+function bindingDistance(person: Binding, marks: ReadonlyMap<string, string>) {
+  let distance = 0;
+  for (const [date, mark] of marks) {
+    const before = date < person.activeFrom,
+      after = Boolean(person.activeUntil && date > person.activeUntil);
+    if (!before && !after) distance += mark === "FV" ? 1000 : 0;
+    else if (mark && !["FV", "AF", "X", "NP"].includes(mark)) distance += 1000;
+    else if (mark === (before ? "AF" : "FV")) distance += 1;
+  }
+  return distance;
+}
+
+/**
+ * One line of the sheet per binding of a rehired person, told apart by the days outside each employment.
+ * Returns the binding of every such line, or the line it repeats when its binding already has one.
+ * Registrations with a single binding, or with overlapping ones, are not listed: a second line is a plain duplicate.
+ */
+export function rehiredWorkbookLines(people: readonly Binding[], lines: readonly { line: number; registration: string; marks: ReadonlyMap<string, string> }[]) {
+  const result = new Map<number, { id: string } | { repeats: number }>();
+  for (const registration of new Set(lines.map(item => item.registration))) {
+    const bindings = bindingsOf(people, registration);
+    const overlapping = bindings.some((person, index) => index && (!person.activeUntil || person.activeUntil >= bindings[index - 1].activeFrom));
+    if (bindings.length < 2 || overlapping) continue;
+    const taken = new Map<string, number>();
+    lines
+      .filter(item => item.registration === registration)
+      .map(item => {
+        const distances = bindings.map(person => bindingDistance(person, item.marks));
+        const best = Math.min(...distances);
+        return { line: item.line, choices: bindings.filter((_, index) => distances[index] === best) };
+      })
+      // Lines that fit only one binding choose first; a blank line takes what is left.
+      .sort((left, right) => left.choices.length - right.choices.length || left.line - right.line)
+      .forEach(({ line, choices }) => {
+        const free = choices.find(person => person.id && !taken.has(person.id));
+        if (free?.id) {
+          taken.set(free.id, line);
+          result.set(line, { id: free.id });
+        } else result.set(line, { repeats: taken.get(choices[0].id ?? "") ?? line });
+      });
+  }
+  return result;
 }

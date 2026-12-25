@@ -6,6 +6,8 @@ type WorkbookTraining = { days: ReadonlySet<string>; changes: readonly string[];
 export type WorkbookRow = {
   line: number;
   registration: string;
+  /** Binding of a rehired person, told apart from the sheet; absent means the only or latest binding. */
+  employeeId?: string;
   sector?: string;
   role?: string;
   dates: string[];

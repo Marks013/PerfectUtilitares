@@ -19,7 +19,7 @@ import { collectRowError, rowError, ScheduleWorkbookContentError, workbookError,
 import { turnoClockWorkMinutes } from "../shift-catalog/domain";
 import type { TurnoClockMarks } from "../shift-catalog/contracts";
 import type { EscalaInput, EscalaTrainingTransfer } from "../types";
-import { resolveNumericRegistrations } from "./schedule-workbook-registration";
+import { rehiredWorkbookLines, resolveNumericRegistrations, workbookBinding } from "./schedule-workbook-registration";
 import { active, label, normalize, text, type WorkbookHeldMark, type WorkbookRow } from "./schedule-workbook-row";
 
 function trainingRows(input: EscalaInput) {
@@ -186,7 +186,17 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     throw workbookError("As datas não correspondem ao rascunho. Use a planilha do mês correto.");
   const found = new Map<string, number>();
   const repeated = new Set<string>();
-  const untimedPeople = new Set(input.employees.filter(person => effectiveScheduleMode(person) === "UNTIMED").map(person => person.registration));
+  // A rehired person has one line per binding; the marks outside each employment say which is which.
+  const rehired = rehiredWorkbookLines(
+    input.employees,
+    dataLines.map(({ row, line }) => {
+      const registration = text(row[1]),
+        linked = linkedDaysByRegistration.get(registration);
+      const marks = sourceDays.filter(({ date }) => !linked?.has(date)).map(({ index, date }) => [date, normalize(row[index]).toUpperCase()] as const);
+      return { line, registration, marks: new Map(marks) };
+    }),
+  );
+  const bindingKey = (registration: string, employeeId?: string) => JSON.stringify([registration, employeeId ?? null]);
   const rows: WorkbookRow[] = [];
   const issues = collected ?? [];
   let weekly: ReturnType<typeof readWeeklyApplications> | undefined;
@@ -206,11 +216,16 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
       );
     const registration = text(row[1]);
     if (!registration || registration.length > 60) throw rowError(line, "Preencha a coluna “Matrícula” com o valor do cadastro.");
-    if (found.has(registration)) {
-      repeated.add(registration);
-      throw rowError(line, `Matrícula repetida na linha ${found.get(registration)}. Confira as duas linhas e deixe apenas uma por pessoa.`);
+    const binding = rehired.get(line);
+    const employeeId = binding && "id" in binding ? binding.id : undefined;
+    const key = bindingKey(registration, employeeId);
+    const first = binding && "repeats" in binding ? binding.repeats : found.get(key);
+    if (first !== undefined) {
+      const original = rehired.get(first);
+      repeated.add(bindingKey(registration, original && "id" in original ? original.id : undefined));
+      throw rowError(line, `Matrícula repetida na linha ${first}. Confira as duas linhas e deixe apenas uma por pessoa.`);
     }
-    found.set(registration, line);
+    found.set(key, line);
     const linked = linkedDaysByRegistration.get(registration);
     const staleTrainingDates = [...(technical?.trainingDates.get(registration) ?? [])].filter(date => inScope.has(date) && !linked?.has(date));
     if (staleTrainingDates.length) {
@@ -234,7 +249,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
         ],
       });
     }
-    const person = registeredPeople.get(registration);
+    const person = workbookBinding(input.employees, registration, importDates, employeeId);
     const localParticipant = person && isEscalaPlanningParticipant(person) ? person : undefined;
     const trainingOnly = Boolean(
       linked &&
@@ -245,9 +260,11 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const sector = text(row[0]),
       role = text(row[3]);
     if (sector.length > 160 || role.length > 160) throw rowError(line, "Setor e Cargo aceitam até 160 caracteres. Confira as colunas “Setor” e “Cargo”.");
+    const untimed = Boolean(person && effectiveScheduleMode(person) === "UNTIMED");
     const visibleClock = text(row[4]);
     const entered = linked && !trainingOnly ? visibleClock.split(/(?:^|\r?\n)Treinamento:/, 1)[0].trim() : visibleClock;
-    const savedReference = technical?.references.get(registration);
+    const hidden = technical?.references.get(line);
+    const savedReference = hidden?.registration === registration ? hidden : undefined;
     // Quem troca o horário pode deixar a linha "Última alteração" na célula: ela só informa.
     const reference = !savedReference
       ? entered
@@ -294,7 +311,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
         if (untimedReference) duties.add(date);
       } else if (["T", "T8H", "T9H"].includes(value)) {
         workDates.add(date);
-        if (value === "T" && untimedPeople.has(registration)) duties.add(date);
+        if (value === "T" && untimed) duties.add(date);
         else if (modern || value === "T") compactWork.set(date, value);
       } else
         issues.push({
@@ -339,6 +356,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     rows.push({
       line,
       registration,
+      ...(employeeId ? { employeeId } : {}),
       ...(sector ? { sector } : {}),
       ...(role ? { role } : {}),
       dates: importDates,
@@ -368,7 +386,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     }
   }
   if (!collected && issues.length) throw workbookIssuesError({ issues });
-  const accepted = rows.filter(row => !repeated.has(row.registration));
+  const accepted = rows.filter(row => !repeated.has(bindingKey(row.registration, row.employeeId)));
   if (ignoredHiddenRows && accepted[0])
     Object.assign(accepted[0], {
       ignoredHiddenRows,

@@ -51,7 +51,7 @@ A sugestão acompanha as alterações feitas na aba **Escala**, inclusive linhas
 
 ## Reimportar uma escala XLSX
 
-Em **Arquivos**, escolha **Importar escala do Excel** e use a planilha baixada em Escalas. Mantenha as matrículas como texto, inclusive os zeros à esquerda. Nas células que serão importadas, use texto ou valores já calculados, não fórmulas. Linhas de colaboradores e colunas de data ocultas ficam fora da importação.
+Em **Arquivos**, escolha **Importar escala do Excel** e use a planilha baixada em Escalas. Mantenha as matrículas como texto, inclusive os zeros à esquerda. Nas células que serão importadas, use texto ou valores já calculados, não fórmulas. Linhas de colaboradores e colunas de data ocultas ficam fora da importação. Quem saiu e voltou dentro do período aparece em duas linhas com a mesma matrícula, uma por vínculo: mantenha as duas, com FV antes da admissão e AF depois do desligamento. Uma terceira linha, ou duas linhas do mesmo vínculo, continuam recusadas.
 
 Use **F** para folga e **T** para trabalho com o **Horário proposto**, inclusive em planilhas antigas que tenham as datas identificadas. Um código diário como T01 não escolhe o horário por si só. O calendário importado prevalece sobre a preferência de folga pessoal no recorte conferido, mesmo ao importar o mês inteiro. A preferência continua disponível para novos planejamentos. ENC não cria trabalho com horário. Cada trecho contínuo admite até 5h de trabalho, sem mudar o total da jornada nem a regra de intervalo.
 
