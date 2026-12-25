@@ -6,8 +6,10 @@ no PerfectUtilitares visitors. Admission protection stays active continuously.
 
 ## Installed contract
 
-- Source: `web/ops/server-resource-guard`; installed at
-  `/usr/local/sbin/server-resource-guard`. The server-ops launcher delegates here.
+- Source (the only one): `web/ops/server-resource-guard`, its unit and timer;
+  installed at `/usr/local/sbin/server-resource-guard` by
+  `install-server-protection.sh`. The ServerOps repository no longer carries a
+  copy of the monitor.
 - Configuration: `/etc/server-resource-guard.conf`, using the committed example.
 - Timer: every two minutes. `status.json` is atomic, mode 0644, mounted read-only
   at `/run/server-resource-guard` by the application and PDF worker.
@@ -42,6 +44,9 @@ and 85% / 30 GiB checks, independent from email delivery.
 - Outside the email window, only the current persistent condition is evaluated
   at the next allowed check. A recovered nighttime warning is not queued.
 - Sampling gaps above ten minutes and backward clocks restart confirmation.
+- `ALERT_IMPORTANT_ONLY=true` keeps routine warnings (no unhealthy container)
+  out of email; blocked, critical and unhealthy-service alerts are unchanged.
+  Default `false`.
 - Failed sends are not acknowledged. Retries wait ten minutes; the same
   idempotency key and exact payload are reused for uncertain provider responses.
 - A fresh critical escalation can bypass the retry delay of a lower severity.

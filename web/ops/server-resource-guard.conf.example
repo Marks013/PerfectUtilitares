@@ -23,4 +23,6 @@ ALERT_MAX_SAMPLE_GAP_SECONDS=600
 ALERT_QUIET_START_HOUR=18
 ALERT_QUIET_END_HOUR=8
 ALERT_TIMEZONE=America/Sao_Paulo
+# true: avisos de rotina (warning sem contêiner unhealthy) ficam só no status e no journal.
+ALERT_IMPORTANT_ONLY=false
 ALERT_CONFIG=/etc/reboot-required-email-notifier/config
