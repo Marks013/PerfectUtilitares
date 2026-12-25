@@ -260,7 +260,7 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/admin/users/route.ts",
     expectedStatus: 200,
-    run: () => getAdminUsers(),
+    run: () => getAdminUsers(getRequest("/api/admin/users")),
   },
   {
     route: "src/app/api/invitations/accept/route.ts",

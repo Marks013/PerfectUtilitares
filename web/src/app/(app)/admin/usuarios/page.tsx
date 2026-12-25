@@ -4,7 +4,7 @@ import { auth } from "@/auth";
 import { UsersManager } from "@/components/users-manager";
 import { UserUsagePanel } from "@/components/user-usage-panel";
 import styles from "@/components/portal-admin.module.css";
-import { adminUserPageQuery, adminUserPageResult, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
+import { adminUserPage, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
 import { invitationHistory } from "@/lib/auth/invitation-retention";
 import { db } from "@/lib/db";
 import { requireRecord } from "@/lib/db-errors";
@@ -24,11 +24,8 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
   const { q, after, before } = await searchParams;
   const parsed = adminUserPaginationSchema.safeParse({ q, after, before });
   const pagination = parsed.success ? parsed.data : { q: "" };
-  const [rows, tenants, invitations] = await Promise.all([
-    adminUserPageQuery(pagination)
-      .select("id", "tenantId", "email", "name", "role", "status", "createdAt", "updatedAt")
-      .include("tenant", tenant => tenant.select("id", "name", "slug"))
-      .all(),
+  const [{ users, nextCursor, previousCursor }, tenants, invitations] = await Promise.all([
+    adminUserPage(pagination),
     db.orm.public.Tenant.select("id", "name", "slug", "createdAt", "updatedAt")
       .orderBy(tenant => tenant.name.asc())
       .limit(200)
@@ -40,7 +37,6 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
       .limit(50)
       .all(),
   ]);
-  const { users, nextCursor, previousCursor } = adminUserPageResult(rows, pagination);
 
   return (
     <div className={styles.workspace}>
