@@ -72,6 +72,25 @@ banco temporário e remove os temporários ao terminar.
 sudo /usr/local/sbin/perfectutilitares-backup-verify --remote latest
 ```
 
+## Instalar ou atualizar os scripts do host
+
+Primeiro compare, sem alterar nada (saída 1 quando há diferença):
+
+```sh
+sh web/ops/install-server-protection.sh --check
+```
+
+`DIFERENTE` indica um arquivo do servidor que será substituído. Confira se a
+diferença não é um ajuste feito direto no servidor que ainda precisa entrar no
+repositório. Depois instale com `sudo sh web/ops/install-server-protection.sh`.
+Cada arquivo substituído é copiado antes para
+`/var/backups/perfectutilitares-server-protection/<data>/`. As configurações em
+`/etc` existentes não são tocadas; o sysctl do host pertence ao repositório
+ServerOps e só é criado quando falta. Após instalar, rode um backup
+(`sudo systemctl start perfectutilitares-backup.service`) e a verificação
+(`sudo systemctl start perfectutilitares-backup-verify.service`) e confira o
+journal.
+
 ## Limpeza após validação e rebuild
 
 `perfectutilitares-completed-release-cleanup.timer` reconcilia a cada dois
