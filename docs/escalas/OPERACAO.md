@@ -193,3 +193,5 @@ Somente administradores, em **Catálogo de turnos > Turnos cadastrados**. A list
 Use **Editar** na linha do turno. Vale para os códigos da folha (1 a 1499) e de Escalas (1500 a 9999). O código novo precisa estar livre e o horário não pode pertencer a outro código. Para trocar dois códigos entre si, use um código livre como passagem.
 
 Escalas já salvas, publicadas ou em rascunho, não são reescritas: continuam com o código e o horário gravados. A alteração vale para novas escolhas, importações e relatórios de horários. Se o horário mudou, a pessoa que usava o anterior precisa receber o turno novamente (Trocar turno ou Base Global); na abertura do mês seguinte ela aparece na lista de horários não herdados. A Base Global e o sistema da folha não são atualizados automaticamente. Cada alteração fica no registro de auditoria.
+
+Uma **folga aprovada em feriado** numa semana que cruza o período (por exemplo, 1º de janeiro depois de duas folgas publicadas no fim de dezembro) pode ser uma folga a mais, com aviso. A geração segue a mesma regra da conferência: a folga extra só aparece quando folgas publicadas ou bloqueadas não deixam outra opção, nunca numa data livre.

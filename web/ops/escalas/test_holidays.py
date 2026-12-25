@@ -388,6 +388,43 @@ class HolidayTests(unittest.TestCase):
         self.assertEqual(closed_holiday_dates(policy), {"2026-11-20"})
         self.assertEqual(paid_holiday_dates(policy), set())
 
+    def january_crossing_week(self, published_rests):
+        """Sunday week 27/12/2026 to 02/01/2027, published up to 31/12."""
+        data = holiday_data("2027-01-01", "2027-01-01")
+        data.update(endDate="2027-01-31", planningWeekStartsOn="SUNDAY")
+        person = data["employees"][0]
+        published = [{"employeeId": "p0", "date": f"2026-12-{day}", "locked": True,
+                      **({"kind": "OFF"} if day in published_rests else {"kind": "WORK", "shiftId": "day"})}
+                     for day in range(27, 32)]
+        person["planningHistory"] = published
+        person["history"] = [a for a in person["history"] if a["date"] < "2026-12-27"] + published
+        data["assignments"] = [{"employeeId": "p0", "date": "2027-01-01", "kind": "HOLIDAY",
+                                "locked": True, "holidayRestApproved": True}]
+        return data
+
+    def kinds(self, entries, *days):
+        by_date = {a["date"]: a["kind"] for a in entries}
+        return [by_date[day] for day in days]
+
+    def test_approved_holiday_is_an_extra_rest_in_a_week_that_crosses_months(self):
+        entries = self.feasible(solver, self.january_crossing_week((27, 28)))
+        self.assertEqual(self.kinds(entries, "2027-01-01", "2027-01-02"), ["HOLIDAY", "WORK"])
+
+    def test_extra_approved_rest_also_accepts_a_protected_rest_beside_it(self):
+        data = self.january_crossing_week((27,))
+        data["assignments"].append({"employeeId": "p0", "date": "2027-01-02", "kind": "OFF", "locked": True})
+        entries = self.feasible(solver, data)
+        self.assertEqual(self.kinds(entries, "2027-01-01", "2027-01-02"), ["HOLIDAY", "OFF"])
+
+    def test_extra_rest_is_never_granted_without_an_approval_or_beyond_it(self):
+        unapproved = self.january_crossing_week((27, 28))
+        del unapproved["assignments"][0]["holidayRestApproved"]
+        unapproved["assignments"].append({"employeeId": "p0", "date": "2027-01-02", "kind": "OFF", "locked": True})
+        excess = self.january_crossing_week((27, 28))
+        excess["assignments"].append({"employeeId": "p0", "date": "2027-01-02", "kind": "OFF", "locked": True})
+        for data in (self.january_crossing_week((27, 28, 29)), unapproved, excess):
+            self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
     def test_holiday_weeks_skip_the_ordinary_five_day_hint(self):
         data = holiday_data()
         self.assertEqual(balanced_rest_hints([], [], {}, {}, {}, {}, data["policy"], None, None), {})

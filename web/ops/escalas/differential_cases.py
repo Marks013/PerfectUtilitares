@@ -46,7 +46,7 @@ RULE_PATTERNS = (
     ("FDS_FIXO_CARGA", r"_solve \|.*available_weekdays.*\| .*weekly_target - boundary_minutes"),
     ("TRANSICAO_UMA_FOLGA", r"add_linear_constraint\(rests, 1, 2\)"),
     ("SEMANA_DIAS_TRABALHO", r"== work_target - len\(boundary_work\)"),
-    ("SEMANA_FOLGAS", r"== remaining_rests - approved_rests"),
+    ("SEMANA_FOLGAS", r"== rests\)"),
     ("SEMANA_CARGA_EXATA", r"not holiday_workday_reduction.*\| .*== weekly_target - boundary_minutes"),
     ("SEMANA_PARCIAL_DIAS", r"_solve \|.*\| .*work\[pid, d\] for d in group\)+ <= 5 - len\(boundary_work\)"),
     ("MISTA42_DOIS_LONGOS", r"mixed_long_shifts.*(<=|==) 2 - boundary_long"),

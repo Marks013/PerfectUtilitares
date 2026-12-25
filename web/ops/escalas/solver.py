@@ -760,6 +760,7 @@ def _solve(data, control=None, started=None):
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
                                     == weekly_target - boundary_minutes), "WEEKLY_MINUTES")
             elif (complete_week or first_cutover_week or complete_boundary) and not absences:
+                extra_rest = 0
                 if single_rest_december_transition_week(policy, person, group, holidays_in_group,
                                                          mixed=week['startDate'] in mixed_days):
                     # With no unavailable day, WORK and OFF partition the seven days.
@@ -776,11 +777,25 @@ def _solve(data, control=None, started=None):
                         if settled_previous_week(person, boundary_entries, closed_weekday):
                             work_target += remaining_rests
                             remaining_rests = 0
-                    conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target - len(boundary_work)), "DAYS_WORKED")
+                    rests = remaining_rests - approved_rests
+                    if complete_boundary and approved_rests and remaining_rests >= 0:
+                        # Same allowance as the verifier for a week crossing the period: an approved
+                        # holiday may exceed the two rests, only when published or protected rests
+                        # leave no other option. It never adds a rest to an open day.
+                        protected = sum(day not in holidays_in_group and (
+                            day in closed_dates or day not in workbook_history
+                            and date.fromisoformat(day).weekday() in person["fixedOffDays"]
+                            or (old := baseline.get((pid, day), {})).get("kind") == "OFF"
+                            and (old.get("locked") or day in workbook_history)) for day in group)
+                        target = max(0, rests, protected)
+                        if target <= remaining_rests:
+                            extra_rest, rests = target - rests, target
+                    conflicts.track(model.add(sum(work[pid, d] for d in group)
+                                    == work_target - len(boundary_work) - extra_rest), "DAYS_WORKED")
                     # Every approved holiday is already F. Excess approvals or
                     # protected OFFs must conflict instead of discarding a rest.
-                    conflicts.track(model.add(sum(off[pid, d] for d in group) == remaining_rests - approved_rests), "DAYS_WORKED")
-                if (complete_week or complete_boundary) and not untimed and not holiday_workday_reduction:
+                    conflicts.track(model.add(sum(off[pid, d] for d in group) == rests), "DAYS_WORKED")
+                if (complete_week or complete_boundary) and not untimed and not holiday_workday_reduction and not extra_rest:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
                                     == weekly_target - boundary_minutes), "WEEKLY_MINUTES")
             else:
