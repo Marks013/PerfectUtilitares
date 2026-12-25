@@ -25,7 +25,6 @@ import { workspaceActionTargets } from "./workspace-action-targets";
 import { workspaceGenerationActions } from "./workspace-generation-actions";
 import { workspaceNavigationActions } from "./workspace-navigation-actions";
 import { workspaceDraftActions } from "./workspace-draft-actions";
-import type { WorkspaceSummary } from "./workspace-summary";
 
 export function useEscalasWorkspace() {
   const access = useEscalaClientAccess();
