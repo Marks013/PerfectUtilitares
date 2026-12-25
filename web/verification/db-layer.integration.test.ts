@@ -19,7 +19,7 @@ import {
 } from "@/lib/db-errors";
 import { jsonPathArrayContains, jsonPathEquals, textArray } from "@/lib/db-sql";
 import { chunk, fromDateOnly, fromDbDecimal, fromDbList, toDateOnly, toDbDecimal } from "@/lib/db-values";
-import { disposableDatabaseUrl } from "./db-test-support";
+import { disposableDatabaseUrl, openSql } from "./db-test-support";
 import { cuidV1 } from "@/lib/cuid-v1";
 
 const orm = db.orm.public;
@@ -64,6 +64,16 @@ describe("identificadores", () => {
   it("aceita o cliente onde se espera um executor", () => {
     const executor: DatabaseExecutor = db;
     expect(executor.orm).toBe(db.orm);
+  });
+});
+
+describe("índices", () => {
+  // A lista de revisões do Escalas procura o histórico por (entity, entityId).
+  it("o registro de auditoria tem índice por entidade e identificador", async () => {
+    const sql = await openSql();
+    const indexes = await sql.rows<{ indexdef: string }>(`SELECT indexdef FROM pg_indexes WHERE tablename = 'AuditLog'`);
+    await sql.close();
+    expect(indexes.map(index => index.indexdef)).toContainEqual(expect.stringContaining('(entity, "entityId")'));
   });
 });
 

@@ -12065,6 +12065,14 @@
                 },
                 {
                   "columns": [
+                    "entity",
+                    "entityId"
+                  ],
+                  "name": "AuditLog_entity_entityId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
                     "userId"
                   ],
                   "name": "AuditLog_userId_idx",
@@ -21227,7 +21235,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "de25ba3b18121a27f0d59ebffb2fe5d57b0c7c156ec02236c3901fbe5b22b460"
+    "storageHash": "659829fd17034b392adbce561842a5e510fae0856a3f68e2dac9e1ec30df318a"
   },
   "execution": {
     "executionHash": "ea4a2c99f4a73c7d824e8e5c1b637a3ac0b45ab40e3ced69e6f8d8f418469b58",

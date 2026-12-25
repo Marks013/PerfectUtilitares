@@ -907,6 +907,7 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+  @@index([entity, entityId])
   @@index([userId])
 }
 
