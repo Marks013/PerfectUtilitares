@@ -167,6 +167,88 @@ describe("histórico e restauração de revisões", () => {
     expect(input.needsRegeneration).toBe(true);
   });
 
+  /** Restaura a revisão 2 (`old`) sobre a atual (`now`) e devolve o rascunho gravado. */
+  async function restored(old: EscalaInput, now: EscalaInput) {
+    mocks.getEscala
+      .mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
+      .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
+    database.revision.mockImplementation(async ({ where }) => ({ input: where.revision === 4 ? now : old, approvedPolicyVersionId: null }));
+    database.updateWorkspace.mockResolvedValue(1);
+    const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
+    expect(response.status).toBe(200);
+    return database.createRevision.mock.calls[0][0].data.input as EscalaInput;
+  }
+
+  const fourHours = { id: "quatro", name: "Diurno 04:00", segments: [{ start: 480, end: 720, kind: "WORK" as const }] };
+  const partial = { journey: "24H" as const, shiftIds: ["quatro"], originalShiftIds: ["quatro"], scheduleMode: "TIMED" as const };
+
+  it("mantém a jornada parcial de hoje, com os horários dela, e pede nova proposta", async () => {
+    const { old, now } = inputs();
+    old.employees[0].shiftIds = ["turno-inicial"];
+    old.assignments = [{ employeeId: "p1", date: "2027-01-04", kind: "WORK", shiftId: "turno-inicial" }];
+    now.assignments = [];
+    now.shifts = [...now.shifts, fourHours];
+    Object.assign(now.employees[0], partial);
+    const input = await restored(old, now);
+    expect(input.employees[0]).toEqual(expect.objectContaining(partial));
+    expect(input.shifts.map(shift => shift.id)).toEqual(expect.arrayContaining(["turno-inicial", "quatro"]));
+    expect(input.assignments).toEqual(old.assignments);
+    expect(input.needsRegeneration).toBe(true);
+    expect(input.generationBasis).toBeUndefined();
+  });
+
+  it("não devolve uma jornada parcial que a pessoa já não tem", async () => {
+    const { old, now } = inputs();
+    old.shifts = [...old.shifts, fourHours];
+    Object.assign(old.employees[0], partial);
+    now.employees[0].shiftIds = ["turno-inicial"];
+    const input = await restored(old, now);
+    expect(input.employees[0].journey).toBeUndefined();
+    expect(input.employees[0].originalShiftIds).toBeUndefined();
+    expect(input.employees[0].shiftIds).toEqual(["turno-inicial"]);
+    expect(input.needsRegeneration).toBe(true);
+  });
+
+  it.each([
+    ["contrato individual", { weeklyHours: 40 as const, weeklyHoursMode: "INDIVIDUAL" as const }, { weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" }],
+    ["parcial de 40h", { journey: "40H" as const, weeklyHours: 40 as const, weeklyHoursMode: "INDIVIDUAL" as const }, { journey: "40H", weeklyHours: 40 }],
+  ])("mantém a carga semanal de hoje: %s", async (_, current, expected) => {
+    const { old, now } = inputs();
+    Object.assign(now.employees[0], current);
+    const input = await restored(old, now);
+    expect(input.employees[0]).toEqual(expect.objectContaining(expected));
+    expect(input.needsRegeneration).toBe(true);
+  });
+
+  it("volta à carga da revisão para quem segue a jornada da filial", async () => {
+    const { old, now } = inputs();
+    old.defaultWeeklyHours = 40;
+    Object.assign(old.employees[0], { weeklyHours: 40, weeklyHoursMode: "BRANCH" });
+    now.employees[0].weeklyHoursMode = "BRANCH";
+    const input = await restored(old, now);
+    expect(input.defaultWeeklyHours).toBe(40);
+    expect(input.employees[0]).toEqual(expect.objectContaining({ weeklyHours: 40, weeklyHoursMode: "BRANCH" }));
+    expect(input.needsRegeneration).toBeFalsy();
+  });
+
+  it("mantém o horário de folha, o controle de ponto e as exceções que valem hoje para a pessoa", async () => {
+    const { old, now } = inputs();
+    Object.assign(old.employees[0], { holidayRestStanding: true, allowTwoConsecutiveSundays: true });
+    Object.assign(now.employees[0], { scheduleMode: "UNTIMED", sex: "F" });
+    const input = await restored(old, now);
+    expect(input.employees[0]).toEqual(expect.objectContaining({ scheduleMode: "UNTIMED", sex: "F" }));
+    expect(input.employees[0].holidayRestStanding).toBeUndefined();
+    expect(input.employees[0].allowTwoConsecutiveSundays).toBeUndefined();
+  });
+
+  it("não exige nova proposta quando só a liberação permanente de feriado mudou", async () => {
+    const { old, now } = inputs();
+    now.employees[0].holidayRestStanding = true;
+    const input = await restored(old, now);
+    expect(input.employees[0].holidayRestStanding).toBe(true);
+    expect(input.needsRegeneration).toBeFalsy();
+  });
+
   it("descarta a prioridade de movimento de um setor que não existe mais na grade restaurada", async () => {
     const { old, now } = inputs();
     old.demands = [];
