@@ -26,9 +26,20 @@ A única fonte do script e da unidade de backup é este diretório
 repositório ServerOps não mantém cópia. O script espera a trava
 `/run/lock/server-operations.lock` (até `BACKUP_LOCK_WAIT_SECONDS`, padrão
 1800 s) e o banco ficar pronto (12 tentativas de 10 s). A unidade roda com o
-sistema de arquivos somente leitura, exceto a raiz dos backups e `/run/lock`,
-e apenas com `CAP_DAC_OVERRIDE`; um remote do rclone que precise gravar
-configuração exige rever a unidade.
+sistema de arquivos somente leitura e apenas com `CAP_DAC_OVERRIDE`; grava só
+na raiz padrão dos backups, em `/run/lock` e em `/root/.config/rclone` (o
+rclone regrava ali o token OAuth). Outro `BACKUP_ROOT`, uma cópia "externa" em
+pasta local ou outro `RCLONE_CONFIG` precisam de um drop-in em
+`/etc/systemd/system/perfectutilitares-backup.service.d/`:
+
+```ini
+[Service]
+ReadWritePaths=/caminho/usado
+```
+
+O instalador e o `--check` leem essas chaves do `.conf` e recusam um caminho que
+a unidade não libera. Um remote nomeado do tipo `local` ou `alias` aponta para
+uma pasta que essa conferência não vê: ela também precisa do drop-in.
 
 Edite `/etc/perfectutilitares-backup.conf` para mudar retenção. Para uma segunda
 cópia, configure um remote do rclone fora do repositório e preencha apenas
@@ -77,7 +88,7 @@ sudo /usr/local/sbin/perfectutilitares-backup-verify --remote latest
 Primeiro compare, sem alterar nada (saída 1 quando há diferença):
 
 ```sh
-sh web/ops/install-server-protection.sh --check
+sudo sh web/ops/install-server-protection.sh --check
 ```
 
 `DIFERENTE` indica um arquivo do servidor que será substituído. Confira se a

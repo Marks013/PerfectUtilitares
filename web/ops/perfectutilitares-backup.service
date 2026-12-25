@@ -45,4 +45,6 @@ ProtectProc=invisible
 ProcSubset=pid
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallArchitectures=native
-ReadWritePaths=/home/ubuntu/perfectutilitares-backups /run/lock
+# A pasta do rclone precisa de escrita para renovar o token OAuth. Outros
+# caminhos usados no .conf entram por drop-in (o instalador confere).
+ReadWritePaths=/home/ubuntu/perfectutilitares-backups /run/lock -/root/.config/rclone

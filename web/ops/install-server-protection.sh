@@ -8,6 +8,9 @@ ROOT=${INSTALL_ROOT:-}
 BACKUP_DIR="$ROOT/var/backups/perfectutilitares-server-protection/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 check_only=false
 differences=0
+conf_errors=0
+CONF="$ROOT/etc/perfectutilitares-backup.conf"
+BACKUP_UNIT=perfectutilitares-backup.service
 
 case "$#:${1:-}" in
   0:) ;;
@@ -55,13 +58,81 @@ put_all() {
   put 0644 perfectutilitares-backup-freshness.timer /etc/systemd/system/perfectutilitares-backup-freshness.timer
 }
 
+# Valor de uma chave do .conf como o EnvironmentFile o entrega (última vence).
+conf_value() {
+  sed -n "s/^[[:space:]]*$1=//p" "$CONF" | tail -n 1 |
+    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+}
+
+# ReadWritePaths da unidade do repositório somado ao dos drop-ins do host.
+writable_paths() {
+  set -- "$SCRIPT_DIR/$BACKUP_UNIT"
+  for dropin in "$ROOT/etc/systemd/system/$BACKUP_UNIT.d/"*.conf; do
+    [ ! -f "$dropin" ] || set -- "$@" "$dropin"
+  done
+  awk '/^ReadWritePaths=/ { sub(/^[^=]*=/, ""); list = $0 == "" ? "" : list " " $0 } END { print list }' "$@"
+}
+
+require_writable() {
+  case "$2" in
+    /*)
+      resolved=$(realpath -m -- "$2")
+      for allowed in $(writable_paths); do
+        allowed=${allowed#[-+]}
+        case "$resolved/" in "${allowed%/}"/*) return 0 ;; esac
+      done
+      ;;
+  esac
+  printf 'CONF: %s=%s fica fora das pastas graváveis da unidade de backup\n' "$1" "$2"
+  conf_errors=1
+}
+
+# A unidade deixa o sistema somente leitura: um caminho do .conf fora do que ela
+# libera faria o backup falhar toda noite.
+check_conf() {
+  [ -e "$CONF" ] || return 0
+  if [ ! -f "$CONF" ] || [ ! -r "$CONF" ]; then
+    printf 'CONF: não foi possível ler %s (rode como root)\n' "$CONF"
+    conf_errors=1
+    return 0
+  fi
+  value=$(conf_value BACKUP_ROOT)
+  [ -z "$value" ] || require_writable BACKUP_ROOT "$value"
+  value=$(conf_value BACKUP_LOCK_FILE)
+  [ -z "$value" ] || require_writable BACKUP_LOCK_FILE "$value"
+  remote=$(conf_value BACKUP_RCLONE_REMOTE)
+  [ -n "$remote" ] || return 0
+  case "$remote" in
+    :local:*) require_writable BACKUP_RCLONE_REMOTE "${remote#:local:}" ;;
+    /*) require_writable BACKUP_RCLONE_REMOTE "$remote" ;;
+    *)
+      # "nome:caminho" é um remote do rclone; sem ":" é uma pasta relativa.
+      case "${remote%%/*}" in
+        *:*) ;;
+        *) require_writable BACKUP_RCLONE_REMOTE "$remote" ;;
+      esac
+      ;;
+  esac
+  value=$(conf_value RCLONE_CONFIG)
+  # O rclone grava o token num arquivo novo ao lado do .conf dele.
+  [ -z "$value" ] || require_writable RCLONE_CONFIG "$(dirname -- "$value")"
+}
+
 if [ "$check_only" = true ]; then
   put_all
+  check_conf
+  [ "$conf_errors" -eq 0 ] || differences=1
   exit "$differences"
 fi
 
 if [ "$(id -u)" -ne 0 ]; then
   printf '%s\n' "Execute este instalador como root." >&2
+  exit 1
+fi
+
+check_conf
+if [ "$conf_errors" -ne 0 ]; then
+  printf '%s\n' "Instalação recusada, nada foi alterado. Ajuste $CONF ou libere o caminho com ReadWritePaths= em /etc/systemd/system/$BACKUP_UNIT.d/." >&2
   exit 1
 fi
 

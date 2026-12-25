@@ -161,9 +161,11 @@ rotate_locally() {
     done
 }
 
+retention_status=0
 if [ -x "$RETENTION_COMMAND" ] && [ "$BACKUP_ROOT" = "$RETENTION_ROOT" ]; then
-  # Publicada a cópia nova, a política do servidor decide o que sai.
-  "$RETENTION_COMMAND" --apply --only perfect-daily --lock-fd 8 --completed-by-producer
+  # Publicada a cópia nova, a política do servidor decide o que sai. Uma falha
+  # dela não segura a cópia externa; o script sai com erro no fim.
+  "$RETENTION_COMMAND" --apply --only perfect-daily --lock-fd 8 --completed-by-producer || retention_status=$?
 else
   rotate_locally
 fi
@@ -173,6 +175,12 @@ if [ -n "$BACKUP_RCLONE_REMOTE" ]; then
   remote_path="${BACKUP_RCLONE_REMOTE%/}/$backup_id"
   rclone copy "$final" "$remote_path" --checksum
   rclone check "$final" "$remote_path" --one-way
+fi
+
+if [ "$retention_status" -ne 0 ]; then
+  logger -p daemon.err -t perfectutilitares-backup "backup publicado, mas a retenção falhou: $final"
+  echo "Backup publicado em $final, mas a retenção do servidor falhou (código $retention_status)." >&2
+  exit 1
 fi
 
 logger -t perfectutilitares-backup "backup concluido: $final"

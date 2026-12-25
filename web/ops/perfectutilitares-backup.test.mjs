@@ -149,3 +149,14 @@ test('never overwrites or nests inside an existing snapshot', { skip }, (t) => {
   assert.deepEqual(readdirSync(join(f.backups, ID)), ['keep']);
   assert.deepEqual(readdirSync(f.backups), [ID]);
 });
+
+test('a failing server retention does not hold back the off-site copy, and is reported', { skip }, (t) => {
+  const f = fixture(t);
+  f.put('retention', 'exit 3');
+  f.put('rclone', 'printf "%s\\n" "$1" >> "$SIM_ROOT/rclone"');
+  const result = f.run({ SERVER_RETENTION_COMMAND: join(f.bin, 'retention'), SERVER_RETENTION_ROOT: f.backups, BACKUP_RCLONE_REMOTE: 'offsite:backups' });
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(f.lines('rclone'), ['copy', 'check']);
+  assert.match(result.stderr, /retenção do servidor falhou \(código 3\)/);
+  assert.equal(existsSync(join(f.backups, ID, 'SHA256SUMS')), true);
+});

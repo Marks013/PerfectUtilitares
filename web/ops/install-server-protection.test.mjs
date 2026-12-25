@@ -88,3 +88,64 @@ test('an unknown option installs nothing', { skip }, (t) => {
   assert.equal(f.exists(GUARD), false);
   assert.equal(f.exists(SYSCTL), false);
 });
+
+const CONF = 'etc/perfectutilitares-backup.conf';
+const DROPIN = 'etc/systemd/system/perfectutilitares-backup.service.d/paths.conf';
+
+test('a backup configuration the unit cannot write is reported and refused', { skip }, (t) => {
+  for (const [line, key] of [
+    ['BACKUP_ROOT=/srv/backups', 'BACKUP_ROOT'],
+    ['BACKUP_ROOT="/home/ubuntu/perfectutilitares-backups-2"', 'BACKUP_ROOT'],
+    ['BACKUP_ROOT=backups', 'BACKUP_ROOT'],
+    ['BACKUP_RCLONE_REMOTE=/mnt/offsite', 'BACKUP_RCLONE_REMOTE'],
+    ["BACKUP_RCLONE_REMOTE=':local:/mnt/offsite'", 'BACKUP_RCLONE_REMOTE'],
+    ['BACKUP_RCLONE_REMOTE=offsite', 'BACKUP_RCLONE_REMOTE'],
+    ['BACKUP_RCLONE_REMOTE=offsite:backups\nRCLONE_CONFIG=/etc/rclone/rclone.conf', 'RCLONE_CONFIG'],
+  ]) {
+    const f = fixture(t);
+    f.write(CONF, `${line}\n`);
+    const check = f.run('--check');
+    assert.equal(check.status, 1, line);
+    assert.match(check.stdout, new RegExp(`CONF: ${key}`), line);
+    const install = f.run();
+    assert.equal(install.status, 1, line);
+    assert.match(install.stderr, /recusada/, line);
+    assert.equal(f.exists(GUARD), false, line);
+    assert.equal(f.exists(SYSCTL), false, line);
+  }
+});
+
+test('covered paths, named rclone remotes and drop-in paths are accepted', { skip }, (t) => {
+  for (const [conf, dropin] of [
+    ['BACKUP_ROOT=/home/ubuntu/perfectutilitares-backups/daily\nBACKUP_RCLONE_REMOTE=offsite:backups\n'],
+    ['# BACKUP_ROOT=/srv/commented\nBACKUP_RCLONE_REMOTE=\nRCLONE_CONFIG=/root/.config/rclone/rclone.conf\n'],
+    ['BACKUP_ROOT=/srv/backups\nBACKUP_RCLONE_REMOTE=/mnt/offsite/pu\n', '[Service]\nReadWritePaths=/srv/backups -/mnt/offsite\n'],
+  ]) {
+    const f = fixture(t);
+    f.write(CONF, conf);
+    if (dropin) f.write(DROPIN, dropin);
+    const result = f.run();
+    assert.equal(result.status, 0, conf + result.stdout + result.stderr);
+    assert.equal(f.run('--check').status, 0, conf);
+  }
+});
+
+test('a drop-in that resets the writable paths is honoured', { skip }, (t) => {
+  const f = fixture(t);
+  f.write(CONF, 'BACKUP_ROOT=/home/ubuntu/perfectutilitares-backups\n');
+  f.write(DROPIN, '[Service]\nReadWritePaths=\nReadWritePaths=/run/lock\n');
+  assert.match(f.run('--check').stdout, /CONF: BACKUP_ROOT/);
+});
+
+test('a configuration that cannot be read is never taken as valid', { skip }, (t) => {
+  const f = fixture(t);
+  mkdirSync(join(f.host, CONF), { recursive: true });
+  const result = f.run('--check');
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /CONF: não foi possível ler/);
+});
+
+test('the backup unit lets rclone rewrite its OAuth token', () => {
+  const unit = readFileSync(join(ops, 'perfectutilitares-backup.service'), 'utf8');
+  assert.match(unit, /^ReadWritePaths=.* -\/root\/\.config\/rclone( |$)/m);
+});
