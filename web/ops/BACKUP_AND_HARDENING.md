@@ -93,6 +93,9 @@ journal.
 
 ## Limpeza após validação e rebuild
 
+A unidade e o timer `perfectutilitares-completed-release-cleanup` pertencem ao
+repositório ServerOps (executam `release-paths-cleanup.py`, que vive lá);
+este repositório não mantém cópia.
 `perfectutilitares-completed-release-cleanup.timer` reconcilia a cada dois
 minutos os comprovantes de qualidade e marcadores terminais dos releases
 gerenciados. A rotina usa a mesma trava de builds e implantações. Se a
