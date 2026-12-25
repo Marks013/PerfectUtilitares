@@ -86,14 +86,32 @@ const overnightHistoryOverAbsence = input => {
   );
 };
 
+const nextTo = (date, days) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Folga na borda do período ao lado de um dia ainda não informado: o verificador não afirma que ela está sozinha. */
+const restBesideUnknownDay = ({ record, roster }) =>
+  record.input.employees.some(person => {
+    if (person.offPattern !== "CONSECUTIVE") return false;
+    const known = new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])].map(day => [day.date, day.kind]));
+    const current = new Map(roster.assignments.filter(([id]) => id === person.id).map(([, date, kind]) => [date, kind]));
+    const rest = date => ["OFF", "HOLIDAY"].includes(current.get(date) ?? known.get(date));
+    const unknown = date => (date < record.input.startDate || date > record.input.endDate) && !known.has(date);
+    return [...current.keys()].some(date => {
+      const beside = [nextTo(date, -1), nextTo(date, 1)];
+      return rest(date) && beside.some(unknown) && !beside.some(rest);
+    });
+  });
+
 /**
  * Diferenças conhecidas, cada uma num único sentido e com condição estreita. Qualquer outra faz o
  * teste falhar. Todas dependem de decisão do dono; estão em linguagem simples no relatório (linha 83).
  */
 const KNOWN_DIFFERENCES = {
   // O modelo exige folga vizinha em toda folga comum; o verificador só bloqueia em semana completa com duas
-  // e nas demais apenas avisa. A fronteira entre períodos não entra: nela qualquer diferença deve falhar.
-  CONSECUTIVA_MAIS_ESTRITA: found => found.warnings.includes("CONSECUTIVE_OFF_ISOLATED") && solverStricter(found, "CONSECUTIVA"),
+  // e nas demais apenas avisa. Na borda do período, ao lado de um dia não informado, ele nem avisa.
+  // O par com o período seguinte é outra regra (CONSECUTIVA_FRONTEIRA): nela qualquer diferença deve falhar.
+  CONSECUTIVA_MAIS_ESTRITA: found =>
+    (found.warnings.includes("CONSECUTIVE_OFF_ISOLATED") || restBesideUnknownDay(found)) && solverStricter(found, "CONSECUTIVA"),
   // Semana de 13 a 19/12 com seis dias de 8h24: o verificador aceita com aviso; o modelo nunca a monta.
   TRANSICAO_DEZEMBRO_COM_EXCEDENTE: found =>
     found.warnings.includes("DECEMBER_TRANSITION_EXTRA_HOURS") && solverStricter(found, "SEMANA_CARGA_EXATA", "SEMANA_CARGA_MAXIMA"),
