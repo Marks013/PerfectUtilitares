@@ -391,6 +391,34 @@ class ModelRuleTests(unittest.TestCase):
         self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
         self.assertTrue(all(entry["kind"] == "ABSENCE" for entry in result["assignments"]))
 
+    def test_a_saved_night_journey_into_a_closed_holiday_is_refused_with_its_dates(self):
+        data = fixture(42)
+        data["simulation"] = True
+        data["policy"].update(holidayDates=["2026-11-02"], closedDates=["2026-11-02"])
+        data["shifts"].append({"id": "night", "name": "Noite", "segments": [
+            {"start": 1200, "end": 1500, "kind": "WORK"}]})
+        eve = data["employees"][0]["history"][-1]
+        eve.update(kind="WORK", shiftId="day")
+        self.assertIn(solve(data)["status"], ("OPTIMAL", "FEASIBLE"))
+        eve["shiftId"] = "night"
+        result = solve(data)
+        self.assertEqual((result["status"], result["rejectionStage"]), ("INFEASIBLE", "INPUT_CHECK"))
+        message = result["solverDiagnostics"][0]["message"]
+        for part in ("Matrícula 000", "01/11/2026", "02/11/2026", "loja está fechada"):
+            self.assertIn(part, message)
+
+    def test_a_saved_night_journey_into_an_open_holiday_needs_authorization_outside_simulation(self):
+        data = fixture(42)
+        data["policy"]["holidayDates"] = ["2026-11-02"]
+        data["shifts"].append({"id": "night", "name": "Noite", "segments": [
+            {"start": 1200, "end": 1500, "kind": "WORK"}]})
+        data["employees"][0]["history"][-1].update(kind="WORK", shiftId="night")
+        result = solve(data)
+        self.assertEqual((result["status"], result.get("rejectionStage")), ("INFEASIBLE", "INPUT_CHECK"))
+        self.assertIn("feriado sem autorização", result["solverDiagnostics"][0]["message"])
+        data["policy"]["authorizedHolidayDates"] = ["2026-11-02"]
+        self.assertNotEqual(solve(data).get("rejectionStage"), "INPUT_CHECK")
+
 
 if __name__ == "__main__":
     unittest.main()

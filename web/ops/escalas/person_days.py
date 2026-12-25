@@ -4,7 +4,26 @@ from datetime import date
 
 from hints import december_holiday_rest_forbidden, holiday_rest_forbidden, saturday_rest_forbidden
 from responses import _contract_conflict
-from shift_rules import untimed_admissible
+from shift_rules import occupied_dates, untimed_admissible
+
+
+def _saved_journey_on_blocked_date(state, context):
+    """A journey saved before the period that runs into a date without work: no roster of this period can undo it."""
+    policy = state.policy
+    holidays = (set() if policy["_simulation"]
+                else set(policy["holidayDates"]) - set(policy.get("authorizedHolidayDates", ())))
+    blocked = (state.closed_dates | holidays) & state.current_dates
+    for day, entry in sorted(context.prior.items()):
+        if day >= state.dates[0] or entry["kind"] != "WORK" or entry.get("shiftId") not in state.shifts:
+            continue
+        invaded = sorted(occupied_dates(day, state.shifts[entry["shiftId"]]) & blocked)
+        if invaded:
+            started, reached = (date.fromisoformat(value).strftime("%d/%m/%Y") for value in (day, invaded[0]))
+            reason = ("data em que a loja está fechada" if invaded[0] in state.closed_dates
+                      else "feriado sem autorização de trabalho")
+            return (f"Matrícula {context.person.get('registration', context.pid)}: a jornada salva de {started} "
+                    f"avança sobre {reached}, {reason}. Ajuste o horário desse dia antes de gerar.")
+    return None
 
 
 def add_person_days(state, context):
@@ -19,6 +38,9 @@ def add_person_days(state, context):
     reference_shifts, manual_by_date, person_shift_calendar = context.reference_shifts, context.manual_by_date, context.person_shift_calendar
     changed = []
     sunday_holidays = set()
+    overrun = _saved_journey_on_blocked_date(state, context)
+    if overrun:
+        return _contract_conflict(state.started, overrun)
     for day in active[pid]:
         if control is not None:
             control.checkpoint()
