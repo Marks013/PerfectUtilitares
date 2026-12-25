@@ -1,10 +1,11 @@
-"""Real OCR regressions for scans carrying native text and unreadable marks.
+"""Real OCR regressions for scans carrying native text, signatures and unreadable marks.
 
 Run inside the isolated PDF runtime image. Fixtures contain synthetic data only.
 """
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -50,15 +51,19 @@ class ScanExportTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
 
-    def convert(self, pages, extension):
+    def run_export(self, pages, extension, signed=False, path=None):
         source, output = self.directory / "source.pdf", self.directory / ("result." + extension)
-        word_fixture.make_pdf(source, pages)
+        word_fixture.make_pdf(source, pages, signed=signed)
         original = source.read_bytes()
         run = subprocess.run([sys.executable, str(Path(__file__).with_name("office-export.py")),
-                              str(source), str(output), extension], capture_output=True, text=True, timeout=200)
-        events = [json.loads(line) for line in run.stdout.splitlines()]
-        self.assertEqual(run.returncode, 0, events)
+                              str(source), str(output), extension], capture_output=True, text=True, timeout=200,
+                             env={**os.environ, "PATH": path} if path else None)
         self.assertEqual(source.read_bytes(), original, "the uploaded file must never change")
+        return output, run.returncode, [json.loads(line) for line in run.stdout.splitlines()]
+
+    def convert(self, pages, extension, signed=False):
+        output, code, events = self.run_export(pages, extension, signed)
+        self.assertEqual(code, 0, events)
         return output, events[-1]
 
     def word_text(self, path):
@@ -134,6 +139,35 @@ class ScanExportTests(unittest.TestCase):
                 self.assert_every_line_once(text)
                 self.assertEqual(len(book.worksheets[0]._images), 1)
                 self.assertEqual(result["imagePages"], [1])
+
+    def test_signed_pdf_with_an_image_only_page_is_converted(self):
+        pages = [{"scan_image": scan()}, {"texts": [(40, 700, "Pagina digital assinada")]}]
+        for extension in ("docx", "xlsx"):
+            with self.subTest(extension=extension):
+                output, result = self.convert(pages, extension, signed=True)
+                text = self.word_text(output) if extension == "docx" else self.excel_text(output)[0]
+                self.assert_every_line_once(text)
+                self.assertIn("Pagina digital assinada", text)
+                self.assertEqual(text.count("ASSINATURA"), 1, "the visible seal must reach the result")
+                self.assertEqual(result["imagePages"], [])
+
+    def test_signed_scan_with_native_footer_is_recognized(self):
+        output, result = self.convert([{"scan_image": scan(), "commands": SIGNATURE}], "docx", signed=True)
+        self.assert_every_line_once(self.word_text(output))
+        self.assertEqual(result["imagePages"], [])
+
+    def test_unavailable_recognition_keeps_scans_as_pictures_beside_readable_pages(self):
+        pages = [{"scan_image": scan()}, {"texts": [(40, 700, "Pagina digital legivel")]}]
+        for extension in ("docx", "xlsx"):
+            with self.subTest(extension=extension):
+                output, code, events = self.run_export(pages, extension, path=str(self.directory))
+                self.assertEqual(code, 0, events)
+                self.assertEqual(events[-1]["imagePages"], [1])
+                text = self.word_text(output) if extension == "docx" else self.excel_text(output)[0]
+                self.assertIn("Pagina digital legivel", text)
+        # With nothing else to deliver, the failure is reported.
+        _, code, events = self.run_export([{"scan_image": scan()}], "docx", path=str(self.directory))
+        self.assertEqual((code, events[-1]), (1, {"error": "PDF_OFFICE_OCR_FAILED"}))
 
     def test_digital_pages_with_logo_photo_or_background_are_not_recognized_twice(self):
         body = [(40, 700 - 16 * index, f"Relatorio digital do setor de {subject} sem digitalizacao.")

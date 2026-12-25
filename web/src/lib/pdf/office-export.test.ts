@@ -7,6 +7,7 @@ vi.mock("node:child_process", () => ({ spawn: mocks.spawn }));
 vi.mock("node:fs/promises", () => ({ mkdir: mocks.mkdir, rm: mocks.rm, stat: mocks.stat, readFile: mocks.readFile }));
 vi.mock("@/lib/pdf/storage", () => ({ resolvePdfStorageKey: (key: string) => `/storage/${key}` }));
 import { convertPdfToOffice } from "./office-export";
+import { publicPdfFailure } from "./public-failure";
 
 function childProcess() {
   const child = Object.assign(new EventEmitter(), {
@@ -184,6 +185,23 @@ describe("PDF-to-Office subprocess boundary", () => {
     child.emit("close", 1);
     await rejected;
     expect(mocks.rm).toHaveBeenCalledOnce();
+  });
+
+  // A blurry scan yields PDF_OFFICE_OCR_NO_TEXT; this code means recognition itself did not run to the end.
+  it("does not blame scan sharpness when recognition could not run", async () => {
+    const child = childProcess();
+    mocks.spawn.mockImplementation(() => {
+      queueMicrotask(() => {
+        child.stdout.emit("data", '{"error":"PDF_OFFICE_OCR_FAILED"}\n');
+        child.emit("close", 1);
+      });
+      return child;
+    });
+    const failure = await convertPdfToOffice(input).catch((error: Error) => error);
+    for (const message of [(failure as Error).message, publicPdfFailure("PDF_OFFICE_OCR_FAILED", "job-1").message]) {
+      expect(message).toContain("reconhecimento de texto");
+      expect(message).not.toContain("nítida");
+    }
   });
 
   it("does not fail a valid document because a progress notification failed", async () => {

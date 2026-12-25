@@ -168,7 +168,27 @@ def inspect_pdf(source, redo_searchable=False, detect_mixed=False):
     return scans, invisible_text_pages(source, candidates), mixed
 
 
+def recognizable_source(source, target):
+    """ocrmypdf refuses signed files and forms: give it a throwaway copy of their pages.
+
+    The uploaded file is only read, so its signature stays as it was.
+    """
+    import pypdfium2 as pdfium
+    try:
+        with closing(pdfium.PdfDocument(source)) as original:
+            if original.get_formtype() == pdfium.raw.FORMTYPE_NONE and not pdfium.raw.FPDF_GetSignatureCount(original):
+                return source
+            copy = str(Path(target).with_name("pages-" + Path(target).name))
+            with closing(pdfium.PdfDocument.new()) as pages:
+                pages.import_pages(original)
+                pages.save(copy)
+            return copy
+    except (OSError, ValueError, pdfium.PdfiumError):
+        return source
+
+
 def run_ocr(source, target, pages, *, redo=False, timeout=OCR_BUDGET_SECONDS):
+    source = recognizable_source(source, target)
     try:
         result = subprocess.run([
             "ocrmypdf", "--redo-ocr" if redo else "--skip-text", "--pages", ",".join(map(str, pages)),
@@ -272,8 +292,14 @@ def main():
     started_ocr = monotonic()
     if scans:
         target = str(Path(output).parent / "recognized.pdf")
-        run_ocr(source, target, scans)
-        source = target
+        try:
+            run_ocr(source, target, scans)
+            source = target
+        except ExportError:
+            # With text elsewhere the scans can stay as pictures; otherwise report the failure.
+            with pdfplumber.open(source) as pdf:
+                if not any(map(has_text, pdf.pages)):
+                    raise
         # A blank side or a photo stays as an image; it must never come out silently empty.
         with pdfplumber.open(source) as pdf:
             for number in scans:
