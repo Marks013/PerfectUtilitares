@@ -140,6 +140,8 @@ const workforcePreview = {
 let createReply: Reply;
 let indexPlans: EscalaWorkspace[] | null;
 let reads: Array<string | null>;
+/** Segura a leitura de um planejamento (ou da lista, com null) para testar respostas atrasadas. */
+let pendingReads: Map<string | null, Promise<Reply>>;
 let access: EscalaClientAccess | null;
 
 function Harness() {
@@ -210,6 +212,7 @@ beforeEach(async () => {
   pendingSync = null;
   indexPlans = null;
   reads = [];
+  pendingReads = new Map();
   createReply = { status: 409, body: { error: { code: "ESCALA_ALREADY_EXISTS", message: "Detalhe privado do servidor" } } };
   generation = async (body, sequence) => {
     const source = sources.get(String(body.id));
@@ -223,10 +226,18 @@ beforeEach(async () => {
       if (!init?.method) {
         const id = new URL(url, "https://synthetic.invalid").searchParams.get("id");
         reads.push(id);
-        reply = {
-          status: 200,
-          body: url.includes("/export") ? { downloaded: true } : id ? sources.get(id) : { workspaces: indexPlans ?? [...sources.values()], canCreate: true },
-        };
+        const held = pendingReads.get(id);
+        pendingReads.delete(id);
+        reply = held
+          ? await held
+          : {
+              status: 200,
+              body: url.includes("/export")
+                ? { downloaded: true }
+                : id
+                  ? sources.get(id)
+                  : { workspaces: indexPlans ?? [...sources.values()], canCreate: true },
+            };
       } else {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         calls.push(body);
@@ -1402,5 +1413,148 @@ describe("locked proposal protection", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await settle();
     expect(calls.filter(item => item.action === "SAVE")).toEqual([]);
+  });
+});
+
+describe("races between replies, autosave and plan switching", () => {
+  const indexReply = (): Reply => ({ status: 200, body: { workspaces: [...sources.values()], canCreate: true } });
+  const saves = () => calls.filter(body => body.action === "SAVE");
+  async function editAndStartAutosave(branchName = "Edição local") {
+    if (!current.input) throw new Error("Workspace not loaded");
+    current.update({ ...current.input, branchName });
+    await settle();
+    await vi.advanceTimersByTimeAsync(850);
+    await settle();
+  }
+
+  it("does not let the autosave reply of the previous plan reach the one opened meanwhile", async () => {
+    const reply = deferred<Reply>();
+    pendingSave = reply.promise;
+    await editAndStartAutosave();
+    expect(saves()).toHaveLength(1);
+    current.open("plan-07", true);
+    await settle();
+    reply.resolve({ status: 200, body: { ...workspace(), revision: 3, input: saves()[0].input } });
+    await settle();
+    expect(current.workspace?.id).toBe("plan-07");
+    expect(current.input?.branchCode).toBe("07");
+    expect(current.workspace?.revision).toBe(2);
+    expect(current.dirty).toBe(false);
+    expect(current.saveState).toBe("saved");
+    expect(current.error).toBe("");
+  });
+
+  it("waits for the autosave in flight before switching and never writes the same edit twice", async () => {
+    const reply = deferred<Reply>();
+    pendingSave = reply.promise;
+    await editAndStartAutosave();
+    current.saveAndOpen("plan-07");
+    await settle();
+    expect(current.workspace?.id).toBe("plan-08");
+    const saved = { ...workspace(), revision: 3, input: saves()[0].input as EscalaInput };
+    sources.set("plan-08", saved);
+    reply.resolve({ status: 200, body: saved });
+    await settle();
+    expect(saves()).toHaveLength(1);
+    expect(current.workspace?.id).toBe("plan-07");
+    expect(current.busy).toBe("");
+  });
+
+  it("keeps the local edit on a revision conflict and never writes over the newer revision", async () => {
+    const newer = workspace();
+    newer.revision = 5;
+    newer.input.branchName = "Alterado em outro computador";
+    sources.set("plan-08", newer);
+    pendingSave = Promise.resolve({ status: 409, body: { error: { code: "ESCALA_STALE_REVISION", message: "Outra revisão" } } });
+    await editAndStartAutosave();
+    expect(current.saveState).toBe("conflict");
+    expect(current.input?.branchName).toBe("Edição local");
+    expect(current.dirty).toBe(true);
+    await editAndStartAutosave("Mais uma edição");
+    await vi.advanceTimersByTimeAsync(5_000);
+    await settle();
+    expect(saves()).toHaveLength(1);
+    current.compareLatest();
+    await settle();
+    expect(current.conflict?.revision).toBe(5);
+    expect(current.input?.branchName).toBe("Mais uma edição");
+    expect(saves()).toHaveLength(1);
+  });
+
+  it("never repeats a failed command by itself", async () => {
+    pendingSave = null;
+    createReply = { status: 500, body: { error: { code: "INTERNAL_ERROR", message: "Falha do servidor" } } };
+    current.createMonth("06", "2027-01");
+    await settle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settle();
+    expect(calls.filter(body => body.action === "CREATE_MONTH")).toHaveLength(1);
+    expect(current.error).toBe("Não foi possível concluir esta ação.");
+    expect(current.busy).toBe("");
+  });
+
+  it("ignores the plan that arrives after the session was locked", async () => {
+    const reply = deferred<Reply>();
+    pendingReads.set("plan-07", reply.promise);
+    await open("plan-07");
+    window.dispatchEvent(new Event("escalas:unlock-required"));
+    reply.resolve({ status: 200, body: sources.get("plan-07") });
+    await settle();
+    expect(current.workspace?.id).toBe("plan-08");
+    expect(current.error).toContain("Sua sessão terminou");
+  });
+
+  it("ignores the list that arrives after the session was locked", async () => {
+    const reply = deferred<Reply>();
+    pendingReads.set(null, reply.promise);
+    await remountAccessScope();
+    window.dispatchEvent(new Event("escalas:unlock-required"));
+    reply.resolve(indexReply());
+    await settle();
+    expect(current.workspaces).toEqual([]);
+    expect(current.indexFailed).toBe(false);
+    expect(current.error).toContain("Sua sessão terminou");
+  });
+
+  it("never shows the list read by the previous access scope while the new one loads", async () => {
+    expect(current.workspaces).toHaveLength(2);
+    const reply = deferred<Reply>();
+    pendingReads.set(null, reply.promise);
+    await remountAccessScope();
+    expect(current.workspaces).toEqual([]);
+    expect(current.canCreate).toBe(false);
+    expect(current.busy).toBe("Carregando planejamentos…");
+    reply.resolve(indexReply());
+    await settle();
+    expect(current.workspaces).toHaveLength(2);
+    expect(current.busy).toBe("");
+  });
+
+  it("clears the list and asks for access again when the list is refused", async () => {
+    const locked = vi.fn();
+    window.addEventListener("escalas:unlock-required", locked);
+    pendingReads.set(null, Promise.resolve({ status: 403, body: { error: { code: "FORBIDDEN", message: "Sem acesso" } } }));
+    await remountAccessScope();
+    expect(current.workspaces).toEqual([]);
+    expect(current.canCreate).toBe(false);
+    expect(current.indexFailed).toBe(false);
+    expect(locked).toHaveBeenCalled();
+    expect(current.error).toContain("Sua sessão terminou");
+  });
+
+  it("reports a failed list with its operation and reads it again only when asked", async () => {
+    pendingReads.set(null, Promise.resolve({ status: 500, body: { error: { code: "INTERNAL_ERROR", message: "Falha do servidor" } } }));
+    reads = [];
+    await remountAccessScope();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settle();
+    expect(reads).toEqual([null]);
+    expect(current.indexFailed).toBe(true);
+    expect(current.problem?.diagnostic?.operation).toBe("Listar planejamentos");
+    current.retryIndex();
+    await settle();
+    expect(current.indexFailed).toBe(false);
+    expect(current.workspaces).toHaveLength(2);
+    expect(current.error).toBe("");
   });
 });
