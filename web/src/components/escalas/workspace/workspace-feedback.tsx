@@ -8,6 +8,7 @@ import { recoveryActionLabel, type EscalaProblem, type EscalaRecoveryAction } fr
 import type { EscalaRecoveryContext } from "./recovery-navigation";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
+import styles from "./workspace-feedback.module.css";
 import { Button } from "@/components/ui/button";
 
 /** Domingo a sábado, no formato 5×2: cinco dias de trabalho entre duas folgas. */
@@ -30,18 +31,18 @@ export function ProcessingBar({ label }: { label: string }) {
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <div className={feedbackStyles.loader}>
-      <div className={feedbackStyles.loaderWeek} aria-hidden="true">
+    <div className={styles.loader}>
+      <div className={styles.loaderWeek} aria-hidden="true">
         {WEEK.map(([id, day, kind]) => (
           <span key={id} data-kind={kind}>
             {day}
           </span>
         ))}
       </div>
-      <div className={feedbackStyles.progressTrack} role="progressbar" aria-label={label} aria-busy="true">
-        <span className={feedbackStyles.progressFill} aria-hidden="true" />
+      <div className={styles.progressTrack} role="progressbar" aria-label={label} aria-busy="true">
+        <span className={styles.progressFill} aria-hidden="true" />
       </div>
-      <p className={feedbackStyles.loaderTime} aria-hidden="true">
+      <p className={styles.loaderTime} aria-hidden="true">
         {seconds < 3 ? "Aguarde um instante" : `Em andamento há ${seconds} s`}
       </p>
     </div>
@@ -89,7 +90,7 @@ export function WorkspaceFeedback({
   const conflicts = [...new Map(problem?.conflicts?.map(conflict => [conflictKey(conflict), conflict])).values()];
   const moreConflicts = conflicts.slice(2);
   const renderConflict = (conflict: EscalaGenerationConflict) => (
-    <li key={conflictKey(conflict)} className={feedbackStyles.feedbackConflict}>
+    <li key={conflictKey(conflict)} className={styles.feedbackConflict}>
       <p className={feedbackStyles.feedbackText}>{conflict.message}</p>
       {onAction &&
         (conflict.target === "rules" && !canManageRules ? (
@@ -125,7 +126,7 @@ export function WorkspaceFeedback({
       <p className={feedbackStyles.feedbackHeader}>{message}</p>
       {problem?.explanation && <p className={feedbackStyles.feedbackText}>{problem.explanation}</p>}
       {conflicts.length > 0 && (
-        <ol className={feedbackStyles.feedbackConflicts} aria-label="Condições que impedem a proposta">
+        <ol className={styles.feedbackConflicts} aria-label="Condições que impedem a proposta">
           {conflicts.slice(0, 2).map(renderConflict)}
         </ol>
       )}
@@ -134,13 +135,13 @@ export function WorkspaceFeedback({
           <summary className={disclosureStyles.disclosureTrigger}>
             {moreConflicts.length === 1 ? "Ver mais 1 impedimento" : `Ver mais ${moreConflicts.length} impedimentos`}
           </summary>
-          <ol start={3} className={feedbackStyles.feedbackConflicts} aria-label="Demais condições que impedem a proposta">
+          <ol start={3} className={styles.feedbackConflicts} aria-label="Demais condições que impedem a proposta">
             {moreConflicts.map(renderConflict)}
           </ol>
         </details>
       )}
       {problem?.action && conflicts.length === 0 && onAction && (
-        <div className={feedbackStyles.feedbackActions}>
+        <div className={styles.feedbackActions}>
           {problem.action === "rules" && !canManageRules ? (
             <p className={feedbackStyles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
           ) : (
@@ -156,7 +157,7 @@ export function WorkspaceFeedback({
         </div>
       )}
       {diagnostic && (
-        <details className={feedbackStyles.diagnostic} open={diagnostic.workforce || clock ? true : undefined}>
+        <details className={styles.diagnostic} open={diagnostic.workforce || clock ? true : undefined}>
           <summary className={disclosureStyles.disclosureTrigger}>Detalhes para administração</summary>
           <dl>
             <div>

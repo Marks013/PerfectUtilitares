@@ -23,9 +23,6 @@
     padding: 0.625rem 1rem;
     background: transparent;
     color: var(--app-fg);
-    font-size: 0.875rem;
-    font-weight: 650;
-    line-height: 1.4;
     text-align: center;
     text-decoration: none;
     cursor: pointer;
@@ -41,7 +38,6 @@
   .primaryAction {
     background: var(--app-action-blue);
     border-color: var(--app-action-blue);
-    color: var(--app-action-text);
   }
   .primaryAction:hover:not(:disabled) {
     background: var(--app-action-blue-hover);

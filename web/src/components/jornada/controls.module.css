@@ -34,9 +34,6 @@
     border-color 180ms ease,
     box-shadow 180ms ease,
     background-color 180ms ease;
-}
-
-.compactInput {
   min-height: 2.55rem;
   border-radius: 0.85rem;
   padding: 0.65rem 0.75rem;

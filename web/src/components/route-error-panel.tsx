@@ -25,7 +25,7 @@ export function RouteErrorPanel({ error, retry, title, description }: { error: u
     <div className="grid min-h-[28rem] place-items-center px-4">
       <section
         role="alert"
-        className="w-full max-w-lg rounded-(--app-radius-lg) border border-app-danger-border bg-app-danger-soft p-6 text-center shadow-[var(--app-shadow)]"
+        className="w-full max-w-lg app-radius-lg border border-app-danger-border bg-app-danger-soft p-6 text-center shadow-app"
       >
         <AlertTriangle className="mx-auto size-9 text-app-danger-text" aria-hidden="true" />
         <h1 className="mt-4 text-xl font-black text-app-fg">{outdated ? "O sistema foi atualizado" : title}</h1>

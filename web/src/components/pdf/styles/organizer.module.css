@@ -278,10 +278,11 @@
   overflow: hidden;
   min-width: 0;
   flex: 1;
-  color: var(--app-muted);
   font-size: 0.66rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 100%;
+  color: var(--app-muted);
 }
 
 .pageCardFooter small {
@@ -322,11 +323,6 @@
   padding: 0.65rem 0.5rem;
   color: var(--app-fg);
   font-size: 0.86rem;
-}
-
-.pageCardFooter span {
-  max-width: 100%;
-  color: var(--app-muted);
 }
 
 .pageMenu {

@@ -6,6 +6,7 @@ import { maxPhotoBorderWidth, PHOTO_DEFAULTS, photoBorderWidthError, photoSettin
 import type { usePhoto3x4WorkspaceController } from "./use-photo-3x4-workspace";
 import { downloadResult, getPhotoFormErrorMessages, PhotoWorkspaceError } from "./photo-3x4-workspace-model";
 import buttonsStyles from "./photo-3x4/buttons.module.css";
+import studioStyles from "./photo-3x4/studio.module.css";
 import outputStyles from "./photo-3x4/output-panel.module.css";
 import { LabelField } from "@/components/ui/field";
 
@@ -62,7 +63,7 @@ export function PhotoOutputPanel({
   const processingErrorMessage =
     processingError instanceof PhotoWorkspaceError ? processingError.message : "Não foi possível preparar o download. Confira sua conexão e tente novamente.";
   return (
-    <aside className={outputStyles.controlsPanel}>
+    <aside className={`${studioStyles.card} ${outputStyles.controlsPanel}`}>
       <h2>Saída</h2>
       <div className="mt-4 grid gap-4">
         <LabelField label="Formato">

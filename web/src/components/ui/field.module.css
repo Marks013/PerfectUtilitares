@@ -31,8 +31,6 @@
     padding: 0.625rem 0.75rem;
     background: var(--app-input);
     color: var(--app-fg);
-    font-size: 1rem;
-    line-height: 1.4;
   }
   .control:disabled {
     cursor: not-allowed;

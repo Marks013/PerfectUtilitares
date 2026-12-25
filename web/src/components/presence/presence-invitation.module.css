@@ -482,8 +482,6 @@
 }
 .centered p {
   margin: 0;
-}
-.centered p {
   max-width: 34rem;
   color: var(--app-muted);
 }

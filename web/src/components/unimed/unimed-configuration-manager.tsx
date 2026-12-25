@@ -213,7 +213,7 @@ export function UnimedConfigurationManager() {
 
         <nav
           aria-label="Seções das configurações"
-          className="sticky top-2 z-10 grid grid-cols-2 gap-2 rounded-2xl border border-app-border bg-app-card p-2 shadow-[var(--app-shadow)] sm:grid-cols-3 lg:grid-cols-7"
+          className="sticky top-2 z-10 grid grid-cols-2 gap-2 rounded-2xl border border-app-border bg-app-card p-2 shadow-app sm:grid-cols-3 lg:grid-cols-7"
         >
           {[
             ["config-calculation-section", "Vigência"],
@@ -271,7 +271,7 @@ export function UnimedConfigurationManager() {
 
         <UnimedExcelDevices token={excelToken} onToken={setExcelToken} />
 
-        <div className="sticky bottom-4 z-20 flex flex-col gap-3 rounded-2xl border border-app-border bg-app-shell p-4 shadow-[var(--app-shell-shadow)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
+        <div className="sticky bottom-4 z-20 flex flex-col gap-3 rounded-2xl border border-app-border bg-app-shell p-4 shadow-app-shell backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-5 text-app-muted">Salvar cria ou atualiza versão da vigência informada.</p>
           <button
             type="button"

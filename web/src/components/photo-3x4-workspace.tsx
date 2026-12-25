@@ -72,7 +72,7 @@ export function Photo3x4Workspace(props: Parameters<typeof usePhoto3x4WorkspaceC
           />
         ) : null}
 
-        <section className={workbenchStyles.workbench} aria-label="Enquadramento 3:4">
+        <section className={`${studioStyles.card} ${workbenchStyles.workbench}`} aria-label="Enquadramento 3:4">
           <h2>Enquadramento 3:4</h2>
           {hasFiles ? (
             <div className="space-y-4">

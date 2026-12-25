@@ -3,25 +3,6 @@
 .resultCardHeading {
   display: flex;
   align-items: center;
-}
-
-.resultCardIcon {
-  display: grid;
-  place-items: center;
-  border-radius: 1rem;
-  background: color-mix(in srgb, var(--app-teal) 20%, var(--app-card));
-  color: var(--app-fg);
-}
-
-.resultCard {
-  overflow-wrap: anywhere;
-  border: 1px solid var(--app-border);
-  border-radius: 0.6rem;
-  padding: 0.8rem;
-  color: var(--app-fg);
-}
-
-.resultCardHeading {
   gap: 0.55rem;
   color: var(--app-muted);
   font-size: 0.75rem;
@@ -31,8 +12,21 @@
 }
 
 .resultCardIcon {
+  display: grid;
+  place-items: center;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--app-teal) 20%, var(--app-card));
+  color: var(--app-fg);
   width: 2rem;
   height: 2rem;
+}
+
+.resultCard {
+  overflow-wrap: anywhere;
+  border: 1px solid var(--app-border);
+  border-radius: 0.6rem;
+  padding: 0.8rem;
+  color: var(--app-fg);
 }
 
 .resultCardMessage {

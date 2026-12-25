@@ -5,6 +5,7 @@ import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { panelClass } from "../controls";
+import styles from "./review-area.module.css";
 import { CoverageTimeline } from "../roster/coverage-timeline";
 import { DraftHolidayUpdate } from "../holidays/draft-holiday-update";
 import disclosureStyles from "../styles/disclosure.module.css";
@@ -78,7 +79,7 @@ export function ReviewArea(props: {
         <h2 id="escala-review-title" className={textStyles.sectionTitle}>
           Conferência da escala
         </h2>
-        <div className={layoutStyles.sectionList}>
+        <div className={styles.sectionList}>
           <ValidationResults
             active={reviewActive}
             section={reviewSection}

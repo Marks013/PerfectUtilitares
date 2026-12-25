@@ -17,6 +17,23 @@
   --photo-file-meta-active: var(--app-fg);
 }
 
+/* Cartões da lista, do enquadramento e da saída. */
+.card {
+  min-width: 0;
+  border: 1px solid var(--photo-border);
+  border-radius: var(--photo-radius);
+  background: var(--app-surface);
+  padding: clamp(0.75rem, 1.5vw, 1.2rem);
+}
+
+.card h2 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: var(--photo-card-title-size, clamp(1.05rem, 2vw, 1.4rem));
+  font-weight: 750;
+  line-height: 1.25;
+}
+
 .studioBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.48fr);

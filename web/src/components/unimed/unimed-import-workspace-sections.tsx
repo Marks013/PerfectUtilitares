@@ -112,7 +112,7 @@ function FileGroup({
 
 export function UnimedImportCompetency({ competencyField, disabled }: { competencyField: UseFormRegisterReturn<"competency">; disabled: boolean }) {
   return (
-    <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
+    <section className="app-radius-lg border border-app-border bg-app-card p-5 shadow-app sm:p-6">
       <div className="flex items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-surface-strong text-app-gold">
           <CalendarDays className="size-5" aria-hidden="true" />
@@ -143,7 +143,7 @@ type SourceFilesProps = Pick<ImportForm, "beneficiaryFiles" | "invoiceFiles" | "
 
 export function UnimedImportSourceFiles({ addressFiles, beneficiaryFiles, invoiceFiles, isBusy, setFiles }: SourceFilesProps) {
   return (
-    <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
+    <section className="app-radius-lg border border-app-border bg-app-card p-5 shadow-app sm:p-6">
       <div className="mb-5">
         <h2 className="text-lg font-black text-app-fg">Arquivos de origem</h2>
         <p className="mt-1 text-sm text-app-muted">
@@ -218,7 +218,7 @@ type PayrollLoanProps = {
 
 export function UnimedImportPayrollLoan({ files, isBusy, isImporting, onImport, setFiles, state }: PayrollLoanProps) {
   return (
-    <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
+    <section className="app-radius-lg border border-app-border bg-app-card p-5 shadow-app sm:p-6">
       <div className="mb-5">
         <h2 className="text-lg font-black text-app-fg">Empréstimo Consignado</h2>
         <p className="mt-1 text-sm text-app-muted">
@@ -341,7 +341,7 @@ export function UnimedImportSelectionSummary({
   totalBytes,
 }: SelectionSummaryProps) {
   return (
-    <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)]">
+    <section className="app-radius-lg border border-app-border bg-app-card p-5 shadow-app">
       <h2 className="font-black text-app-fg">Resumo da seleção</h2>
       <dl className="mt-4 space-y-3 text-sm">
         <div className="flex justify-between gap-3">

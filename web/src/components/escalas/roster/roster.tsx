@@ -425,7 +425,7 @@ export const Roster = memo(function Roster({
       aria-label={mode === "hours" ? "Tabela de horários da filial" : "Grade mensal da filial"}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 ref={rosterHeading} id="escala-roster-title" tabIndex={-1} className={`${layoutStyles.areaTitle} ${feedbackStyles.feedbackFocus}`}>
+        <h2 ref={rosterHeading} id="escala-roster-title" tabIndex={-1} className={`${tableStyles.areaTitle} ${feedbackStyles.feedbackFocus}`}>
           {mode === "hours" ? "Horários" : mode === "rest" ? "Folgas" : hoursOnly ? "Escala de horários" : "Escala de folgas e horários"}
         </h2>
         {view !== "hours" && displayed.length > 0 && (

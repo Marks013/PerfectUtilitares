@@ -225,6 +225,8 @@ html[data-theme="light"] {
   --color-app-warning-border: var(--app-warning-border);
   --color-app-warning-soft: var(--app-warning-soft);
   --color-app-warning-text: var(--app-warning-text);
+  --shadow-app: var(--app-shadow);
+  --shadow-app-shell: var(--app-shell-shadow);
 }
 
 * {

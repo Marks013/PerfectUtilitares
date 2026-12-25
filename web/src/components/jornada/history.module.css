@@ -4,7 +4,12 @@
   min-width: 0;
   border: 1px solid var(--app-border-strong);
   border-radius: var(--app-radius-md);
-  background: var(--app-card);
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 2.2vw, 1.4rem);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--app-card) 86%, transparent), color-mix(in srgb, var(--app-card) 72%, transparent)),
+    radial-gradient(circle at 10% 0, color-mix(in srgb, var(--app-coral) 10%, transparent), transparent 34%);
 }
 
 .historyPanelHeader,
@@ -17,6 +22,9 @@
 
 .historyPanelHeader {
   gap: 0.9rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
 }
 
 .pdfEditor h3 {
@@ -61,21 +69,6 @@
 .historySummary button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--app-teal) 42%, transparent);
   color: var(--app-teal);
-}
-
-.historyPanel {
-  display: grid;
-  gap: 1rem;
-  padding: clamp(1rem, 2.2vw, 1.4rem);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--app-card) 86%, transparent), color-mix(in srgb, var(--app-card) 72%, transparent)),
-    radial-gradient(circle at 10% 0, color-mix(in srgb, var(--app-coral) 10%, transparent), transparent 34%);
-}
-
-.historyPanelHeader {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  align-items: center;
 }
 
 .historySummary {

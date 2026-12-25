@@ -11,6 +11,9 @@
   color: var(--app-fg);
   font-size: 0.9rem;
   font-weight: 650;
+  border-color: var(--app-border-strong);
+  background: var(--app-surface);
+  text-align: center;
 }
 
 .mode button:hover {
@@ -72,12 +75,6 @@
   gap: 0.6rem;
 }
 
-.mode button {
-  border-color: var(--app-border-strong);
-  background: var(--app-surface);
-  text-align: center;
-}
-
 .mode button[aria-pressed="true"] {
   border-color: var(--app-teal);
   background: color-mix(in srgb, var(--app-teal) 17%, var(--app-card));
@@ -129,6 +126,9 @@
 
 .resultPanelHeader {
   gap: 0.9rem;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .resultEmpty p {
@@ -147,9 +147,6 @@
     border-color 180ms ease,
     box-shadow 180ms ease,
     background-color 180ms ease;
-}
-
-.timeInput {
   min-height: 3.35rem;
   border-radius: 1.05rem;
   padding: 0.9rem 1rem;
@@ -182,12 +179,6 @@
 
 .fieldSuccess {
   color: var(--app-lime);
-}
-
-.resultPanelHeader {
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
 }
 
 .resultPanelHeader h2 {

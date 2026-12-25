@@ -1,5 +1,11 @@
 /* Escalas: grade de folgas e horários. */
 @layer components {
+  .areaTitle {
+    margin: 0;
+    font-size: clamp(1.45rem, 2.7vw, 2.25rem);
+    font-weight: 740;
+    line-height: 1.15;
+  }
   .personIdentity {
     display: block;
     overflow: hidden;
@@ -98,8 +104,6 @@
     padding: 0.625rem 0.25rem;
     background: var(--app-surface);
     color: var(--app-fg);
-    font-size: 0.8125rem;
-    line-height: 1.4;
     text-align: center;
     cursor: pointer;
     touch-action: manipulation;

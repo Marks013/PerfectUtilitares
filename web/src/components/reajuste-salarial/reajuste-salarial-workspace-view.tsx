@@ -207,7 +207,7 @@ export function ReajusteSalarialWorkspaceView({
                       disabled={model.busy}
                       onChange={event => model.setPercentage(event.target.value.replaceAll(".", ","))}
                       onBlur={() => model.setPercentage(normalizePercentageInput(model.percentage))}
-                      className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-surface)]"
+                      className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-app-surface"
                     />
                     <p className="mt-2 text-xs leading-5 text-app-muted">
                       Informe somente o percentual que ainda deve ser pago após descontar eventual antecipação.
@@ -229,7 +229,7 @@ export function ReajusteSalarialWorkspaceView({
                       disabled={model.busy}
                       onChange={event => model.setPackerPercentage(event.target.value.replaceAll(".", ","))}
                       onBlur={() => model.setPackerPercentage(normalizePercentageInput(model.packerPercentage))}
-                      className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-surface)]"
+                      className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-app-surface"
                     />
                     <p id="salary-adjustment-packer-help" className="mt-2 text-xs leading-5 text-app-muted">
                       Substitui o percentual geral somente quando o cargo da competência é Embalador a mão. Informe o valor aplicável, com até cinco casas
@@ -253,7 +253,7 @@ export function ReajusteSalarialWorkspaceView({
                     onChange={event => model.setDriverPercentage(event.target.value.replaceAll(".", ","))}
                     onBlur={() => model.setDriverPercentage(normalizePercentageInput(model.driverPercentage))}
                     aria-describedby="salary-adjustment-driver-help"
-                    className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-surface)]"
+                    className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-app-surface"
                   />
                   <p id="salary-adjustment-driver-help" className="mt-2 text-xs leading-5 text-app-muted">
                     Informe o percentual restante deste sindicato. Aceita até cinco casas decimais; o percentual geral e o de Embalador a mão não são usados
