@@ -19,7 +19,8 @@
 }
 
 .studio {
-  display: grid; gap: 1.25rem;
+  display: grid;
+  gap: 1.25rem;
 }
 
 .command {
@@ -143,9 +144,9 @@
   color: var(--app-fg);
   outline: none;
   transition:
-  border-color 180ms ease,
-  box-shadow 180ms ease,
-  background-color 180ms ease;
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
 }
 
 .timeInput {

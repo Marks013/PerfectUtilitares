@@ -35,8 +35,15 @@
   background: var(--app-card);
 }
 
-.panelHead { display: flex; align-items: flex-start; gap: 0.75rem; }
-.panelHead > div { min-width: 0; overflow-wrap: anywhere; }
+.panelHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.panelHead > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 .icon {
   display: grid;
@@ -83,8 +90,12 @@
   font-weight: 700;
 }
 
-.action:hover:not(:disabled) { background: var(--app-action-blue-hover); }
-.action:disabled { opacity: 0.65; }
+.action:hover:not(:disabled) {
+  background: var(--app-action-blue-hover);
+}
+.action:disabled {
+  opacity: 0.65;
+}
 
 .panel :is(input, button):focus-visible {
   outline: 2px solid var(--app-teal);
@@ -100,5 +111,7 @@
 }
 
 @media (min-width: 49rem) {
-  .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

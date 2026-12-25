@@ -1,37 +1,149 @@
 /* Escalas: estrutura de página, pilhas, painéis e linhas de ações. */
 @layer components {
-  .workspace { min-inline-size: 0; color: var(--app-fg); display: grid; gap: 1rem; }
-  .stack { min-inline-size: 0; display: grid; gap: 1.25rem; }
-  .stackSmall { min-inline-size: 0; display: grid; gap: 1rem; }
-  .panel { min-inline-size: 0; display: grid; align-content: start; gap: .75rem; padding: 1rem; border: 1px solid var(--app-border); border-radius: 1rem; background: var(--app-surface); }
-  .header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-  .areaTitle { margin: 0; font-size: clamp(1.45rem, 2.7vw, 2.25rem); font-weight: 740; line-height: 1.15; }
-  .areaHeading { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; }
-  .areaHeading h2 { min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
-  .sectionList { min-inline-size: 0; display: grid; gap: 1.25rem; }
-  .sectionList > section { min-inline-size: 0; display: grid; gap: .625rem; }
-  .sectionList > section + section { padding-block-start: 1rem; border-block-start: 1px solid var(--app-border); }
-  .sectionList h3 { min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
-  .inlineActions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-  .nextStep { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; border-block-start: 1px solid var(--app-border); padding-block-start: 1rem; }
-  .nextStep > div { flex: 1 1 16rem; }
-  @media (max-width: 47.999rem) {
-    .nextStep > :global(.ui-button) { inline-size: 100%; }
+  .workspace {
+    min-inline-size: 0;
+    color: var(--app-fg);
+    display: grid;
+    gap: 1rem;
   }
-  .actions { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-  .mainActions { min-inline-size: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
-  .formGrid { display: grid; min-inline-size: 0; gap: 1rem; }
-  .emptyState { padding-block: 2.5rem; text-align: center; }
+  .stack {
+    min-inline-size: 0;
+    display: grid;
+    gap: 1.25rem;
+  }
+  .stackSmall {
+    min-inline-size: 0;
+    display: grid;
+    gap: 1rem;
+  }
+  .panel {
+    min-inline-size: 0;
+    display: grid;
+    align-content: start;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--app-border);
+    border-radius: 1rem;
+    background: var(--app-surface);
+  }
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .areaTitle {
+    margin: 0;
+    font-size: clamp(1.45rem, 2.7vw, 2.25rem);
+    font-weight: 740;
+    line-height: 1.15;
+  }
+  .areaHeading {
+    min-inline-size: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+  }
+  .areaHeading h2 {
+    min-inline-size: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .sectionList {
+    min-inline-size: 0;
+    display: grid;
+    gap: 1.25rem;
+  }
+  .sectionList > section {
+    min-inline-size: 0;
+    display: grid;
+    gap: 0.625rem;
+  }
+  .sectionList > section + section {
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--app-border);
+  }
+  .sectionList h3 {
+    min-inline-size: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .inlineActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .nextStep {
+    min-inline-size: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    border-block-start: 1px solid var(--app-border);
+    padding-block-start: 1rem;
+  }
+  .nextStep > div {
+    flex: 1 1 16rem;
+  }
+  @media (max-width: 47.999rem) {
+    .nextStep > :global(.ui-button) {
+      inline-size: 100%;
+    }
+  }
+  .actions {
+    min-inline-size: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .mainActions {
+    min-inline-size: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .formGrid {
+    display: grid;
+    min-inline-size: 0;
+    gap: 1rem;
+  }
+  .emptyState {
+    padding-block: 2.5rem;
+    text-align: center;
+  }
   @media (min-width: 40rem) {
-    .panel { padding: 1.25rem; }
-    .formGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .mainActions { margin-inline-start: auto; }
+    .panel {
+      padding: 1.25rem;
+    }
+    .formGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .mainActions {
+      margin-inline-start: auto;
+    }
   }
   @media (max-width: 39.999rem) {
-    .mainActions > :global(.ui-button) { flex: 1 1 10rem; }
+    .mainActions > :global(.ui-button) {
+      flex: 1 1 10rem;
+    }
   }
 }
 /* Foundation resets font and focus outside layers; these scoped rules preserve their accessible intent. */
-.workspace summary:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 3px; }
-.workspace [hidden] { display: none !important; }
-.workspace table:not(:global(.ui-roster-table)) th, .workspace table:not(:global(.ui-roster-table)) td { border-block-end: 1px solid var(--app-border); vertical-align: top; }
+.workspace summary:focus-visible {
+  outline: 2px solid var(--app-action-blue);
+  outline-offset: 3px;
+}
+.workspace [hidden] {
+  display: none !important;
+}
+.workspace table:not(:global(.ui-roster-table)) th,
+.workspace table:not(:global(.ui-roster-table)) td {
+  border-block-end: 1px solid var(--app-border);
+  vertical-align: top;
+}

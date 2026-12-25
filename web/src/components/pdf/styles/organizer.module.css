@@ -193,9 +193,9 @@
   cursor: default;
   user-select: none;
   transition:
-  border-color 150ms ease,
-  box-shadow 150ms ease,
-  opacity 150ms ease;
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    opacity 150ms ease;
 }
 
 .pageCard[data-selected="true"] {

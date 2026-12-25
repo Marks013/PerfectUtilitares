@@ -1,55 +1,217 @@
 /* Escalas: grade de folgas e horários. */
 @layer components {
-  .personIdentity { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
-  .roster button[aria-expanded="true"][data-kind] { box-shadow: inset 0 0 0 2px var(--app-action-blue); }
+  .personIdentity {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 650;
+  }
+  .roster button[aria-expanded="true"][data-kind] {
+    box-shadow: inset 0 0 0 2px var(--app-action-blue);
+  }
   /* Ao abrir a grade por um aviso, o filtro fica visível abaixo do cabeçalho fixo. */
-  .rosterFocusTarget { scroll-margin-block-start: 5rem; }
-  .roster { min-inline-size: 0; }
-  .rosterScroll { max-inline-size: 100%; max-block-size: 70vh; max-block-size: min(70dvh, 44rem); overflow: auto; border: 1px solid var(--app-border); border-radius: .75rem; scroll-padding: 5.5rem .5rem .5rem 18.5rem; overscroll-behavior-inline: contain; }
-  .rosterTable { inline-size: 100%; border-collapse: separate; border-spacing: 0; text-align: left; font-size: .875rem; }
-  .tableHead { position: sticky; inset-block-start: 0; z-index: 20; }
-  .headerRow { background: var(--app-input); }
-  .nameHeading { position: sticky; inset-inline-start: 0; z-index: 30; min-inline-size: 14rem; max-inline-size: 18rem; padding: .75rem; background: var(--app-input); }
-  .nameCell { border-inline-end: 1px solid var(--app-border-strong); position: sticky; inset-inline-start: 0; z-index: 10; min-inline-size: 14rem; max-inline-size: 18rem; padding: .75rem; border-block-end: 1px solid var(--app-border); background: var(--app-surface); font-weight: 400; vertical-align: top; }
-  .dayHeading { border-inline-end: 1px solid var(--app-border); border-block-end: 1px solid var(--app-border-strong); min-inline-size: 3.5rem; padding: .75rem .25rem; background: var(--app-input); text-align: center; }
-  .sectorHeading { padding: .625rem .75rem; border-block: 1px solid var(--app-border); background: var(--app-input); font-weight: 700; }
-  .sectorName { position: sticky; inset-inline-start: .75rem; }
-  .dayCell { border-inline-end: 1px solid var(--app-border); border-block-end: 1px solid var(--app-border); padding: .1875rem; vertical-align: top; }
-  .cellButton { font-variant-numeric: tabular-nums; min-inline-size: 2.75rem; min-block-size: 2.75rem; inline-size: 100%; border: 1px solid var(--app-border); border-radius: .5rem; padding: .625rem .25rem; background: var(--app-surface); color: var(--app-fg); font-size: .8125rem; line-height: 1.4; text-align: center; cursor: pointer; touch-action: manipulation; }
-  .cellButton:hover:not(:disabled) { border-color: var(--app-action-blue); outline: 1px solid var(--app-action-blue); }
-  .cellButton[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--app-action-blue); }
-  .cellButton[aria-pressed]:disabled { cursor: not-allowed; }
-  .inactiveCell { display: block; min-block-size: 2.75rem; padding: .75rem .25rem; border: 1px solid var(--app-border); border-radius: .5rem; font-size: .8125rem; text-align: center; }
-  .dayHeading[data-sunday="true"] { border-block-start: 3px solid var(--app-action-blue); }
+  .rosterFocusTarget {
+    scroll-margin-block-start: 5rem;
+  }
+  .roster {
+    min-inline-size: 0;
+  }
+  .rosterScroll {
+    max-inline-size: 100%;
+    max-block-size: 70vh;
+    max-block-size: min(70dvh, 44rem);
+    overflow: auto;
+    border: 1px solid var(--app-border);
+    border-radius: 0.75rem;
+    scroll-padding: 5.5rem 0.5rem 0.5rem 18.5rem;
+    overscroll-behavior-inline: contain;
+  }
+  .rosterTable {
+    inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+    font-size: 0.875rem;
+  }
+  .tableHead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 20;
+  }
+  .headerRow {
+    background: var(--app-input);
+  }
+  .nameHeading {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 30;
+    min-inline-size: 14rem;
+    max-inline-size: 18rem;
+    padding: 0.75rem;
+    background: var(--app-input);
+  }
+  .nameCell {
+    border-inline-end: 1px solid var(--app-border-strong);
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 10;
+    min-inline-size: 14rem;
+    max-inline-size: 18rem;
+    padding: 0.75rem;
+    border-block-end: 1px solid var(--app-border);
+    background: var(--app-surface);
+    font-weight: 400;
+    vertical-align: top;
+  }
+  .dayHeading {
+    border-inline-end: 1px solid var(--app-border);
+    border-block-end: 1px solid var(--app-border-strong);
+    min-inline-size: 3.5rem;
+    padding: 0.75rem 0.25rem;
+    background: var(--app-input);
+    text-align: center;
+  }
+  .sectorHeading {
+    padding: 0.625rem 0.75rem;
+    border-block: 1px solid var(--app-border);
+    background: var(--app-input);
+    font-weight: 700;
+  }
+  .sectorName {
+    position: sticky;
+    inset-inline-start: 0.75rem;
+  }
+  .dayCell {
+    border-inline-end: 1px solid var(--app-border);
+    border-block-end: 1px solid var(--app-border);
+    padding: 0.1875rem;
+    vertical-align: top;
+  }
+  .cellButton {
+    font-variant-numeric: tabular-nums;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    inline-size: 100%;
+    border: 1px solid var(--app-border);
+    border-radius: 0.5rem;
+    padding: 0.625rem 0.25rem;
+    background: var(--app-surface);
+    color: var(--app-fg);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-align: center;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .cellButton:hover:not(:disabled) {
+    border-color: var(--app-action-blue);
+    outline: 1px solid var(--app-action-blue);
+  }
+  .cellButton[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--app-action-blue);
+  }
+  .cellButton[aria-pressed]:disabled {
+    cursor: not-allowed;
+  }
+  .inactiveCell {
+    display: block;
+    min-block-size: 2.75rem;
+    padding: 0.75rem 0.25rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+    text-align: center;
+  }
+  .dayHeading[data-sunday="true"] {
+    border-block-start: 3px solid var(--app-action-blue);
+  }
   @media (max-width: 39.999rem) {
     .rosterScroll {
-    --roster-name-width: clamp(7.5rem, 34vw, 10rem);
-    scroll-padding-inline-start: calc(var(--roster-name-width) + .5rem);
-  }
-    .nameHeading, .nameCell {
-    min-inline-size: var(--roster-name-width);
-    max-inline-size: var(--roster-name-width);
-    padding-inline: .5rem;
-    overflow-wrap: anywhere;
-  }
+      --roster-name-width: clamp(7.5rem, 34vw, 10rem);
+      scroll-padding-inline-start: calc(var(--roster-name-width) + 0.5rem);
+    }
+    .nameHeading,
+    .nameCell {
+      min-inline-size: var(--roster-name-width);
+      max-inline-size: var(--roster-name-width);
+      padding-inline: 0.5rem;
+      overflow-wrap: anywhere;
+    }
   }
 }
-.rosterScroll:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 3px; }
-.cellButton:disabled { cursor: default; }
-.cellButton { font-size: .8125rem; line-height: 1.4; }
-.cellButton[data-kind="OFF"] { font-weight: 750; }
+.rosterScroll:focus-visible {
+  outline: 2px solid var(--app-action-blue);
+  outline-offset: 3px;
+}
+.cellButton:disabled {
+  cursor: default;
+}
+.cellButton {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.cellButton[data-kind="OFF"] {
+  font-weight: 750;
+}
 .cellButton[data-kind="ABSENCE"],
 .cellButton[data-kind="PENDING"],
-.cellButton[data-code="NP"] { border-style: dashed; }
-.rosterTable tbody tr:nth-child(even) .nameCell { background: color-mix(in srgb, var(--app-action-blue) 3%, var(--app-surface)); }
-.cellButton[data-locked="true"] { box-shadow: inset 0 -3px 0 var(--app-action-blue); }
-.rosterFacts { margin-block-start: .125rem; font-size: .75rem; font-weight: 400; }
-.rosterClockAction { max-inline-size: 100%; margin-block-start: .25rem; padding-inline: .5rem; overflow-wrap: anywhere; }
-.rosterFacts > summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; color: var(--app-muted); }
-.rosterFacts[open] { overflow-wrap: anywhere; }
-.cellButton:focus-visible { outline: 3px solid var(--app-fg); outline-offset: 1px; box-shadow: inset 0 0 0 2px var(--app-card); }
-.rosterFacts > summary::before { content: "+"; margin-inline-end: .375rem; font-weight: 700; }
-.rosterFacts[open] > summary::before { content: "−"; }
-.rosterFacts > :not(summary) { margin-block-start: .25rem; }
-.vacationAction { display: flex; align-items: center; min-block-size: 2.75rem; color: var(--app-fg); font-size: .8125rem; text-decoration: underline; text-underline-offset: .2em; }
-.vacationAction:focus-visible { outline: 2px solid var(--app-teal); outline-offset: 2px; }
+.cellButton[data-code="NP"] {
+  border-style: dashed;
+}
+.rosterTable tbody tr:nth-child(even) .nameCell {
+  background: color-mix(in srgb, var(--app-action-blue) 3%, var(--app-surface));
+}
+.cellButton[data-locked="true"] {
+  box-shadow: inset 0 -3px 0 var(--app-action-blue);
+}
+.rosterFacts {
+  margin-block-start: 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.rosterClockAction {
+  max-inline-size: 100%;
+  margin-block-start: 0.25rem;
+  padding-inline: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.rosterFacts > summary {
+  min-block-size: 2.75rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--app-muted);
+}
+.rosterFacts[open] {
+  overflow-wrap: anywhere;
+}
+.cellButton:focus-visible {
+  outline: 3px solid var(--app-fg);
+  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--app-card);
+}
+.rosterFacts > summary::before {
+  content: "+";
+  margin-inline-end: 0.375rem;
+  font-weight: 700;
+}
+.rosterFacts[open] > summary::before {
+  content: "−";
+}
+.rosterFacts > :not(summary) {
+  margin-block-start: 0.25rem;
+}
+.vacationAction {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  color: var(--app-fg);
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.vacationAction:focus-visible {
+  outline: 2px solid var(--app-teal);
+  outline-offset: 2px;
+}
