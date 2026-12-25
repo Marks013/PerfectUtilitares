@@ -63,6 +63,13 @@ export const RULE_GUIDANCE: Record<string, RuleGuidance> = {
     target: "roster",
     action: "Conferir as folgas",
   },
+  CONSECUTIVE_OFF_ISOLATED: {
+    title: "Folga isolada",
+    instruction:
+      "A pessoa indicada tem folgas consecutivas obrigatórias e ficou com uma folga sozinha em semana com feriado ou afastamento. O ajuste é aceito; se preferir, junte a folga a outra na grade.",
+    target: "roster",
+    action: "Conferir a folga",
+  },
   CONSECUTIVE_PENDING: {
     title: "Folga consecutiva depende do mês vizinho",
     instruction:

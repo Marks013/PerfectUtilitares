@@ -83,6 +83,7 @@ const issueLabels: Record<string, string> = {
   INTER_SHIFT_REST: "Descanso entre jornadas",
   WEEKLY_REST: "Repouso semanal",
   CONSECUTIVE_OFF: "Folgas consecutivas",
+  CONSECUTIVE_OFF_ISOLATED: "Folga isolada",
   DAY_PENDING: "Dia sem definição",
   MEAL_INTERVAL: "Intervalo para refeição",
   CLOSED_DATE: "Trabalho em data fechada",

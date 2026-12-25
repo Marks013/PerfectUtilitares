@@ -197,3 +197,5 @@ Escalas já salvas, publicadas ou em rascunho, não são reescritas: continuam c
 Uma **folga aprovada em feriado** numa semana que cruza o período (por exemplo, 1º de janeiro depois de duas folgas publicadas no fim de dezembro) pode ser uma folga a mais, com aviso. A geração segue a mesma regra da conferência: a folga extra só aparece quando folgas publicadas ou bloqueadas não deixam outra opção, nunca numa data livre.
 
 No **fim de semana fixo** a pessoa já folga sábado e domingo, então a folga em feriado de segunda a sexta não pode ser aceita: o sistema explica o motivo e mantém o feriado apenas como dia fechado. Liberações permanentes ou herdadas e confirmações antigas nesses dias são ignoradas na conferência e na geração. O feriado de sábado continua podendo ser aceito.
+
+Para quem tem **folgas consecutivas obrigatórias**, em semanas com feriado ou afastamento (uma ou três folgas) o ajuste manual com uma folga sozinha é aceito, mas aparece o aviso **Folga isolada**: a geração nunca propõe essa folga sem outra ao lado. O aviso não impede a publicação.

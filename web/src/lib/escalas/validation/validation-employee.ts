@@ -674,6 +674,18 @@ export function validateEmployee(
           issue("CONSECUTIVE_PENDING", "Folga consecutiva na fronteira depende de outro dia de descanso registrado no período adjacente.", off, "PENDING");
         else issue("CONSECUTIVE_OFF", "Folgas consecutivas obrigatórias não foram respeitadas.", off);
       }
+    } else if (!(singleRestAllowed && offs.length === 1)) {
+      // Com uma ou três folgas (feriado ou afastamento) o ajuste é aceito, mas a geração nunca deixa uma sozinha.
+      const unknown = (day: string) => !byDate.has(day) && (day < input.startDate || day > input.endDate || reservedOffDates.has(day));
+      for (const off of regularRests.filter(day => activeWeek.includes(day) && !outsideWorkbook(day))) {
+        if ([addDays(off, -1), addDays(off, 1)].some(day => isRegularRest(day) || unknown(day))) continue;
+        issue(
+          "CONSECUTIVE_OFF_ISOLATED",
+          "Folga isolada de quem tem folgas consecutivas obrigatórias. A geração não proporia esta folga sozinha.",
+          off,
+          "WARNING",
+        );
+      }
     }
   }
   for (const future of person.planningFuture ?? []) {
