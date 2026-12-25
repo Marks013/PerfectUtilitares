@@ -57,9 +57,19 @@ class CutWeekTests(unittest.TestCase):
         self.assertLessEqual(rests_between(self.solved(data), "2027-04-25", "2027-04-30"), 1)
 
     def test_a_fixed_rest_after_the_period_counts_as_one_of_the_two(self):
-        # May 1st 2027 is a Saturday, the fixed rest of this registration.
-        data = month("2027-04-01", "2027-04-30", "ANY", rests=(5, 6), mode="MIXED", fixed=(5,))
-        self.assertLessEqual(rests_between(self.solved(data), "2027-04-25", "2027-04-30"), 1)
+        # October 1st 2027 is a Friday, the fixed rest of this registration.
+        data = month("2027-09-01", "2027-09-30", "ANY", rests=(4, 6), mode="MIXED", fixed=(4,))
+        self.assertLessEqual(rests_between(self.solved(data), "2027-09-26", "2027-09-30"), 1)
+
+    def test_a_national_closure_after_the_period_is_not_one_of_the_two_rests(self):
+        # May 1st 2027 is a Saturday and the fixed rest here, but May marks it as a closed holiday.
+        april = month("2027-04-01", "2027-04-30", "ANY", rests=(5, 6), mode="MIXED", fixed=(5,))
+        result = self.solved(april)
+        self.assertEqual(rests_between(result, "2027-04-25", "2027-04-30"), 2)
+        may = next_month(april, result, "2027-05-01", "2027-05-31")
+        may["policy"] = {**may["policy"], "closedDates": ["2027-05-01"], "holidayDates": ["2027-05-01"],
+                         "paidHolidayDates": ["2027-05-01"]}
+        self.solved(may)
 
     def test_locked_rests_beyond_the_two_stay_and_nothing_is_added(self):
         data = month("2027-04-01", "2027-04-30", "ANY")
@@ -73,11 +83,11 @@ class CutWeekTests(unittest.TestCase):
         self.assertLessEqual(rests_between(self.solved(data), "2027-04-25", "2027-04-30"), 2)
 
     def test_what_the_days_after_the_period_cannot_hold_is_due_inside_it(self):
-        # May 1st 2027 is a Saturday: no new rest there, so April takes both.
-        april = month("2027-04-01", "2027-04-30", "PREFER_CONSECUTIVE", rests=(2, 3))
-        result = self.solved(april)
-        self.assertEqual(rests_between(result, "2027-04-25", "2027-04-30"), 2)
-        self.solved(next_month(april, result, "2027-05-01", "2027-05-31"))
+        # August 1st 2026 is a Saturday: no new rest there, so July takes both.
+        july = month("2026-07-01", "2026-07-31", "PREFER_CONSECUTIVE", rests=(2, 3))
+        result = self.solved(july)
+        self.assertEqual(rests_between(result, "2026-07-26", "2026-07-31"), 2)
+        self.solved(next_month(july, result, "2026-08-01", "2026-08-31"))
 
     def test_locked_work_and_clock_only_runs_are_not_asked_for_missing_rests(self):
         data = month("2027-04-01", "2027-04-30", "ANY")

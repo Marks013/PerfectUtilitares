@@ -1,3 +1,4 @@
+import { isPlanningClosedHoliday } from "../calendar/calendar";
 import { addDays, dayOfWeek } from "../dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
 import { restRefused } from "./consecutive-boundary";
@@ -25,6 +26,8 @@ export function cutWeekRestProblem(input: EscalaInput, person: EscalaEmployee, w
   const closed = new Set(input.policy.closedDates);
   const imposedByCalendar = (day: string) => closed.has(day) || (!input.scheduleWorkbookDates && person.fixedOffDays.includes(dayOfWeek(day)));
   const kind = (day: string) => byDate.get(day)?.kind;
+  // A closed holiday after the period is neither one of the two rests nor room for one.
+  const unplanned = week.outside.filter(day => day > input.endDate && !byDate.has(day) && !week.closedHolidays.has(day) && !isPlanningClosedHoliday(day));
   // Rests the registration or the saved grid imposes; the limit never removes them.
   const forced = week.inside.filter(day => {
     const entry = byDate.get(day);
@@ -36,12 +39,12 @@ export function cutWeekRestProblem(input: EscalaInput, person: EscalaEmployee, w
   const holidayRests = week.inside.filter(day => kind(day) === "HOLIDAY" && (holidayUsesSundayRest(day) || approvedHolidayRests.has(day)));
   // An approved holiday rest may sit beside the two, as in a complete week that crosses the period.
   const sundayHolidays = holidayRests.filter(day => !approvedHolidayRests.has(day)).length;
-  const known = week.outside.filter(day => {
-    const saved = kind(day);
-    if (saved) return saved === "OFF" || (saved === "HOLIDAY" && holidayUsesSundayRest(day) && !approvedHolidayRests.has(day));
-    // A fixed rest or closure after the period is already one of the two.
-    return day > input.endDate && imposedByCalendar(day) && !week.closedHolidays.has(day);
+  const saved = week.outside.filter(day => {
+    const entry = kind(day);
+    return entry === "OFF" || (entry === "HOLIDAY" && holidayUsesSundayRest(day) && !approvedHolidayRests.has(day));
   }).length;
+  // A fixed rest or closure after the period is already one of the two.
+  const known = saved + unplanned.filter(imposedByCalendar).length;
   let lone = 0;
   if (person.offPattern === "CONSECUTIVE") {
     // A rest that cannot move may still need the partner that consecutive rests require.
@@ -50,7 +53,7 @@ export function cutWeekRestProblem(input: EscalaInput, person: EscalaEmployee, w
     lone = [...rests].filter(day => !beside(addDays(day, -1)) && !beside(addDays(day, 1))).length;
   }
   const allowed = Math.max(0, 2 - forced.length - sundayHolidays - known, lone);
-  if (chosen <= allowed) return missingRestProblem(input, person, week, forced, chosen, imposedByCalendar);
+  if (chosen <= allowed) return missingRestProblem(input, person, week, forced, chosen, unplanned, imposedByCalendar);
   const elsewhere = forced.length + sundayHolidays + known;
   return `A semana tem só parte neste período e continua com 2 folgas: há ${chosen} ${chosen === 1 ? "folga escolhida" : "folgas escolhidas"} aqui${
     elsewhere ? ` além de ${elsewhere} já ${elsewhere === 1 ? "definida" : "definidas"}` : ""
@@ -63,14 +66,16 @@ function missingRestProblem(
   week: CutWeek,
   forced: readonly string[],
   chosen: number,
+  unplanned: readonly string[],
   imposedByCalendar: (day: string) => boolean,
 ): string | null {
   const { byDate } = week;
   const kind = (day: string) => byDate.get(day)?.kind;
+  // A rest can only be called missing in a week employed in full, with every earlier day on record.
+  if (week.inside.length + week.outside.length < 7 || week.outside.some(day => day < input.startDate && !byDate.has(day))) return null;
   // An absence already replaces a rest, and fixed rests are all a FIXED registration allows.
   if (person.offMode === "FIXED" || [...week.inside, ...week.outside].some(day => kind(day) === "ABSENCE")) return null;
   const holidayRest = (day: string) => kind(day) === "HOLIDAY" && (week.holidayUsesSundayRest(day) || week.approvedHolidayRests.has(day));
-  const unplanned = week.outside.filter(day => day > input.endDate && !byDate.has(day) && !week.closedHolidays.has(day));
   const known = week.outside.filter(day => kind(day) === "OFF" || holidayRest(day)).length + unplanned.filter(imposedByCalendar).length;
   const room = unplanned.filter(day => !imposedByCalendar(day) && !restRefused(input, person, day)).length;
   const open = week.inside.filter(day => {

@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from consecutive_rests import _regular_rest
 from hints import december_holiday_rest_forbidden, holiday_rest_forbidden, saturday_rest_forbidden
-from holiday_week import published_holiday_counts, settled_previous_week
+from holiday_week import is_planning_closed_holiday, published_holiday_counts, settled_previous_week
 from planning_calendar import planning_week_end, planning_week_start
 from policy_reference import effective_weekly_minutes
 from rest_configuration import single_rest_december_transition_week
@@ -45,8 +45,9 @@ def _cut_week_rests(state, context, group, neighbors, holidays, holiday_rests):
 
     employed = [day for day in neighbors
                 if person['activeFrom'] <= day <= (person.get('activeUntil') or day)]
+    # A closed holiday after the period is neither one of the two rests nor room for one.
     unplanned = [day for day in employed if day > state.dates[-1] and day not in boundary
-                 and day not in state.operational_holidays]
+                 and day not in state.operational_holidays and not is_planning_closed_holiday(day)]
     # A fixed rest or closure after the period is already one of the two.
     used = sum(map(known, employed)) + sum(map(fixed_or_closed, unplanned))
     forced = {day for day in group if imposed(day)}
@@ -63,9 +64,11 @@ def _cut_week_rests(state, context, group, neighbors, holidays, holiday_rests):
     state.conflicts.track(state.model.add(taken <= max(0, 2 - len(rests) - used, lone)), "DAYS_WORKED")
     absent = (any(baseline.get((pid, day), {}).get('kind') == 'ABSENCE' for day in group)
               or any(boundary.get(day, {}).get('kind') == 'ABSENCE' for day in employed))
+    # A rest can only be called missing in a week employed in full, with every earlier day on record.
+    unrecorded = len(group) + len(employed) < 7 or any(day < state.dates[0] and day not in boundary for day in employed)
     # An absence already replaces a rest, fixed rests are all a FIXED registration
     # allows and clock-only runs keep every saved day.
-    if absent or person['offMode'] == 'FIXED' or state.data.get('generationMode') == 'HOURS_ONLY':
+    if unrecorded or absent or person['offMode'] == 'FIXED' or state.data.get('generationMode') == 'HOURS_ONLY':
         return
     room = sum(may_rest(day) and not fixed_or_closed(day) for day in unplanned)
     due = min(2 - len(rests) - used - room, sum(map(may_rest, free)))
