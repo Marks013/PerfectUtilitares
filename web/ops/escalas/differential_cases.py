@@ -65,7 +65,9 @@ RULE_PATTERNS = (
     ("FIM_DE_SEMANA_AUX", r"_civil_rest \|.*\| .*present == 0"),
     ("DOMINGOS_OCUPADOS", r"_civil_rest \|.*occupied_weekends\[d\] for d in group\)+ <= cap"),
     ("CONSECUTIVA", r"_solve \|.*CONSECUTIVE.*\| .*regular_rest <= sum\(neighbors\)"),
+    ("CONSECUTIVA", r"_solve \|.*\| .*pair_follows \+ off"),
     ("CONSECUTIVA_FRONTEIRA", r"_solve \|.*first_rest.*\| .*off\[pid, dates\[-1\]\] == 1"),
+    ("CONSECUTIVA_FRONTEIRA", r"_solve \|.*_published_rest_awaits_pair.*\| .*off\[pid, first_day\] == 1"),
     ("COBERTURA_MINIMA", r"_coverage \|"),
 )
 AUXILIARY = {"AUXILIAR", "ABSENCE_AUX", "FIM_DE_SEMANA_AUX"}

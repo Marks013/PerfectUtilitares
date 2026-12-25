@@ -1,4 +1,5 @@
 import { assignmentKey } from "../roster/assignment-key";
+import { checkConsecutiveBoundary } from "./consecutive-boundary";
 import { isSaturdayClockDay } from "../rest/saturday-clock";
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "../dates";
 import { regularRestQuality } from "../rest/rest-spacing";
@@ -694,21 +695,7 @@ export function validateEmployee(
     if (future.kind === "OFF" && allWork.some(journey => journey.assignment.date <= input.endDate && journey.occupiedDates.includes(future.date)))
       issue("OFF_OCCUPIED", "Uma jornada deste período ocupa uma folga já publicada no próximo período.", future.date);
   }
-  // No fim de semana fixo o par é o próprio sábado e domingo; a mesma isenção da conferência dentro do período.
-  if (!fixedWeekend && person.offPattern === "CONSECUTIVE") {
-    for (const future of person.planningFuture ?? []) {
-      if (!isRegularRest(future.date) || future.date !== addDays(input.endDate, 1)) continue;
-      const after = addDays(future.date, 1);
-      if (isRegularRest(input.endDate) || isRegularRest(after)) continue;
-      if (!byDate.has(input.endDate) || !byDate.has(after))
-        issue(
-          "CONSECUTIVE_PENDING",
-          "A primeira folga publicada no próximo período depende de outro descanso adjacente ainda não informado.",
-          future.date,
-          "PENDING",
-        );
-      else issue("CONSECUTIVE_OFF", "A alteração rompe o par de folgas consecutivas já publicado na fronteira do próximo período.", future.date);
-    }
-  }
+  if (!fixedWeekend && person.offPattern === "CONSECUTIVE")
+    checkConsecutiveBoundary(input, person, { byDate, approvedHolidayRests, isRegularRest, outsideWorkbook, issue });
   return { issues, summary };
 }
