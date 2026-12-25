@@ -35,6 +35,9 @@ const successors = chain.filter(name => name > migration);
 if (!successors.includes("20261122190000_escalas_december_cutover")) {
   throw new Error("Missing December 2026 calendar migration.");
 }
+if (!successors.includes("20261225050000_escalas_policy_calendar_periods")) {
+  throw new Error("Missing Escalas calendar period migration.");
+}
 if (!successors.includes(operatorActions)) throw new Error("Missing scoped operator actions migration.");
 if (!successors.includes(systemCatalog)) throw new Error("Missing system shift catalog migration.");
 if (!successors.includes(municipalHolidays)) throw new Error("Missing municipal holiday settings migration.");
@@ -166,6 +169,51 @@ END;
 $$;
 ROLLBACK;
 `;
+const calendarPeriodProof = String.raw`
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+DO $$
+DECLARE
+  v_case record;
+  v_constraint text;
+  v_accepted boolean;
+BEGIN
+  -- Synthetic SQL envelopes: only the period rule is under test.
+  FOR v_case IN SELECT * FROM (VALUES
+    ('month', '2027-01-01', '2027-01-31', '{"planningWeekStartsOn":"SUNDAY"}'::jsonb, '2027-01', true),
+    ('february', '2027-02-01', '2027-02-28', '{"planningWeekStartsOn":"SUNDAY"}'::jsonb, '2027-02', true),
+    ('payroll', '2026-12-21', '2027-01-20', '{"planningWeekStartsOn":"SUNDAY","periodMode":"PAYROLL_21_20"}'::jsonb, NULL, true),
+    ('cropped', '2027-03-01', '2027-03-30', '{"planningWeekStartsOn":"SUNDAY"}'::jsonb, NULL, false),
+    ('payroll-civil', '2027-04-01', '2027-04-30', '{"planningWeekStartsOn":"SUNDAY","periodMode":"PAYROLL_21_20"}'::jsonb, NULL, false),
+    ('monday-month', '2027-05-01', '2027-05-31', '{"planningWeekStartsOn":"MONDAY"}'::jsonb, '2027-05', false)
+  ) AS cases(name, start_date, end_date, configuration, visible_month, accepted) LOOP
+    v_accepted := true;
+    BEGIN
+      INSERT INTO "EscalaBranchPolicyVersion" ("id", "tenantId", "branchCode", "startDate", "endDate",
+        "visibleMonth", "version", "snapshotSchemaVersion", "snapshot", "snapshotHash", "approvedById", "approvedAt")
+      VALUES ('upgrade-test-period-' || v_case.name, 'escala-access-fixture-a', '02', v_case.start_date, v_case.end_date,
+        v_case.visible_month, 1, 1, jsonb_build_object(
+          'schemaVersion', 1,
+          'configuration', v_case.configuration || jsonb_strip_nulls(jsonb_build_object('branchCode', '02',
+            'startDate', v_case.start_date, 'endDate', v_case.end_date, 'visibleMonth', v_case.visible_month)),
+          'seed', '{"employees":[{"id":"synthetic"}],"shifts":[],"assignments":[]}'::jsonb,
+          'regimeModels', '[{"id":"synthetic-model"}]'::jsonb,
+          'provenance', '{"tenantId":"escala-access-fixture-a","approvedById":"upgrade-test-admin","approvedAt":"2026-11-22T12:00:00.000Z","origin":null}'::jsonb),
+        repeat('b', 64), 'upgrade-test-admin', '2026-11-22 12:00:00');
+    EXCEPTION WHEN check_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+      IF v_constraint IS DISTINCT FROM 'EscalaPolicy_period' THEN RAISE; END IF;
+      v_accepted := false;
+    END;
+    IF v_accepted IS DISTINCT FROM v_case.accepted THEN
+      RAISE EXCEPTION 'Unexpected period rule result for case %', v_case.name;
+    END IF;
+  END LOOP;
+END;
+$$;
+ROLLBACK;
+`;
 const fingerprint = db => {
   const result = psql(db, String.raw`
 SELECT jsonb_build_array(
@@ -232,6 +280,7 @@ SELECT NOT EXISTS (SELECT FROM "EscalaWorkspace" WHERE "workforceState" IS NOT N
       psql(db, read(fixtures, check));
     }
     psql(db, decemberCalendarProof);
+    psql(db, calendarPeriodProof);
     psql(db, payrollReferenceProof);
   }
   await verifySystemShiftCatalogMigration(input => psql(legacyDb, input), read(migrations, systemCatalog + "/migration.sql"),
