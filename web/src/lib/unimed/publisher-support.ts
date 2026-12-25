@@ -1,7 +1,7 @@
 import type { ModelFields, Transaction } from "@/lib/db";
 import { toDateOnly } from "@/lib/db-values";
 import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem, ParsedUnimedSource } from "@/lib/unimed/importer";
-import type { CoreImportSource } from "@/lib/unimed/publisher-maintenance";
+import type { CoreImportSource } from "@/lib/unimed/core-import-sources";
 import type { UnimedReconciliation } from "@/lib/unimed/reconcile";
 
 type CoreParsedRow = ParsedBeneficiary | ParsedInvoiceItem | ParsedAddress;

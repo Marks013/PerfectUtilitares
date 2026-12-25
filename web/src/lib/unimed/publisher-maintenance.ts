@@ -2,10 +2,7 @@ import { and, type Transaction } from "@/lib/db";
 import { requireRecord } from "@/lib/db-errors";
 import { createPayrollLoanMatcher, normalizedPayrollName } from "@/lib/unimed/payroll-loan-identity";
 import { UnimedPublishError } from "@/lib/unimed/publisher-support";
-
-export const CORE_IMPORT_SOURCES = ["BENEFICIARIES", "INVOICES", "ADDRESSES"] as const;
-
-export type CoreImportSource = (typeof CORE_IMPORT_SOURCES)[number];
+import { CORE_IMPORT_SOURCES } from "@/lib/unimed/core-import-sources";
 
 export async function detachPayrollLoans(tx: Transaction, competencyId: string) {
   const loans = await tx.orm.public.UnimedPayrollLoan.where({ competencyId })
