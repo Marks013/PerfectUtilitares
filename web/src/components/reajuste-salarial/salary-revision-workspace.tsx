@@ -205,37 +205,35 @@ export function useSalaryRevisionWorkspaceController() {
   }
 
   return {
-    addRule,
-    adjustmentScope,
+    upload: { inputRef, file, setFile, analyze },
+    scope: {
+      adjustmentScope,
+      setAdjustmentScope: (scope: SalaryRevisionScope) => {
+        setValue("adjustmentScope", scope);
+        clearOutcome();
+      },
+      percentage,
+      setPercentage: (value: string) => {
+        setValue("percentage", value);
+        clearOutcome();
+      },
+      usesGeneralPercentage,
+    },
+    rules: {
+      rules,
+      addRule,
+      removeRule: (id: string) => {
+        if (busy) return;
+        setRules(getValues("rules").filter(rule => rule.id !== id));
+      },
+      updateRule,
+      toggleRegistration,
+      selectRange,
+      search,
+      setSearch: (value: string) => setValue("search", value),
+      specialCount,
+    },
+    run: { busy, state, generate, reset },
     analysis,
-    analyze,
-    busy,
-    file,
-    generate,
-    inputRef,
-    percentage,
-    removeRule: (id: string) => {
-      if (busy) return;
-      setRules(getValues("rules").filter(rule => rule.id !== id));
-    },
-    reset,
-    rules,
-    search,
-    selectRange,
-    setFile,
-    setAdjustmentScope: (scope: SalaryRevisionScope) => {
-      setValue("adjustmentScope", scope);
-      clearOutcome();
-    },
-    setPercentage: (value: string) => {
-      setValue("percentage", value);
-      clearOutcome();
-    },
-    setSearch: (value: string) => setValue("search", value),
-    specialCount,
-    state,
-    toggleRegistration,
-    updateRule,
-    usesGeneralPercentage,
   };
 }

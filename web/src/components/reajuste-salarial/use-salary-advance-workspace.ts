@@ -79,7 +79,7 @@ export function useSalaryAdvanceWorkspaceController() {
               ? { status: "success", progress: 100, fileName: report.data.fileName, pdfKind }
               : { status: "idle", progress: 0 };
   const totalBytes = useMemo(() => files.reduce((sum, file) => sum + file.size, 0), [files]);
-  const busy = report.isPending || eventModel.busy;
+  const busy = report.isPending || eventModel.preview.busy;
   const canGenerate =
     validateGeneration(files, percentage, packerPercentage, salaryScope, driverPercentage).length === 0 && (!includeEvents || eventModel.canGenerate);
 
@@ -139,7 +139,7 @@ export function useSalaryAdvanceWorkspaceController() {
     const values = getValues();
     const messages = validateGeneration(values.files, values.percentage, values.packerPercentage, values.salaryScope, values.driverPercentage);
     if (values.includeEvents) {
-      messages.push(...validateEventInputs(values.files, eventModel.settings, eventModel.overrides));
+      messages.push(...validateEventInputs(values.files, eventModel.form.settings, eventModel.form.overrides));
       if (!eventModel.canGenerate) messages.push("Apure os eventos sem pendências e configure pelo menos um novo valor antes de gerar os relatórios.");
     }
     clearOutcome();
@@ -158,7 +158,7 @@ export function useSalaryAdvanceWorkspaceController() {
     if (values.salaryScope === "drivers-forklift") data.set("driverPercentage", values.driverPercentage.trim());
     if (values.includeEvents) {
       data.set("includeEvents", "true");
-      appendEventSettings(data, eventModel.settings, eventModel.overrides);
+      appendEventSettings(data, eventModel.form.settings, eventModel.form.overrides);
     }
     setUpload({ progress: 0, sent: false });
     const signal = request.start();
@@ -173,34 +173,31 @@ export function useSalaryAdvanceWorkspaceController() {
   }
 
   return {
-    busy,
-    canGenerate,
-    eventModel,
-    includeEvents,
-    setIncludeEvents: (value: boolean) => {
-      if (!value) eventModel.cancel();
-      change("includeEvents", value);
+    files: { inputRef, files, fileSelectionError, mergeIncoming, removeFile, totalBytes },
+    scope: {
+      salaryScope,
+      setSalaryScope: (value: SalaryAdvanceScope) => changeDataset({ salaryScope: value }),
+      excludeAbsentLatest,
+      setExcludeAbsentLatest: (value: boolean) => changeDataset({ excludeAbsentLatest: value }),
     },
-    excludeAbsentLatest,
-    setExcludeAbsentLatest: (value: boolean) => changeDataset({ excludeAbsentLatest: value }),
-    fileSelectionError,
-    files,
-    generate,
-    inputRef,
-    mergeIncoming,
-    percentage,
-    packerPercentage,
-    salaryScope,
-    setSalaryScope: (value: SalaryAdvanceScope) => changeDataset({ salaryScope: value }),
-    driverPercentage,
-    setDriverPercentage: (value: string) => change("driverPercentage", value),
-    calculatorResetVersion,
-    removeFile,
-    reset,
-    setPercentage: (value: string) => change("percentage", value),
-    setPackerPercentage: (value: string) => change("packerPercentage", value),
-    state,
-    totalBytes,
+    percentages: {
+      percentage,
+      setPercentage: (value: string) => change("percentage", value),
+      packerPercentage,
+      setPackerPercentage: (value: string) => change("packerPercentage", value),
+      driverPercentage,
+      setDriverPercentage: (value: string) => change("driverPercentage", value),
+      calculatorResetVersion,
+    },
+    events: {
+      includeEvents,
+      setIncludeEvents: (value: boolean) => {
+        if (!value) eventModel.cancel();
+        change("includeEvents", value);
+      },
+      eventModel,
+    },
+    run: { busy, canGenerate, state, generate, reset },
     /** Leaving the advance tab: nothing keeps running out of sight. */
     suspend: () => {
       if (report.isPending) clearOutcome();
