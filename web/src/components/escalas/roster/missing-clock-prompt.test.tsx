@@ -1,9 +1,9 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "../access-context";
+import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
 import { visibleMissingClock } from "./missing-clock-model";
 import { MissingClockPanel, MissingClockPrompt } from "./missing-clock-prompt";
 import { newEmployee, newInput } from "../workspace/workspace-model";

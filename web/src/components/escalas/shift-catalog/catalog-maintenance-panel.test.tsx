@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { CatalogMaintenanceOperation, CatalogMaintenancePreview } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { EscalaAccessProvider } from "../access-context";
+import { renderWithQueries } from "../access-test-support";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { CatalogManagement } from "./catalog-management";
 import { CatalogScope } from "./use-catalog-task";
@@ -118,7 +119,7 @@ describe("preparação administrativa de códigos", () => {
     expect(button("Consultar situação dos códigos")).toBeDefined();
     state.simulated = false;
     const html = (access: EscalaClientAccess) =>
-      renderToStaticMarkup(
+      renderWithQueries(
         <EscalaAccessProvider value={access}>
           <CatalogScope allowed={access.channel === "ACCOUNT" && access.administrator}>
             <CatalogManagement />
