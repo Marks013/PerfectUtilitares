@@ -42,14 +42,17 @@ export function carryMonthlyConfiguration(target: EscalaInput, source: EscalaInp
   const reviewCoversPeriod = policy.validFrom <= target.startDate && policy.validUntil >= target.endDate;
   // Do mês que começa já nas 40h em diante, a jornada da filial acompanha a lei.
   const defaultWeeklyHours = target.startDate >= TRANSITION_40_DATE ? legalWeeklyHours(target.startDate) : source.defaultWeeklyHours;
+  // A 42h journey keeps its clocks: the new month suggests rests only and inherits the previous clocks.
+  // The month that reaches 40h suggests clocks again, even when the 42h source was rest only.
+  const restOnly = clockSuggestionDisabled({ defaultWeeklyHours, endDate: target.endDate });
+  const leaves42 = clockSuggestionDisabled(source) && target.endDate >= TRANSITION_40_DATE;
   return applyLocalHolidayCalendar({
     ...target,
     branchName: source.branchName,
     defaultWeeklyHours,
     timeZone: source.timeZone,
     restRulesVersion: source.restRulesVersion,
-    // A 42h journey keeps its clocks: the new month suggests rests only and inherits the previous clocks.
-    generationMode: clockSuggestionDisabled(source) ? "REST_ONLY" : source.generationMode,
+    generationMode: restOnly ? "REST_ONLY" : leaves42 ? "DAYS_AND_HOURS" : source.generationMode,
     simulation: sameCalendar ? source.simulation : target.simulation,
     storeClosingMinutes: source.storeClosingMinutes,
     mixed42Sectors: sameCalendar ? source.mixed42Sectors : target.mixed42Sectors,

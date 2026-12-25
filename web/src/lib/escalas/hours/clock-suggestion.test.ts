@@ -61,6 +61,14 @@ describe("jornada de 42 horas sem sugestão de horários", () => {
     expect(january.defaultWeeklyHours).toBe(40);
   });
 
+  it("o mês que alcança as 40h, vindo de um de 42h, volta a sugerir horários", () => {
+    const november = { ...draft(42, "REST_ONLY"), ...newInput("11", "Loja", "2027-11", 42), generationMode: "REST_ONLY" as const, visibleMonth: "2027-11" };
+    const december = carryMonthlyConfiguration(newInput("11", "Loja", "2027-12", 42), november);
+    expect(december.generationMode).toBe("DAYS_AND_HOURS");
+    const forty = { ...newInput("11", "Loja", "2027-11", 40), generationMode: "REST_ONLY" as const, visibleMonth: "2027-11" };
+    expect(carryMonthlyConfiguration(newInput("11", "Loja", "2027-12", 40), forty).generationMode).toBe("REST_ONLY");
+  });
+
   it("a jornada de 44h não é mais oferecida, mas um registro antigo de 44h continua visível", () => {
     expect(weeklyHoursOptions()).toEqual([40, 42]);
     expect(weeklyHoursOptions(42)).toEqual([40, 42]);
