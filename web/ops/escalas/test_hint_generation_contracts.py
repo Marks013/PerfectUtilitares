@@ -5,7 +5,8 @@ from datetime import date
 from unittest.mock import patch
 from ortools.sat.python import cp_model
 from hints import balanced_rest_hints, saturday_rest_forbidden
-from solver import _feasibility_hints, _seed_hint_state, days_between, instant, shift_metrics, sunday_limit
+from shift_rules import instant, sunday_limit
+from solver import _feasibility_hints, _seed_hint_state, days_between, shift_metrics
 from test_solver import fixture
 from test_generation_contracts import complete_baseline
 
@@ -82,7 +83,7 @@ class HintGenerationContractsTests(unittest.TestCase):
         initial[3] = {'employeeId': 'p0', 'date': '2026-11-05', 'kind': 'OFF'}
         initial[5] = {'employeeId': 'p0', 'date': '2026-11-07', 'kind': 'WORK', 'shiftId': 'day'}
         args = context(data)
-        with patch('solver.balanced_rest_hints', side_effect=AssertionError('must not redistribute days')):
+        with patch('seed_hints.balanced_rest_hints', side_effect=AssertionError('must not redistribute days')):
             self.assertTrue(_feasibility_hints(*args, initial_assignments=initial))
         model, _, _, off, work, choices, *_ = args
         values = dict(zip(model.proto.solution_hint.vars, model.proto.solution_hint.values))

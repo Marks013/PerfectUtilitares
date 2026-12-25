@@ -19,16 +19,30 @@ async function createDraft(page: Page, prefix: string, assignments: [person: num
   const headers = { origin: new URL(page.url()).origin };
   const input = newInput(`${prefix}-${Date.now().toString(36)}`, "Grade sintética", "2027-01", 42);
   input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [day(1)], closedDates: [day(1)], paidHolidayDates: [day(1)] };
-  input.employees = [["Ana Sintética", "ENC. CAIXA"], ["Bruno Sintético", "CAIXA"]].map(([name, role], index) => ({
-    ...newEmployee(42, input.shifts[0].id), id: `dia-${index}`, registration: `D-${index}`, name, role, sector: "Caixa",
-    activeFrom: "2020-01-01", sex: "F" as const,
+  input.employees = [
+    ["Ana Sintética", "ENC. CAIXA"],
+    ["Bruno Sintético", "CAIXA"],
+  ].map(([name, role], index) => ({
+    ...newEmployee(42, input.shifts[0].id),
+    id: `dia-${index}`,
+    registration: `D-${index}`,
+    name,
+    role,
+    sector: "Caixa",
+    activeFrom: "2020-01-01",
+    sex: "F" as const,
     // The holiday report only asks hours from an encarregada without a controlled clock.
     ...(untimed && !index ? { scheduleMode: "UNTIMED" as const, shiftIds: [] } : {}),
   }));
   input.assignments = [
     ...input.employees.map(person => ({ employeeId: person.id, date: day(1), kind: "HOLIDAY" as const })),
-    ...assignments.map(([person, date, kind]) => ({ employeeId: `dia-${person}`, date: day(date), kind,
-      ...(kind === "WORK" ? { shiftId: input.shifts[0].id } : {}), locked: false })),
+    ...assignments.map(([person, date, kind]) => ({
+      employeeId: `dia-${person}`,
+      date: day(date),
+      kind,
+      ...(kind === "WORK" ? { shiftId: input.shifts[0].id } : {}),
+      locked: false,
+    })),
   ];
   const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   await page.goto("/escala");
@@ -47,7 +61,14 @@ const confirmImpact = /^(Confirmar alteração|Aplicar com conflitos ao rascunho
 
 test("day editor, swap and draft absences preview before applying and save exactly the reviewed days", async ({ page }) => {
   const { workspace } = await createDraft(page, "E2E-GRADE-DIA", [
-    [0, 4, "WORK"], [0, 5, "WORK"], [0, 6, "WORK"], [0, 7, "OFF"], [0, 8, "OFF"], [1, 5, "OFF"], [1, 6, "WORK"], [1, 7, "WORK"],
+    [0, 4, "WORK"],
+    [0, 5, "WORK"],
+    [0, 6, "WORK"],
+    [0, 7, "OFF"],
+    [0, 8, "OFF"],
+    [1, 5, "OFF"],
+    [1, 6, "WORK"],
+    [1, 7, "WORK"],
   ]);
   const saved = (person: number, date: number) => expect.poll(async () => (await assignmentsOf(page, workspace, person)).get(day(date)));
   const editor = page.locator("#escala-day-editor");
@@ -138,7 +159,7 @@ test("day editor, swap and draft absences preview before applying and save exact
       await expect(page.locator('[data-state="saved"]')).toBeVisible();
       const summary = page.getByText("Conferir ou corrigir afastamento", { exact: true });
       await expect(summary).toBeVisible();
-      if (!await absence.isVisible()) await summary.click();
+      if (!(await absence.isVisible())) await summary.click();
     };
     await reopen();
     await expect(start).toHaveValue(day(12));
@@ -178,7 +199,8 @@ test("holiday hours keep what was typed through refusals and write once per conf
   const { workspace, headers } = await createDraft(page, "E2E-GRADE-HORA", [], true);
   const endpoint = "/api/escalas/holiday-work-hours";
   const writes: unknown[] = [];
-  let refuse = true, broken = true;
+  let refuse = true,
+    broken = true;
   await page.route(/\/api\/escalas\/holiday-work-hours/, async route => {
     if (route.request().method() === "GET") {
       if (!broken) return route.fallback();
@@ -208,8 +230,7 @@ test("holiday hours keep what was typed through refusals and write once per conf
     await expect(total).toHaveValue("25:00");
 
     await form.getByLabel("Como informar", { exact: true }).selectOption("PUNCHES");
-    const punches = ["Entrada", "Saída para intervalo", "Retorno do intervalo", "Saída final"]
-      .map(label => form.getByLabel(label, { exact: true }));
+    const punches = ["Entrada", "Saída para intervalo", "Retorno do intervalo", "Saída final"].map(label => form.getByLabel(label, { exact: true }));
     for (const [index, value] of ["08:00", "12:00", "11:00", "16:00"].entries()) await punches[index].fill(value);
     const save = form.getByRole("button", { name: "Salvar horas", exact: true });
     await save.click();
@@ -228,11 +249,13 @@ test("holiday hours keep what was typed through refusals and write once per conf
     await expect(punches[2]).toHaveValue("14:00");
     await expect(alert).toHaveCount(0);
     // Two activations in the same frame must still write once.
-    await save.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await save.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
     await expect(form.getByRole("status")).toContainText("Horas registradas para o relatório de 21 a 20: 06:00.");
     expect(writes).toHaveLength(2);
-    expect(writes[1]).toMatchObject({ id: workspace.id, expectedVersion: null,
-      value: { mode: "PUNCHES", punches: ["08:00", "12:00", "14:00", "16:00"] } });
+    expect(writes[1]).toMatchObject({ id: workspace.id, expectedVersion: null, value: { mode: "PUNCHES", punches: ["08:00", "12:00", "14:00", "16:00"] } });
 
     await page.getByRole("button", { name: "Voltar à grade" }).click();
     await open();
@@ -261,10 +284,12 @@ test("holiday hours keep what was typed through refusals and write once per conf
     await page.unroute(/\/api\/escalas\/holiday-work-hours/);
     const response = await page.request.get(endpoint, { params: { id: workspace.id, revision: workspace.revision } });
     if (response.ok()) {
-      const { entries } = await response.json() as { entries: { date: string; employeeId: string; version: number }[] };
+      const { entries } = (await response.json()) as { entries: { date: string; employeeId: string; version: number }[] };
       for (const entry of entries) {
-        await page.request.post(endpoint, { headers, data: { id: workspace.id, revision: workspace.revision,
-          employeeId: entry.employeeId, date: entry.date, expectedVersion: entry.version, value: null } });
+        await page.request.post(endpoint, {
+          headers,
+          data: { id: workspace.id, revision: workspace.revision, employeeId: entry.employeeId, date: entry.date, expectedVersion: entry.version, value: null },
+        });
       }
     }
     await removeOwnedWorkspace(page, workspace);
@@ -273,12 +298,15 @@ test("holiday hours keep what was typed through refusals and write once per conf
 
 test("holiday hours offer only what the date, the person and the revision allow", async ({ page }) => {
   const { workspace } = await createDraft(page, "E2E-GRADE-CONS", [], true);
-  const date = "2027-01-01", employeeId = workspace.input.employees[0].id;
+  const date = "2027-01-01",
+    employeeId = workspace.input.employees[0].id;
   const pattern = /\/api\/escalas\/holiday-work-hours/;
   const record = { date, employeeId, category: "ENC", workedMinutes: 90, punches: null, version: 2 };
   const who = (category: string, id = employeeId) => ({ id, name: "Pessoa conferida", category });
   const view = (person: unknown, entries: unknown[], extra: { canEdit?: boolean; entryAllowed?: boolean } = {}) => ({
-    canEdit: extra.canEdit ?? true, days: [{ date, label: "Confraternização", entryAllowed: extra.entryAllowed ?? true, employees: [person] }], entries,
+    canEdit: extra.canEdit ?? true,
+    days: [{ date, label: "Confraternização", entryAllowed: extra.entryAllowed ?? true, employees: [person] }],
+    entries,
   });
   let answer: unknown = view(who("ENC"), [record], { canEdit: false });
   let release: (() => void) | undefined;
@@ -287,7 +315,10 @@ test("holiday hours offer only what the date, the person and the revision allow"
   await page.route(pattern, async route => {
     if (route.request().method() === "POST") {
       writes.push(route.request().postDataJSON());
-      if (hold) await new Promise<void>(resolve => { release = resolve; });
+      if (hold)
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
     }
     await route.fulfill({ json: answer }).catch(() => undefined);
   });

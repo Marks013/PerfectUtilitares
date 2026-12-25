@@ -1,0 +1,22 @@
+/* Escalas: seções da área de revisão. */
+@layer components {
+  .sectionList {
+    min-inline-size: 0;
+    display: grid;
+    gap: 1.25rem;
+  }
+  .sectionList > section {
+    min-inline-size: 0;
+    display: grid;
+    gap: 0.625rem;
+  }
+  .sectionList > section + section {
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--app-border);
+  }
+  .sectionList h3 {
+    min-inline-size: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}

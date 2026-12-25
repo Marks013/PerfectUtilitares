@@ -11,7 +11,7 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "../access-context";
 import { approvedPoliciesFor } from "../workspace/operational-client";
 import { createPlanDefaults } from "../plan/create-plan-defaults";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import { controlClass, Field } from "../controls";
 import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "../plan/planning-period-fields";
 import type { CreateMonth } from "../workspace/workspace-team-actions";

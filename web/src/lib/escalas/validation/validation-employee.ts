@@ -1,7 +1,10 @@
 import { assignmentKey } from "../roster/assignment-key";
+import { checkConsecutiveBoundary } from "./consecutive-boundary";
+import { cutWeekRestProblem } from "./cut-week-rest";
 import { isSaturdayClockDay } from "../rest/saturday-clock";
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "../dates";
 import { regularRestQuality } from "../rest/rest-spacing";
+import { ignoresHolidayRestApproval } from "../holidays/holiday-rest-approval";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import { closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates, preservesLegacyClosedSundayRest } from "../calendar/calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "../types";
@@ -20,7 +23,7 @@ import {
 import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "../calendar/planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "../shift-catalog/manual-override";
-import type { RestProtection } from "./validation";
+import type { RestProtection } from "./rest-protection";
 function isActive(person: EscalaEmployee, day: string): boolean {
   return day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil);
 }
@@ -33,6 +36,7 @@ type EmployeeValidationContext = {
   visible: ReadonlySet<string>;
   weekByDate: ReadonlyMap<string, string>;
   enforceRestSpacing?: boolean;
+  enforceCutWeek?: boolean; // fora da leitura de escalas já publicadas
   enforceSaturdayRest?: boolean;
   acceptLegacyWorkbookSundays?: boolean;
   allowMissingDays?: boolean;
@@ -52,7 +56,6 @@ function weeklyMinutesMessage(days: number[], total: number, target: number) {
       : "";
   return `A semana soma ${escalaDuration(total)} de trabalho${breakdown}. A carga semanal cadastrada é ${escalaDuration(target)}. ${gap}${perDay}`;
 }
-
 export function validateEmployee(
   input: EscalaInput,
   person: EscalaEmployee,
@@ -64,6 +67,7 @@ export function validateEmployee(
     visible,
     weekByDate,
     enforceRestSpacing = true,
+    enforceCutWeek = true,
     enforceSaturdayRest = true,
     acceptLegacyWorkbookSundays = false,
     allowMissingDays = false,
@@ -103,6 +107,7 @@ export function validateEmployee(
     )
       approvedHolidayRests.add(entry.date);
   }
+  for (const date of approvedHolidayRests) if (ignoresHolidayRestApproval(input, date)) approvedHolidayRests.delete(date);
   const rotationStart = decemberWorkbookRotationStart(input);
   const isRegularRest = (date: string) => {
     if (rotationStart && date < rotationStart) return false;
@@ -418,7 +423,9 @@ export function validateEmployee(
       employeeId: person.id,
       date: first,
       periodEnd: last,
-      message: `Afastamento de ${formatDate(first)} a ${formatDate(last)} (${count} dia(s)). Sem disponibilidade para trabalho e cobertura nessas datas. A jornada integral 5×2 é conferida apenas nas semanas sem afastamento. Nenhuma ação é necessária se as datas estiverem corretas; para corrigir, abra os afastamentos deste colaborador.`,
+      message:
+        `Afastamento de ${formatDate(first)} a ${formatDate(last)} (${count} dia(s)). Sem disponibilidade para trabalho e cobertura nessas datas. ` +
+        `A jornada integral 5×2 é conferida apenas nas semanas sem afastamento. Nenhuma ação é necessária se as datas estiverem corretas; para corrigir, abra os afastamentos deste colaborador.`,
     });
   }
   if (
@@ -440,7 +447,9 @@ export function validateEmployee(
       employeeId: person.id,
       date: first,
       periodEnd: last,
-      message: `Disponível neste planejamento de ${formatDate(first)} a ${formatDate(last)} por ${cause}. Fora dessas datas não há vínculo ativo; isso não significa contrato com jornada reduzida. Nas semanas de admissão ou desligamento não se exige a jornada semanal integral. Nenhuma ação é necessária se as datas estiverem corretas.`,
+      message:
+        `Disponível neste planejamento de ${formatDate(first)} a ${formatDate(last)} por ${cause}. Fora dessas datas não há vínculo ativo; isso não significa contrato com jornada reduzida. ` +
+        `Nas semanas de admissão ou desligamento não se exige a jornada semanal integral. Nenhuma ação é necessária se as datas estiverem corretas.`,
     });
   }
   const cutover = isDecember2026Cutover(input);
@@ -613,6 +622,22 @@ export function validateEmployee(
             : `Nesta semana, podem ser marcados até ${maxWork} dias de trabalho no período.`;
       issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
     }
+    if (enforceCutWeek && monthlyPeriod && week.length < 7 && !enforceRestCount && !fixedWeekend && input.generationMode !== "HOURS_ONLY") {
+      const isLocked = (record: EscalaAssignment) => restProtection?.lockedDays.has(assignmentKey(record)) ?? record.locked === true;
+      const cut = {
+        inside: activeWeek,
+        outside: boundaryDays.filter(day => isActive(person, day)),
+        byDate,
+        approvedHolidayRests,
+        closedHolidays,
+        holidayUsesSundayRest,
+        isRegularRest,
+        isLocked,
+        outsideWorkbook,
+      };
+      const problem = cutWeekRestProblem(input, person, cut);
+      if (problem) issue("FIVE_BY_TWO", problem, start, "ERROR", weekPeriod);
+    }
     // O afastamento substitui trabalho ou folga: os dias que sobram continuam com no máximo as folgas da semana.
     const absentDays = weeklyEntries.filter(entry => entry?.kind === "ABSENCE").length;
     const dueWork = Math.max(0, regularWork - absentDays);
@@ -653,7 +678,8 @@ export function validateEmployee(
     if (closedWeekdays || approvedRests)
       issue(
         "HOLIDAY_WEEK",
-        `Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal.${extraRest ? " Há uma folga a mais, permitida porque a folga no feriado foi aprovada pelo administrador." : ""} A ferramenta não calcula folha de pagamento.`,
+        `Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal.` +
+          `${extraRest ? " Há uma folga a mais, permitida porque a folga no feriado foi aprovada pelo administrador." : ""} A ferramenta não calcula folha de pagamento.`,
         start,
         "WARNING",
       );
@@ -672,6 +698,18 @@ export function validateEmployee(
           issue("CONSECUTIVE_PENDING", "Folga consecutiva na fronteira depende de outro dia de descanso registrado no período adjacente.", off, "PENDING");
         else issue("CONSECUTIVE_OFF", "Folgas consecutivas obrigatórias não foram respeitadas.", off);
       }
+    } else if (!(singleRestAllowed && offs.length === 1)) {
+      // Com uma ou três folgas (feriado ou afastamento) o ajuste é aceito, mas a geração nunca deixa uma sozinha.
+      const unknown = (day: string) => !byDate.has(day) && (day < input.startDate || day > input.endDate || reservedOffDates.has(day));
+      for (const off of regularRests.filter(day => activeWeek.includes(day) && !outsideWorkbook(day))) {
+        if ([addDays(off, -1), addDays(off, 1)].some(day => isRegularRest(day) || unknown(day))) continue;
+        issue(
+          "CONSECUTIVE_OFF_ISOLATED",
+          "Folga isolada de quem tem folgas consecutivas obrigatórias. A geração não proporia esta folga sozinha.",
+          off,
+          "WARNING",
+        );
+      }
     }
   }
   for (const future of person.planningFuture ?? []) {
@@ -680,21 +718,7 @@ export function validateEmployee(
     if (future.kind === "OFF" && allWork.some(journey => journey.assignment.date <= input.endDate && journey.occupiedDates.includes(future.date)))
       issue("OFF_OCCUPIED", "Uma jornada deste período ocupa uma folga já publicada no próximo período.", future.date);
   }
-  // No fim de semana fixo o par é o próprio sábado e domingo; a mesma isenção da conferência dentro do período.
-  if (!fixedWeekend && person.offPattern === "CONSECUTIVE") {
-    for (const future of person.planningFuture ?? []) {
-      if (!isRegularRest(future.date) || future.date !== addDays(input.endDate, 1)) continue;
-      const after = addDays(future.date, 1);
-      if (isRegularRest(input.endDate) || isRegularRest(after)) continue;
-      if (!byDate.has(input.endDate) || !byDate.has(after))
-        issue(
-          "CONSECUTIVE_PENDING",
-          "A primeira folga publicada no próximo período depende de outro descanso adjacente ainda não informado.",
-          future.date,
-          "PENDING",
-        );
-      else issue("CONSECUTIVE_OFF", "A alteração rompe o par de folgas consecutivas já publicado na fronteira do próximo período.", future.date);
-    }
-  }
+  if (!fixedWeekend && person.offPattern === "CONSECUTIVE")
+    checkConsecutiveBoundary(input, person, { byDate, approvedHolidayRests, isRegularRest, outsideWorkbook, issue, checkOpeningPair: enforceCutWeek });
   return { issues, summary };
 }

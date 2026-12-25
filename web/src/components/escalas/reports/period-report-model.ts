@@ -6,7 +6,7 @@ import { OPERATIONAL_REPORT_SECTIONS } from "@/lib/escalas/reports/operational-r
 import { compareSectors } from "@/lib/escalas/presentation/order";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { planPeriod } from "../plan/plan-selector";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 
 function monthlyPlan(plan: WorkspaceSummary) {
   try {

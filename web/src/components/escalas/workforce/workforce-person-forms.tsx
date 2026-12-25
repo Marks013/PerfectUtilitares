@@ -12,10 +12,10 @@ import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { JourneyOptions } from "./workforce-journey";
-import type { WorkforceAbsence, WorkforceChange, WorkforceEmployeeSex, WorkforcePerson } from "./workforce-panel-client";
+import type { WorkforceAbsence, WorkforceEmployeeSex, WorkforcePerson } from "./workforce-panel-client";
 import { Button } from "@/components/ui/button";
+import type { Mutate } from "./workforce-mutate";
 
-export type Mutate = (command: WorkforceChange) => Promise<boolean>;
 const labelDate = (iso: string) => iso.split("-").reverse().join("/");
 export const parseSex = (value: string): WorkforceEmployeeSex | undefined => (value === "M" || value === "F" ? value : undefined);
 

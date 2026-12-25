@@ -13,19 +13,13 @@ function assert(condition, message) {
 async function readCredentials() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
-  const [operatorName, password] = Buffer.concat(chunks)
-    .toString("utf8")
-    .replace(/\r/g, "")
-    .split("\n");
-  assert(
-    operatorName && password,
-    "Nome do operador e senha administrativa são obrigatórios via stdin.",
-  );
+  const [operatorName, password] = Buffer.concat(chunks).toString("utf8").replace(/\r/g, "").split("\n");
+  assert(operatorName && password, "Nome do operador e senha administrativa são obrigatórios via stdin.");
   return { operatorName, password };
 }
 
 function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 async function queueAndDownload(cookie, holderId, dependentIds, reasonCode) {
@@ -43,10 +37,7 @@ async function queueAndDownload(cookie, holderId, dependentIds, reasonCode) {
       confirmed: true,
     }),
   });
-  assert(
-    queued.status === 202,
-    `Documento ${reasonCode} retornou ${queued.status}.`,
-  );
+  assert(queued.status === 202, `Documento ${reasonCode} retornou ${queued.status}.`);
   const { job } = await queued.json();
   assert(job?.id, `Documento ${reasonCode} não criou uma fila.`);
 
@@ -59,14 +50,9 @@ async function queueAndDownload(cookie, holderId, dependentIds, reasonCode) {
       continue;
     }
     if (result.status !== 200) {
-      throw new Error(
-        `Documento ${reasonCode} retornou ${result.status}: ${await result.text()}`,
-      );
+      throw new Error(`Documento ${reasonCode} retornou ${result.status}: ${await result.text()}`);
     }
-    assert(
-      result.headers.get("content-type")?.includes("application/pdf"),
-      `Documento ${reasonCode} sem PDF.`,
-    );
+    assert(result.headers.get("content-type")?.includes("application/pdf"), `Documento ${reasonCode} sem PDF.`);
     const bytes = Buffer.from(await result.arrayBuffer());
     assert(bytes.length > 100, `Documento ${reasonCode} gerou PDF vazio.`);
     return bytes;
@@ -79,65 +65,38 @@ try {
   const candidates = await db.orm.public.UnimedBeneficiary.where({
     category: "HOLDER",
   })
-    .where((row) =>
-      row.competency.some((competency) => competency.status.eq("ACTIVE")),
-    )
+    .where(row => row.competency.some(competency => competency.status.eq("ACTIVE")))
     .select("id", "cpf")
-    .include("dependents", (dependents) =>
-      dependents
-        .select("id", "fullName", "cpf")
-        .orderBy((dependent) => dependent.fullName.asc()),
-    )
+    .include("dependents", dependents => dependents.select("id", "fullName", "cpf").orderBy(dependent => dependent.fullName.asc()))
     .limit(2_000)
     .all();
   const holder = candidates.find(
-    (candidate) =>
-      candidate.cpf &&
-      candidate.dependents.length >= 5 &&
-      candidate.dependents.length <= 6 &&
-      candidate.dependents.every((dependent) => dependent.cpf),
+    candidate =>
+      candidate.cpf && candidate.dependents.length >= 5 && candidate.dependents.length <= 6 && candidate.dependents.every(dependent => dependent.cpf),
   );
-  assert(
-    holder,
-    "Nenhum titular ativo com 5 ou 6 dependentes e CPFs foi localizado.",
-  );
+  assert(holder, "Nenhum titular ativo com 5 ou 6 dependentes e CPFs foi localizado.");
 
   const login = await fetch(`${baseUrl}/api/unimed/access/session`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: baseUrl },
     body: JSON.stringify(credentials),
   });
-  assert(
-    login.status === 200,
-    `Login administrativo retornou ${login.status}.`,
-  );
-  const setCookies = login.headers.getSetCookie?.() ?? [
-    login.headers.get("set-cookie"),
-  ];
+  assert(login.status === 200, `Login administrativo retornou ${login.status}.`);
+  const setCookies = login.headers.getSetCookie?.() ?? [login.headers.get("set-cookie")];
   const cookie = setCookies
     .filter(Boolean)
-    .map((value) => value.split(";", 1)[0])
+    .map(value => value.split(";", 1)[0])
     .join("; ");
   assert(cookie, "Cookie administrativo não foi criado.");
 
-  const dependentIds = holder.dependents.map((dependent) => dependent.id);
+  const dependentIds = holder.dependents.map(dependent => dependent.id);
   const bytes = await queueAndDownload(cookie, holder.id, dependentIds, 2);
-  const inactiveBytes = await queueAndDownload(
-    cookie,
-    holder.id,
-    dependentIds,
-    8,
-  );
+  const inactiveBytes = await queueAndDownload(cookie, holder.id, dependentIds, 8);
 
   if (outputPath) await writeFile(outputPath, bytes, { mode: 0o600 });
-  if (inactiveOutputPath)
-    await writeFile(inactiveOutputPath, inactiveBytes, { mode: 0o600 });
+  if (inactiveOutputPath) await writeFile(inactiveOutputPath, inactiveBytes, { mode: 0o600 });
   if (namesPath) {
-    await writeFile(
-      namesPath,
-      JSON.stringify(holder.dependents.map((dependent) => dependent.fullName)),
-      { mode: 0o600 },
-    );
+    await writeFile(namesPath, JSON.stringify(holder.dependents.map(dependent => dependent.fullName)), { mode: 0o600 });
   }
 
   await fetch(`${baseUrl}/api/unimed/access/session`, {

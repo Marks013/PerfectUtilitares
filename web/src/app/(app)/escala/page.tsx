@@ -6,6 +6,7 @@ import { EscalasWorkspace } from "@/components/escalas/escalas-workspace";
 import { getEscalaScopedModuleSession, escalaScopedClientAccess } from "@/lib/escalas/access/operator-session-store";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
 import { Providers } from "@/app/providers";
+import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, title: "Escalas 5×2" };
@@ -21,9 +22,9 @@ function AccountAccessUnavailable() {
         <Link href="/login?callbackUrl=%2Fescala">Entrar na conta do site</Link>
       </p>
       <form action={logoutAction}>
-        <button type="submit" className="app-nav-link">
+        <Button variant="plain" type="submit" className="app-nav-link">
           Encerrar sessão do site
-        </button>
+        </Button>
       </form>
     </section>
   );

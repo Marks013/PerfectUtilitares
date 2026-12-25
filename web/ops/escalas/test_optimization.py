@@ -7,7 +7,9 @@ from unittest.mock import patch
 from datetime import date, timedelta
 
 from ortools.sat.python import cp_model
-from solver import _rest, instant, shift_metrics
+from labor_constraints import _rest
+from shift_rules import instant
+from solver import shift_metrics
 from test_solver import fixture
 
 

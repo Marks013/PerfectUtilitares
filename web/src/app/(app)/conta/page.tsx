@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
-import { AccountDeletePanel } from "@/components/account-delete-panel";
-import { AccountProfilePanel } from "@/components/account-profile-panel";
-import styles from "@/components/account.module.css";
+import { AccountDeletePanel } from "@/components/account/account-delete-panel";
+import { AccountProfilePanel } from "@/components/account/account-profile-panel";
+import styles from "@/components/account/account.module.css";
 
 export const metadata = {
   robots: { index: false, follow: false },

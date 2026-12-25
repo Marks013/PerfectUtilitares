@@ -125,7 +125,8 @@ function check(line) {
 }
 
 if (values.inputs.length) {
-  for (const path of values.inputs) for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Number.POSITIVE_INFINITY })) check(line);
+  for (const path of values.inputs)
+    for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Number.POSITIVE_INFINITY })) check(line);
 } else {
   const { lines, finished } = generator();
   for await (const line of lines) check(line);

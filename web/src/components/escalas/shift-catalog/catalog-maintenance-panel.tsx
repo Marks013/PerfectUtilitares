@@ -8,9 +8,8 @@ import {
   type CatalogMaintenanceResult,
 } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
-import { panelClass } from "../controls";
+import { Check, panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogPost, catalogRequest } from "./client";
@@ -217,20 +216,16 @@ export function CatalogMaintenancePanel({
                       ? "Não foi encontrado uso no PerfectUtilitares. Isso não confirma se os horários são usados em outro sistema."
                       : "Os códigos da prévia podem mudar. Confira se algum deles já foi usado em outro sistema antes de confirmar."}
                   </p>
-                  <label className={formStyles.check}>
-                    <input
-                      type="checkbox"
-                      className={formStyles.checkInput}
-                      checked={confirmed}
-                      disabled={busy}
-                      onChange={event => setConfirmed(event.target.checked)}
-                    />
-                    <span>
-                      {removal
+                  <Check
+                    label={
+                      removal
                         ? "Conferi a quantidade e autorizo a exclusão dos horários indicados."
-                        : "Conferi a quantidade e autorizo as alterações de código indicadas."}
-                    </span>
-                  </label>
+                        : "Conferi a quantidade e autorizo as alterações de código indicadas."
+                    }
+                    checked={confirmed}
+                    disabled={busy}
+                    onChange={checked => setConfirmed(checked)}
+                  />
                   <div className={layoutStyles.actions}>
                     <Button type="button" variant="primary" disabled={busy || !confirmed} onClick={() => void apply()}>
                       {removal ? "Confirmar exclusão" : "Confirmar alteração de códigos"}

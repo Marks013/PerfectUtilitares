@@ -34,7 +34,9 @@ for (const file of files.filter((file) => /\.tsx?$/.test(file) && !/\.test\.|__t
   visit(ast);
 }
 const baseline = mode === "--compare" ? JSON.parse(readFileSync(artifact, "utf8")) : null;
-const selected = baseline ? baseline.keys : [...fixtures.keys()].filter((key) => /(?:neutral-|bg-white|bg-blue-600|bg-red-|bg-green-|bg-emerald-|bg-yellow-|text-red-|text-green-|text-emerald-|text-yellow-|border-red-|border-green-|border-emerald-|rounded-md|rounded-lg|shadow-sm|shadow-lg)/.test(fixtures.get(key)));
+const themedClass =
+  /(?:neutral-|bg-white|bg-blue-600|bg-red-|bg-green-|bg-emerald-|bg-yellow-|text-red-|text-green-|text-emerald-|text-yellow-|border-red-|border-green-|border-emerald-|rounded-md|rounded-lg|shadow-sm|shadow-lg)/;
+const selected = baseline ? baseline.keys : [...fixtures.keys()].filter((key) => themedClass.test(fixtures.get(key)));
 assert(selected.length > 100, "Insufficient real component fixtures");
 for (const key of selected) assert(fixtures.has(key), `Fixture disappeared: ${key}`);
 const result = await postcss([tailwind({ base: root })]).process(readFileSync("src/app/globals.css", "utf8"), { from: path.join(root, "src/app/globals.css") });

@@ -40,3 +40,12 @@ export function adminUserPageResult<T extends { id: string }>(rows: T[], { after
     nextCursor: before || hasMore ? (users.at(-1)?.id ?? null) : null,
   };
 }
+
+/** Uma página de usuários com os campos públicos, para a tela e para a API. */
+export async function adminUserPage(pagination: AdminUserPagination) {
+  const rows = await adminUserPageQuery(pagination)
+    .select("id", "tenantId", "email", "name", "role", "status", "createdAt", "updatedAt")
+    .include("tenant", tenant => tenant.select("id", "name", "slug"))
+    .all();
+  return adminUserPageResult(rows, pagination);
+}

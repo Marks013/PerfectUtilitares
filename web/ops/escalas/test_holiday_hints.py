@@ -4,6 +4,9 @@ import unittest
 from unittest.mock import patch
 from datetime import date
 from ortools.sat.python import cp_model
+import runtime_settings
+import seed_hints
+import shift_rules
 import solver
 from hints import balanced_rest_hints
 from test_solver import fixture
@@ -29,7 +32,7 @@ def hints_for(data):
     metrics = {shift["id"]: solver.shift_metrics(shift) for shift in data["shifts"]}
     policy = {**data["policy"], "_simulation": True}
     return balanced_rest_hints(data["employees"], dates, active, baseline, choices, metrics,
-                               policy, solver.instant, solver.sunday_limit)
+                               policy, shift_rules.instant, shift_rules.sunday_limit)
 
 
 class HolidayHintTests(unittest.TestCase):
@@ -76,7 +79,7 @@ class HolidayHintTests(unittest.TestCase):
             calls.append((instance.parameters.fix_variables_to_their_hinted_value, status))
             return status
 
-        with patch.object(solver, "MAX_SECONDS", 3), patch.object(cp_model.CpSolver, "solve", capture):
+        with patch.object(runtime_settings, "MAX_SECONDS", 3), patch.object(cp_model.CpSolver, "solve", capture):
             result = solver.solve(seeded)
         self.assertIn(result["status"], ("FEASIBLE", "OPTIMAL"), result)
         self.assertTrue(calls and calls[0][0])
@@ -234,10 +237,10 @@ class HolidayHintTests(unittest.TestCase):
         source["p0", "2026-11-29"] = {"kind": "OFF"}
         source["p2", "2026-11-29"] = {"kind": "OFF"}
         demand = {"date": "2026-11-29", "sector": "Reposição", "start": 480, "end": 720, "minimum": 1, "estimated": True}
-        self.assertEqual(solver._empty_estimated_seed_sectors(data["employees"], active, source, data["policy"], [demand]), {"Reposição"})
-        self.assertEqual(solver._empty_estimated_seed_sectors(data["employees"], active, source, data["policy"], []), set())
-        self.assertEqual(solver._empty_estimated_seed_sectors(data["employees"], active, source, data["policy"], [{**demand, "minimum": 0}]), set())
-        self.assertEqual(solver._empty_estimated_seed_sectors(data["employees"], active, source, {**data["policy"], "closedDates": ["2026-11-29"]}, [demand]), set())
+        self.assertEqual(seed_hints._empty_estimated_seed_sectors(data["employees"], active, source, data["policy"], [demand]), {"Reposição"})
+        self.assertEqual(seed_hints._empty_estimated_seed_sectors(data["employees"], active, source, data["policy"], []), set())
+        self.assertEqual(seed_hints._empty_estimated_seed_sectors(data["employees"], active, source, data["policy"], [{**demand, "minimum": 0}]), set())
+        self.assertEqual(seed_hints._empty_estimated_seed_sectors(data["employees"], active, source, {**data["policy"], "closedDates": ["2026-11-29"]}, [demand]), set())
         self.assertEqual(data, before)
         seeded = copy.deepcopy(data)
         seeded["demands"] = [demand]

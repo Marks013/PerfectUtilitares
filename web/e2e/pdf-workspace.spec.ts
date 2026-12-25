@@ -20,7 +20,9 @@ async function inputPdf() {
 
 async function upload(page: Page, buffer: Buffer, name = "documento.pdf") {
   await page.locator('input[type="file"]').setInputFiles({
-    name, mimeType: "application/pdf", buffer,
+    name,
+    mimeType: "application/pdf",
+    buffer,
   });
   await expect(page.getByRole("region", { name: "Páginas do documento" })).toBeVisible({ timeout: 60_000 });
 }
@@ -103,7 +105,7 @@ test("crop explains a missing adjustment instead of returning the original", asy
   await page.goto("/pdf/recortar");
   await upload(page, await inputPdf());
   let queueCalls = 0;
-  page.on("request", (request) => {
+  page.on("request", request => {
     if (request.url().endsWith("/queue")) queueCalls += 1;
   });
   await page.getByRole("button", { name: "Salvar PDF recortado", exact: true }).click();

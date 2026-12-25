@@ -11,6 +11,9 @@
   color: var(--app-fg);
   font-size: 0.9rem;
   font-weight: 650;
+  border-color: var(--app-border-strong);
+  background: var(--app-surface);
+  text-align: center;
 }
 
 .mode button:hover {
@@ -19,7 +22,8 @@
 }
 
 .studio {
-  display: grid; gap: 1.25rem;
+  display: grid;
+  gap: 1.25rem;
 }
 
 .command {
@@ -69,12 +73,6 @@
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   gap: 0.6rem;
-}
-
-.mode button {
-  border-color: var(--app-border-strong);
-  background: var(--app-surface);
-  text-align: center;
 }
 
 .mode button[aria-pressed="true"] {
@@ -128,6 +126,9 @@
 
 .resultPanelHeader {
   gap: 0.9rem;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .resultEmpty p {
@@ -143,12 +144,9 @@
   color: var(--app-fg);
   outline: none;
   transition:
-  border-color 180ms ease,
-  box-shadow 180ms ease,
-  background-color 180ms ease;
-}
-
-.timeInput {
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
   min-height: 3.35rem;
   border-radius: 1.05rem;
   padding: 0.9rem 1rem;
@@ -181,12 +179,6 @@
 
 .fieldSuccess {
   color: var(--app-lime);
-}
-
-.resultPanelHeader {
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
 }
 
 .resultPanelHeader h2 {

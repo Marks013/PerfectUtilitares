@@ -31,12 +31,9 @@
   color: var(--app-fg);
   outline: none;
   transition:
-  border-color 180ms ease,
-  box-shadow 180ms ease,
-  background-color 180ms ease;
-}
-
-.compactInput {
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
   min-height: 2.55rem;
   border-radius: 0.85rem;
   padding: 0.65rem 0.75rem;
@@ -58,9 +55,9 @@
   border-radius: 0.95rem;
   font-weight: 850;
   transition:
-  border-color 180ms ease,
-  background-color 180ms ease,
-  transform 180ms ease;
+    border-color 180ms ease,
+    background-color 180ms ease,
+    transform 180ms ease;
 }
 
 .primaryButton {

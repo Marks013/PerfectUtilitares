@@ -21,6 +21,26 @@ configuração do host, o arquivo de ambiente do checkout e os modelos Unimed.
 O diretório dos modelos vem do Compose efetivo. O backup falha se faltar um
 item obrigatório. PDFs temporários ficam fora do snapshot.
 
+A única fonte do script e da unidade de backup é este diretório
+(`perfectutilitares-backup` e `perfectutilitares-backup.service`); o
+repositório ServerOps não mantém cópia. O script espera a trava
+`/run/lock/server-operations.lock` (até `BACKUP_LOCK_WAIT_SECONDS`, padrão
+1800 s) e o banco ficar pronto (12 tentativas de 10 s). A unidade roda com o
+sistema de arquivos somente leitura e apenas com `CAP_DAC_OVERRIDE`; grava só
+na raiz padrão dos backups, em `/run/lock` e em `/root/.config/rclone` (o
+rclone regrava ali o token OAuth). Outro `BACKUP_ROOT`, uma cópia "externa" em
+pasta local ou outro `RCLONE_CONFIG` precisam de um drop-in em
+`/etc/systemd/system/perfectutilitares-backup.service.d/`:
+
+```ini
+[Service]
+ReadWritePaths=/caminho/usado
+```
+
+O instalador e o `--check` leem essas chaves do `.conf` e recusam um caminho que
+a unidade não libera. Um remote nomeado do tipo `local` ou `alias` aponta para
+uma pasta que essa conferência não vê: ela também precisa do drop-in.
+
 Edite `/etc/perfectutilitares-backup.conf` para mudar retenção. Para uma segunda
 cópia, configure um remote do rclone fora do repositório e preencha apenas
 `BACKUP_RCLONE_REMOTE`. Use um destino externo com acesso restrito e criptografia,
@@ -35,9 +55,10 @@ executa a restauração do dump em um banco temporário. Consulte as unidades
 
 Retenção local: no servidor de produção a política do repositório ServerOps
 (`server-backup-retention.py`, ativa desde 30/10/2026, timer a cada cinco minutos)
-mantém no máximo **dois** snapshots diários concluídos. Ela prevalece sobre
-`BACKUP_DAILY_KEEP_DAYS` e `BACKUP_MAX_AGE_DAYS`, que só descrevem a rotação do
-próprio script de backup. Por isso restam poucos snapshots locais mesmo com 14
+mantém no máximo **dois** snapshots diários concluídos. O script de backup
+chama essa política quando ela está instalada; `BACKUP_DAILY_KEEP_DAYS` e
+`BACKUP_MAX_AGE_DAYS` só valem onde ela não existe (ou com `BACKUP_ROOT`
+diferente do padrão). Por isso restam poucos snapshots locais mesmo com 14
 dias configurados; não é perda por falta de disco. A cópia off-site em GitHub
 Releases tem retenção própria. Para conferir sem alterar nada:
 
@@ -62,8 +83,30 @@ banco temporário e remove os temporários ao terminar.
 sudo /usr/local/sbin/perfectutilitares-backup-verify --remote latest
 ```
 
+## Instalar ou atualizar os scripts do host
+
+Primeiro compare, sem alterar nada (saída 1 quando há diferença):
+
+```sh
+sudo sh web/ops/install-server-protection.sh --check
+```
+
+`DIFERENTE` indica um arquivo do servidor que será substituído. Confira se a
+diferença não é um ajuste feito direto no servidor que ainda precisa entrar no
+repositório. Depois instale com `sudo sh web/ops/install-server-protection.sh`.
+Cada arquivo substituído é copiado antes para
+`/var/backups/perfectutilitares-server-protection/<data>/`. As configurações em
+`/etc` existentes não são tocadas; o sysctl do host pertence ao repositório
+ServerOps e só é criado quando falta. Após instalar, rode um backup
+(`sudo systemctl start perfectutilitares-backup.service`) e a verificação
+(`sudo systemctl start perfectutilitares-backup-verify.service`) e confira o
+journal.
+
 ## Limpeza após validação e rebuild
 
+A unidade e o timer `perfectutilitares-completed-release-cleanup` pertencem ao
+repositório ServerOps (executam `release-paths-cleanup.py`, que vive lá);
+este repositório não mantém cópia.
 `perfectutilitares-completed-release-cleanup.timer` reconcilia a cada dois
 minutos os comprovantes de qualidade e marcadores terminais dos releases
 gerenciados. A rotina usa a mesma trava de builds e implantações. Se a

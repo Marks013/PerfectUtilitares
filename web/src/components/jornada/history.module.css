@@ -4,7 +4,12 @@
   min-width: 0;
   border: 1px solid var(--app-border-strong);
   border-radius: var(--app-radius-md);
-  background: var(--app-card);
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 2.2vw, 1.4rem);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--app-card) 86%, transparent), color-mix(in srgb, var(--app-card) 72%, transparent)),
+    radial-gradient(circle at 10% 0, color-mix(in srgb, var(--app-coral) 10%, transparent), transparent 34%);
 }
 
 .historyPanelHeader,
@@ -17,6 +22,9 @@
 
 .historyPanelHeader {
   gap: 0.9rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
 }
 
 .pdfEditor h3 {
@@ -61,29 +69,6 @@
 .historySummary button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--app-teal) 42%, transparent);
   color: var(--app-teal);
-}
-
-.historyPanel {
-  display: grid;
-  gap: 1rem;
-  padding: clamp(1rem, 2.2vw, 1.4rem);
-  background:
-  linear-gradient(
-  180deg,
-  color-mix(in srgb, var(--app-card) 86%, transparent),
-  color-mix(in srgb, var(--app-card) 72%, transparent)
-  ),
-  radial-gradient(
-  circle at 10% 0,
-  color-mix(in srgb, var(--app-coral) 10%, transparent),
-  transparent 34%
-  );
-}
-
-.historyPanelHeader {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  align-items: center;
 }
 
 .historySummary {
@@ -139,8 +124,8 @@
 .pdfPerson {
   display: grid;
   grid-template-columns:
-  minmax(0, 1.2fr) minmax(8rem, 0.55fr) minmax(9rem, 0.65fr)
-  auto;
+    minmax(0, 1.2fr) minmax(8rem, 0.55fr) minmax(9rem, 0.65fr)
+    auto;
   gap: 0.55rem;
   align-items: end;
 }
@@ -182,8 +167,8 @@
   border-bottom: 1px solid color-mix(in srgb, var(--app-fg) 8%, transparent);
   color: var(--app-muted);
   transition:
-  background-color 180ms ease,
-  border-color 180ms ease;
+    background-color 180ms ease,
+    border-color 180ms ease;
 }
 
 .historyItem:last-child {
@@ -298,6 +283,7 @@
 @media (max-width: 540px) {
   .historyPagination,
   .pdfEditorCardHead {
-    align-items: stretch; flex-direction: column;
+    align-items: stretch;
+    flex-direction: column;
   }
 }

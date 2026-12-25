@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from ortools.sat.python import cp_model
 
+import shift_rules
 import solver
 from hints import balanced_rest_hints
 from optimization import ImprovementContext, Snapshot, improve
@@ -44,7 +45,7 @@ class SundayRecoveryTests(unittest.TestCase):
 
         # Exercise refinement from this deliberately poor incumbent. Initial
         # seed recovery has separate unmocked production regressions.
-        with patch('solver._empty_estimated_seed_sectors', return_value=set()), \
+        with patch('seed_hints._empty_estimated_seed_sectors', return_value=set()), \
                 patch('solver.improve', side_effect=recover):
             result = solver.solve(data)
         self.assertIn(result['status'], ('FEASIBLE', 'OPTIMAL'))
@@ -66,7 +67,7 @@ class SundayRecoveryTests(unittest.TestCase):
         choices = {('p0', day): {'a-first': 1, 'day': 1} for day in days}
         proposed = balanced_rest_hints(data['employees'], days, {'p0': days}, baseline,
                                       choices, metrics, {**data['policy'], '_restRulesVersion': 2},
-                                      solver.instant, solver.sunday_limit, preserve_work_people={'p0'})
+                                      shift_rules.instant, shift_rules.sunday_limit, preserve_work_people={'p0'})
         self.assertIn('p0', proposed)
         self.assertEqual(proposed['p0'][days[-1]]['kind'], 'WORK')
         for day, entry in proposed['p0'].items():

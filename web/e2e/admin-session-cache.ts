@@ -9,9 +9,14 @@ type Cookies = Awaited<ReturnType<BrowserContext["cookies"]>>;
 const lifetimeMs = 60 * 60_000;
 const sessions = new Map<string, { savedAt: number; cookies: Cookies }>();
 const sessionCookie = z.object({
-  name: z.string().regex(/^(?:__Secure-)?authjs\.session-token(?:\.\d+)?$/), value: z.string().min(1),
-  domain: z.string().min(1), path: z.literal("/"), expires: z.number(),
-  httpOnly: z.literal(true), secure: z.boolean(), sameSite: z.enum(["Strict", "Lax", "None"]),
+  name: z.string().regex(/^(?:__Secure-)?authjs\.session-token(?:\.\d+)?$/),
+  value: z.string().min(1),
+  domain: z.string().min(1),
+  path: z.literal("/"),
+  expires: z.number(),
+  httpOnly: z.literal(true),
+  secure: z.boolean(),
+  sameSite: z.enum(["Strict", "Lax", "None"]),
 });
 const cachedSession = z.strictObject({ savedAt: z.number(), cookies: z.array(sessionCookie).min(1) });
 
@@ -30,8 +35,7 @@ function directory(key: string): string | undefined {
 
 function fresh(session: { savedAt: number; cookies: Cookies }): boolean {
   const now = Date.now();
-  return session.savedAt <= now && now - session.savedAt < lifetimeMs
-    && session.cookies.every(cookie => cookie.expires === -1 || cookie.expires * 1000 > now);
+  return session.savedAt <= now && now - session.savedAt < lifetimeMs && session.cookies.every(cookie => cookie.expires === -1 || cookie.expires * 1000 > now);
 }
 
 export function loadAdminCookies(key: string): Cookies | undefined {
@@ -40,21 +44,31 @@ export function loadAdminCookies(key: string): Cookies | undefined {
   const folder = directory(key);
   if (!folder) return undefined;
   let fd: number;
-  try { fd = openSync(join(folder, "session.json"), constants.O_RDONLY | constants.O_NOFOLLOW); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+  try {
+    fd = openSync(join(folder, "session.json"), constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0 || stat.size > 64 * 1024) {
       throw new Error("Administrative session cache file is not private or exceeds its bound.");
     }
     let value: unknown;
-    try { value = JSON.parse(readFileSync(fd, "utf8")); }
-    catch (error) { if (error instanceof SyntaxError) return undefined; throw error; }
+    try {
+      value = JSON.parse(readFileSync(fd, "utf8"));
+    } catch (error) {
+      if (error instanceof SyntaxError) return undefined;
+      throw error;
+    }
     const parsed = cachedSession.safeParse(value);
     if (!parsed.success || !fresh(parsed.data)) return undefined;
     sessions.set(key, parsed.data);
     return parsed.data.cookies;
-  } finally { closeSync(fd); }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function storeAdminCookies(key: string, cookies: Cookies): void {
@@ -67,13 +81,18 @@ export function storeAdminCookies(key: string, cookies: Cookies): void {
   try {
     writeFileSync(temporary, JSON.stringify(session), { mode: 0o600, flag: "wx" });
     renameSync(temporary, join(folder, "session.json"));
-  } finally { if (existsSync(temporary)) unlinkSync(temporary); }
+  } finally {
+    if (existsSync(temporary)) unlinkSync(temporary);
+  }
 }
 
 export function discardAdminCookies(key: string): void {
   sessions.delete(key);
   const folder = directory(key);
   if (!folder) return;
-  try { unlinkSync(join(folder, "session.json")); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  try {
+    unlinkSync(join(folder, "session.json"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 }

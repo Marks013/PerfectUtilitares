@@ -1,6 +1,6 @@
 import { Mail, MessageCircleQuestion } from "lucide-react";
 import type { Metadata } from "next";
-import { LegalPage } from "@/components/legal-page";
+import { LegalPage } from "@/components/site/legal-page";
 import { buildPublicMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = buildPublicMetadata({

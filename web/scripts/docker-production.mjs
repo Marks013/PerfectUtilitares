@@ -46,14 +46,17 @@ function run(command, args, options = {}) {
  * Roda depois que o deploy já está saudável, então nunca derruba o comando: toda falha
  * vira aviso visível no log com o comando para repetir o registro à mão.
  */
-export function recordRetention(revision, {
-  environment = process.env,
-  report = console.warn,
-  spawn = spawnSync,
-  scriptExists = () => existsSync(retentionScript),
-  readLink = readlinkSync,
-  uid = () => process.getuid?.(),
-} = {}) {
+export function recordRetention(
+  revision,
+  {
+    environment = process.env,
+    report = console.warn,
+    spawn = spawnSync,
+    scriptExists = () => existsSync(retentionScript),
+    readLink = readlinkSync,
+    uid = () => process.getuid?.(),
+  } = {},
+) {
   const manual = `Repita sob o lock de operações: python3 -I -B ${retentionScript} --record-only ${revision}`;
   if (environment.PERFECTUTILITARES_RETENTION_RECORDED_BY_WRAPPER === "1") return "wrapper";
   if (!scriptExists()) {
@@ -67,8 +70,10 @@ export function recordRetention(revision, {
     // Sem o descritor, a retenção recusaria o registro.
   }
   if (lock !== operationsLock || uid() !== 0) {
-    report(`Aviso: o registro da retenção exige root com a trava de operações no descritor ${operationsLockDescriptor} ` +
-      `(use perfectutilitares-recorded-deploy). ${manual}`);
+    report(
+      `Aviso: o registro da retenção exige root com a trava de operações no descritor ${operationsLockDescriptor} ` +
+        `(use perfectutilitares-recorded-deploy). ${manual}`,
+    );
     return "unlocked";
   }
   const stdio = ["ignore", "inherit", "inherit", ...Array(operationsLockDescriptor - 3).fill("ignore"), operationsLockDescriptor];
@@ -90,18 +95,17 @@ export function assertRunningRevision(service, revision, env, execute = run, ima
     "docker",
     [
       "inspect",
-      "--type", "container",
-      "--format", '{{.State.Running}} {{index .Config.Labels "org.opencontainers.image.revision"}}' +
-        (imageId ? " {{.Image}}" : ""),
+      "--type",
+      "container",
+      "--format",
+      '{{.State.Running}} {{index .Config.Labels "org.opencontainers.image.revision"}}' + (imageId ? " {{.Image}}" : ""),
       ...ids,
     ],
     { env, capture: true },
   ).split(/\r?\n/);
   const expected = `true ${revision}${imageId ? ` ${imageId}` : ""}`;
-  if (states.length !== ids.length || states.some((state) => state !== expected)) {
-    throw new Error(
-      `Nem todos os contêineres de ${service} estão ativos na revisão ${revision}.`,
-    );
+  if (states.length !== ids.length || states.some(state => state !== expected)) {
+    throw new Error(`Nem todos os contêineres de ${service} estão ativos na revisão ${revision}.`);
   }
 }
 
@@ -125,10 +129,12 @@ function releaseEnvironment(environment, revision, execute) {
 }
 
 function composeConfiguration(env, execute) {
-  const json = execute("docker", ["compose", "config", "--no-env-resolution", "--format", "json"],
-    { env, capture: true, redactOutput: true });
-  try { return JSON.parse(json); }
-  catch { throw new Error("Não foi possível validar a configuração do Docker Compose."); }
+  const json = execute("docker", ["compose", "config", "--no-env-resolution", "--format", "json"], { env, capture: true, redactOutput: true });
+  try {
+    return JSON.parse(json);
+  } catch {
+    throw new Error("Não foi possível validar a configuração do Docker Compose.");
+  }
 }
 
 const empty = value => !value || Object.keys(value).length === 0;
@@ -140,19 +146,34 @@ function validateProcessorComposition(config) {
   const socket = service?.volumes?.find(volume => volume.target === "/run/pdf-processor");
   const workerSocket = worker?.volumes?.find(volume => volume.target === "/run/pdf-processor");
   const socketVolume = config.volumes?.["pdf-processor-socket"];
-  if (!service || service.network_mode !== "none" || service.read_only !== true || service.privileged
-    || !service.cap_drop?.includes("ALL") || !empty(service.cap_add)
-    || !service.security_opt?.includes("no-new-privileges:true")
-    || !empty(service.env_file) || !empty(service.secrets) || !empty(service.ports)
-    || !empty(service.volumes_from) || !empty(service.configs) || !empty(service.devices)
-    || Object.keys(service.environment ?? {}).some(name => credentialName.test(name))
-    || service.image !== worker?.image
-    || socket?.type !== "volume" || socket.source !== "pdf-processor-socket" || !socket.volume?.nocopy
-    || socketVolume?.external || socketVolume?.driver !== "local" || socketVolume.driver_opts?.type !== "tmpfs"
-    || socketVolume.driver_opts?.device !== "tmpfs"
-    || workerSocket?.source !== socket.source || workerSocket.read_only !== true
-    || service.environment?.PDF_PROCESSOR_SOCKET !== "/run/pdf-processor/process.sock"
-    || worker.environment?.PDF_PROCESSOR_SOCKET !== service.environment.PDF_PROCESSOR_SOCKET) {
+  if (
+    !service ||
+    service.network_mode !== "none" ||
+    service.read_only !== true ||
+    service.privileged ||
+    !service.cap_drop?.includes("ALL") ||
+    !empty(service.cap_add) ||
+    !service.security_opt?.includes("no-new-privileges:true") ||
+    !empty(service.env_file) ||
+    !empty(service.secrets) ||
+    !empty(service.ports) ||
+    !empty(service.volumes_from) ||
+    !empty(service.configs) ||
+    !empty(service.devices) ||
+    Object.keys(service.environment ?? {}).some(name => credentialName.test(name)) ||
+    service.image !== worker?.image ||
+    socket?.type !== "volume" ||
+    socket.source !== "pdf-processor-socket" ||
+    !socket.volume?.nocopy ||
+    socketVolume?.external ||
+    socketVolume?.driver !== "local" ||
+    socketVolume.driver_opts?.type !== "tmpfs" ||
+    socketVolume.driver_opts?.device !== "tmpfs" ||
+    workerSocket?.source !== socket.source ||
+    workerSocket.read_only !== true ||
+    service.environment?.PDF_PROCESSOR_SOCKET !== "/run/pdf-processor/process.sock" ||
+    worker.environment?.PDF_PROCESSOR_SOCKET !== service.environment.PDF_PROCESSOR_SOCKET
+  ) {
     throw new Error("Composição do processador de PDF insegura ou incompleta: ele não pode receber credenciais nem rede.");
   }
 }
@@ -163,19 +184,40 @@ function validateOfficeComposition(config, env) {
   const socket = service?.volumes?.[0];
   const processorSocket = processor?.volumes?.find(volume => volume.target === "/run/pdf-office");
   const socketVolume = config.volumes?.["pdf-office-socket"];
-  if (!service || service.network_mode !== "none" || service.read_only !== true || service.pull_policy !== "never"
-    || service.user !== "1001:1001" || !service.cap_drop?.includes("ALL") || !empty(service.cap_add)
-    || !service.security_opt?.includes("no-new-privileges:true") || service.privileged
-    || !empty(service.env_file) || !empty(service.environment) || !empty(service.secrets)
-    || !empty(service.ports) || !empty(service.volumes_from) || !empty(service.configs) || !empty(service.devices)
-    || service.volumes?.length !== 1 || socket?.type !== "volume" || socket.source !== "pdf-office-socket"
-    || socket.target !== "/run/pdf-office" || socket.read_only || !socket.volume?.nocopy
-    || socketVolume?.external || socketVolume?.driver !== "local" || socketVolume.driver_opts?.type !== "tmpfs"
-    || socketVolume.driver_opts?.device !== "tmpfs"
-    || processorSocket?.type !== "volume" || processorSocket.source !== socket.source
-    || processorSocket.read_only !== true || !processorSocket.volume?.nocopy
-    || processor.environment?.PDF_OFFICE_SOCKET !== "/run/pdf-office/convert.sock"
-    || (env.PDF_OFFICE_RUNTIME_IMAGE && service.image !== env.PDF_OFFICE_RUNTIME_IMAGE)) {
+  if (
+    !service ||
+    service.network_mode !== "none" ||
+    service.read_only !== true ||
+    service.pull_policy !== "never" ||
+    service.user !== "1001:1001" ||
+    !service.cap_drop?.includes("ALL") ||
+    !empty(service.cap_add) ||
+    !service.security_opt?.includes("no-new-privileges:true") ||
+    service.privileged ||
+    !empty(service.env_file) ||
+    !empty(service.environment) ||
+    !empty(service.secrets) ||
+    !empty(service.ports) ||
+    !empty(service.volumes_from) ||
+    !empty(service.configs) ||
+    !empty(service.devices) ||
+    service.volumes?.length !== 1 ||
+    socket?.type !== "volume" ||
+    socket.source !== "pdf-office-socket" ||
+    socket.target !== "/run/pdf-office" ||
+    socket.read_only ||
+    !socket.volume?.nocopy ||
+    socketVolume?.external ||
+    socketVolume?.driver !== "local" ||
+    socketVolume.driver_opts?.type !== "tmpfs" ||
+    socketVolume.driver_opts?.device !== "tmpfs" ||
+    processorSocket?.type !== "volume" ||
+    processorSocket.source !== socket.source ||
+    processorSocket.read_only !== true ||
+    !processorSocket.volume?.nocopy ||
+    processor.environment?.PDF_OFFICE_SOCKET !== "/run/pdf-office/convert.sock" ||
+    (env.PDF_OFFICE_RUNTIME_IMAGE && service.image !== env.PDF_OFFICE_RUNTIME_IMAGE)
+  ) {
     throw new Error("Composição Office insegura ou incompleta: o sandbox deve usar apenas o socket em volume temporário privado.");
   }
 }
@@ -185,18 +227,21 @@ function builtName(service) {
 }
 
 function builtImageIds(services, config, revision, env, execute) {
-  return Object.fromEntries(services.map(service => {
-    const image = config.services?.[service]?.image;
-    if (!image) throw new Error(`A composição não identificou a imagem de ${service}.`);
-    const state = execute("docker", [
-      "image", "inspect", image, "--format", '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}',
-    ], { env, capture: true });
-    const [id, builtRevision] = state.split(" ");
-    if (!imageIdPattern.test(id) || builtRevision !== revision) {
-      throw new Error(`A imagem de ${service} não corresponde à revisão ${revision}.`);
-    }
-    return [service, id];
-  }));
+  return Object.fromEntries(
+    services.map(service => {
+      const image = config.services?.[service]?.image;
+      if (!image) throw new Error(`A composição não identificou a imagem de ${service}.`);
+      const state = execute("docker", ["image", "inspect", image, "--format", '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}'], {
+        env,
+        capture: true,
+      });
+      const [id, builtRevision] = state.split(" ");
+      if (!imageIdPattern.test(id) || builtRevision !== revision) {
+        throw new Error(`A imagem de ${service} não corresponde à revisão ${revision}.`);
+      }
+      return [service, id];
+    }),
+  );
 }
 
 function pinReleaseImages(images, env, execute) {
@@ -217,12 +262,20 @@ function pinReleaseImages(images, env, execute) {
 }
 
 function assertMigratorImage(revision, image, env, execute) {
-  const ids = execute("docker", ["compose", "ps", "--all", "--quiet", "migrate"], { env, capture: true })
-    .split(/\r?\n/).filter(Boolean);
+  const ids = execute("docker", ["compose", "ps", "--all", "--quiet", "migrate"], { env, capture: true }).split(/\r?\n/).filter(Boolean);
   if (ids.length !== 1) throw new Error("O release precisa de exatamente um contêiner de migração.");
-  const state = execute("docker", ["inspect", "--type", "container", "--format",
-    '{{.State.Status}} {{.State.ExitCode}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.Image}}', ids[0],
-  ], { env, capture: true });
+  const state = execute(
+    "docker",
+    [
+      "inspect",
+      "--type",
+      "container",
+      "--format",
+      '{{.State.Status}} {{.State.ExitCode}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.Image}}',
+      ids[0],
+    ],
+    { env, capture: true },
+  );
   if (state !== `exited 0 ${revision} ${image}`) {
     throw new Error("O contêiner de migração não concluiu com a imagem aprovada.");
   }
@@ -231,11 +284,18 @@ function assertMigratorImage(revision, image, env, execute) {
 function healthyOffice(env, execute) {
   const ids = runningContainers(officeService, env, execute);
   if (ids.length !== 1) throw new Error("O conversor Office precisa estar ativo; a primeira ativação exige o fluxo normal.");
-  const [running, health, revision, image] = execute("docker", [
-    "inspect", "--type", "container", "--format",
-    '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.Image}}',
-    ids[0],
-  ], { env, capture: true }).split(" ");
+  const [running, health, revision, image] = execute(
+    "docker",
+    [
+      "inspect",
+      "--type",
+      "container",
+      "--format",
+      '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.Image}}',
+      ids[0],
+    ],
+    { env, capture: true },
+  ).split(" ");
   if (running !== "true" || health !== "healthy" || !revisionPattern.test(revision) || !imageIdPattern.test(image)) {
     throw new Error("O conversor Office não está saudável ou não tem imagem e revisão verificáveis.");
   }
@@ -243,9 +303,7 @@ function healthyOffice(env, execute) {
 }
 
 function assertImageIdentity(reference, expected, env, execute) {
-  const actual = execute("docker", [
-    "image", "inspect", reference, "--format", "{{.Id}}",
-  ], { env, capture: true });
+  const actual = execute("docker", ["image", "inspect", reference, "--format", "{{.Id}}"], { env, capture: true });
   if (actual !== expected) throw new Error("Uma imagem de produção não tem o ID aprovado.");
 }
 
@@ -254,8 +312,10 @@ function verifiedLocalDatabase(image, env, execute) {
   if (ids.length !== 1) {
     throw new Error("A imagem local do PostgreSQL exige exatamente um banco existente em execução.");
   }
-  const state = execute("docker", ["inspect", "--type", "container", "--format",
-    '{{.State.Health.Status}} {{.Image}} {{.State.StartedAt}}', ids[0]], { env, capture: true });
+  const state = execute("docker", ["inspect", "--type", "container", "--format", "{{.State.Health.Status}} {{.Image}} {{.State.StartedAt}}", ids[0]], {
+    env,
+    capture: true,
+  });
   const [health, runningImage, startedAt] = state.split(" ");
   if (health !== "healthy" || runningImage !== image || !startedAt || !Number.isFinite(Date.parse(startedAt))) {
     throw new Error("O PostgreSQL em execução não corresponde à imagem local saudável da composição.");
@@ -306,9 +366,10 @@ export function releaseProduction(mode, { execute = run, environment = process.e
       throw new Error("A composição exige uma imagem PostgreSQL fixada por digest ou o ID local do banco em execução.");
     }
   }
-  const office = execute("docker", ["image", "inspect", imageId, "--format",
-    '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}',
-  ], { env, capture: true });
+  const office = execute("docker", ["image", "inspect", imageId, "--format", '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}'], {
+    env,
+    capture: true,
+  });
   if (office !== `${imageId} ${revision}`) throw new Error("A imagem Office aprovada não pertence à revisão do release.");
   verifySource();
   execute("docker", ["compose", "build", ...buildServices], { env });
@@ -325,8 +386,9 @@ export function releaseProduction(mode, { execute = run, environment = process.e
     }
     if (localDatabase) {
       assertSameDatabase();
-      execute("docker", ["compose", "up", "--no-deps", "--no-build", "--pull", "never",
-        "--force-recreate", "--exit-code-from", "migrate", "migrate"], { env: pinned });
+      execute("docker", ["compose", "up", "--no-deps", "--no-build", "--pull", "never", "--force-recreate", "--exit-code-from", "migrate", "migrate"], {
+        env: pinned,
+      });
       assertMigratorImage(revision, images.migrate, pinned, execute);
       assertSameDatabase();
       verifySource();
@@ -344,8 +406,23 @@ export function releaseProduction(mode, { execute = run, environment = process.e
     };
     checkOffice();
     verifySource();
-    execute("docker", ["compose", "up", "-d", ...(localDatabase ? ["--no-deps"] : []),
-      "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
+    execute(
+      "docker",
+      [
+        "compose",
+        "up",
+        "-d",
+        ...(localDatabase ? ["--no-deps"] : []),
+        "--no-build",
+        "--pull",
+        "never",
+        "--wait",
+        "--wait-timeout",
+        "180",
+        ...applicationServices,
+      ],
+      { env: pinned },
+    );
     for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[builtName(service)]);
     assertMigratorImage(revision, images.migrate, pinned, execute);
     if (localDatabase) assertSameDatabase();
@@ -388,8 +465,7 @@ export function runStandaloneBuild({
   withLock = withQualityLock,
 } = {}) {
   const [name, source, web, ...extra] = relative(releasesRoot, cwd).split(sep);
-  if (platform !== "linux" || !/^[A-Za-z0-9_.-]+$/.test(name) || name === ".."
-    || source !== "source" || web !== "web" || extra.length) {
+  if (platform !== "linux" || !/^[A-Za-z0-9_.-]+$/.test(name) || name === ".." || source !== "source" || web !== "web" || extra.length) {
     build();
     return;
   }
@@ -425,15 +501,15 @@ export function runStandaloneBuild({
 }
 
 function runningContainers(service, env, execute) {
-  return execute("docker", ["compose", "ps", "--quiet", "--status", "running", service], { env, capture: true })
-    .split(/\r?\n/).filter(Boolean);
+  return execute("docker", ["compose", "ps", "--quiet", "--status", "running", service], { env, capture: true }).split(/\r?\n/).filter(Boolean);
 }
 
 function runningAppRevision(env, execute, ids = runningContainers("app", env, execute)) {
   if (!ids.length) throw new Error("A implantação emergencial exige o app de produção em execução.");
-  const revisions = execute("docker", [
-    "inspect", "--type", "container", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', ...ids,
-  ], { env, capture: true }).split(/\r?\n/);
+  const revisions = execute("docker", ["inspect", "--type", "container", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', ...ids], {
+    env,
+    capture: true,
+  }).split(/\r?\n/);
   if (revisions.length !== ids.length || !revisionPattern.test(revisions[0]) || revisions.some(sha => sha !== revisions[0])) {
     throw new Error("A implantação emergencial exige uma revisão inequívoca do app em execução.");
   }
@@ -442,9 +518,13 @@ function runningAppRevision(env, execute, ids = runningContainers("app", env, ex
 
 function healthyDatabase(env, execute) {
   const ids = runningContainers("db", env, execute);
-  if (ids.length !== 1 || execute("docker", [
-    "inspect", "--type", "container", "--format", "{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", ids[0],
-  ], { env, capture: true }) !== "true healthy") {
+  if (
+    ids.length !== 1 ||
+    execute("docker", ["inspect", "--type", "container", "--format", "{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", ids[0]], {
+      env,
+      capture: true,
+    }) !== "true healthy"
+  ) {
     throw new Error("A implantação emergencial exige exatamente um banco de produção saudável.");
   }
   return ids[0];
@@ -469,9 +549,11 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   } catch (cause) {
     throw new Error("A revisão em execução deve existir no checkout e ser ancestral da revisão emergencial.", { cause });
   }
-  const databaseChanges = execute("git", [
-    "diff", "--name-only", "--no-ext-diff", deployed, revision, "--", ":(top)web/prisma", ":(top)web/prisma7.config.ts",
-  ], { capture: true });
+  const databaseChanges = execute(
+    "git",
+    ["diff", "--name-only", "--no-ext-diff", deployed, revision, "--", ":(top)web/prisma", ":(top)web/prisma7.config.ts"],
+    { capture: true },
+  );
   if (databaseChanges) throw new Error("A implantação emergencial não aceita mudanças em Prisma; use o fluxo normal de migração.");
   const office = healthyOffice(env, execute);
   try {
@@ -479,10 +561,21 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   } catch (cause) {
     throw new Error("A revisão do conversor Office precisa ser ancestral da candidata emergencial.", { cause });
   }
-  const officeChanges = execute("git", [
-    "diff", "--name-only", "--no-ext-diff", office.revision, revision, "--",
-    ":(top)web/ops/pdf-office-sandbox", ":(top)web/docker-compose.yml", ":(top)web/src/lib/pdf/office-sandbox-client.ts",
-  ], { capture: true });
+  const officeChanges = execute(
+    "git",
+    [
+      "diff",
+      "--name-only",
+      "--no-ext-diff",
+      office.revision,
+      revision,
+      "--",
+      ":(top)web/ops/pdf-office-sandbox",
+      ":(top)web/docker-compose.yml",
+      ":(top)web/src/lib/pdf/office-sandbox-client.ts",
+    ],
+    { capture: true },
+  );
   if (officeChanges) throw new Error("A implantação emergencial não pode alterar o conversor isolado ou sua composição; use o fluxo normal.");
   const verifyOffice = () => {
     const current = healthyOffice(env, execute);
@@ -501,7 +594,9 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   }
   verifyOffice();
   assertCleanRevision(revision, execute);
-  execute("docker", ["compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
+  execute("docker", ["compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...applicationServices], {
+    env: pinned,
+  });
   for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[builtName(service)]);
   if (healthyDatabase(pinned, execute) !== database) throw new Error("O contêiner do banco mudou durante a implantação emergencial.");
   verifyOffice();

@@ -3,6 +3,7 @@
 import { Field, controlClass } from "../controls";
 import navigationStyles from "./step-navigation.module.css";
 import type { Area } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function StepNavigation({
   steps,
@@ -29,7 +30,8 @@ export function StepNavigation({
                   ? item.id
                   : undefined;
             return (
-              <button
+              <Button
+                variant="plain"
                 key={item.id}
                 type="button"
                 aria-current={selectedArea === item.id ? "step" : undefined}
@@ -38,7 +40,7 @@ export function StepNavigation({
                 onClick={() => selectArea(item.id)}
               >
                 {item.label}
-              </button>
+              </Button>
             );
           })}
         </nav>

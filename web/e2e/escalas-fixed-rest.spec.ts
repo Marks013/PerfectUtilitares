@@ -10,8 +10,17 @@ test("two personal fixed-rest controls save independently and retain disabled we
   await loginAsAdmin(page);
   const input = newInput(`E2E-REST-${Date.now().toString(36)}`, "Folgas sintéticas", "2026-12", 42);
   input.generationMode = "REST_ONLY";
-  input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "synthetic-person", registration: "S-1",
-    name: "Pessoa sintética de folgas", sector: "Loja", role: "Função", activeFrom: "2020-01-01" }];
+  input.employees = [
+    {
+      ...newEmployee(42, input.shifts[0].id),
+      id: "synthetic-person",
+      registration: "S-1",
+      name: "Pessoa sintética de folgas",
+      sector: "Loja",
+      role: "Função",
+      activeFrom: "2020-01-01",
+    },
+  ];
   const headers = { origin: new URL(page.url()).origin };
   const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201);
@@ -25,8 +34,12 @@ test("two personal fixed-rest controls save independently and retain disabled we
     await expect(page.getByRole("heading", { name: "Editar colaborador", exact: true })).toBeVisible();
   }
   async function saveEditor() {
-    const saved = page.waitForResponse(response => response.request().method() === "POST"
-      && new URL(response.url()).pathname === "/api/escalas/rascunho" && response.request().postDataJSON()?.action === "SAVE");
+    const saved = page.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/escalas/rascunho" &&
+        response.request().postDataJSON()?.action === "SAVE",
+    );
     await page.getByRole("button", { name: "Aplicar cadastro à proposta", exact: true }).click();
     expect((await saved).status()).toBe(200);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
@@ -59,9 +72,14 @@ test("two personal fixed-rest controls save independently and retain disabled we
     await expect(secondRest.locator('option[value="2"]')).toBeEnabled();
     await secondRest.selectOption("6");
     let saved = await saveEditor();
-    expect(saved.input.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [6], fixedRestSlots: [
-      { enabled: false, weekday: 2 }, { enabled: true, weekday: 6 },
-    ] });
+    expect(saved.input.employees[0]).toMatchObject({
+      offMode: "MIXED",
+      fixedOffDays: [6],
+      fixedRestSlots: [
+        { enabled: false, weekday: 2 },
+        { enabled: true, weekday: 6 },
+      ],
+    });
     await openEditor();
     await expect(firstRest).toHaveValue("variable");
     await expect(firstRest.locator('option[value="variable"]')).toHaveText("No rodízio · dia guardado (quarta-feira)");
@@ -76,9 +94,14 @@ test("two personal fixed-rest controls save independently and retain disabled we
     await expect(secondRest).toHaveValue("6");
     await secondRest.selectOption("variable");
     saved = await saveEditor();
-    expect(saved.input.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [2], fixedRestSlots: [
-      { enabled: true, weekday: 2 }, { enabled: false, weekday: 6 },
-    ] });
+    expect(saved.input.employees[0]).toMatchObject({
+      offMode: "MIXED",
+      fixedOffDays: [2],
+      fixedRestSlots: [
+        { enabled: true, weekday: 2 },
+        { enabled: false, weekday: 6 },
+      ],
+    });
     await openEditor();
     await expect(firstRest).toHaveValue("2");
     await expect(secondRest).toHaveValue("variable");
@@ -86,9 +109,14 @@ test("two personal fixed-rest controls save independently and retain disabled we
     await expect(firstRest.locator('option[value="6"]')).toBeEnabled();
     await firstRest.selectOption("variable");
     saved = await saveEditor();
-    expect(saved.input.employees[0]).toMatchObject({ offMode: "VARIABLE", fixedOffDays: [], fixedRestSlots: [
-      { enabled: false, weekday: 2 }, { enabled: false, weekday: 6 },
-    ] });
+    expect(saved.input.employees[0]).toMatchObject({
+      offMode: "VARIABLE",
+      fixedOffDays: [],
+      fixedRestSlots: [
+        { enabled: false, weekday: 2 },
+        { enabled: false, weekday: 6 },
+      ],
+    });
     expect(saved.input.assignments).toEqual([]);
     await openEditor();
     await expect(firstRest).toHaveValue("variable");
@@ -105,9 +133,17 @@ test("two personal fixed-rest controls save independently and retain disabled we
     if (response.status() !== 404) {
       expect(response.status()).toBe(200);
       const current: EscalaWorkspace = await response.json();
-      expect((await page.request.delete("/api/escalas", { headers, data: {
-        workspaceId: current.id, expectedRevision: current.revision,
-      } })).status()).toBe(200);
+      expect(
+        (
+          await page.request.delete("/api/escalas", {
+            headers,
+            data: {
+              workspaceId: current.id,
+              expectedRevision: current.revision,
+            },
+          })
+        ).status(),
+      ).toBe(200);
     }
   }
 });
@@ -117,8 +153,15 @@ test("batch actions change only the selected people and are saved", async ({ pag
   await loginAsAdmin(page);
   const input = newInput(`E2E-LOTE-${Date.now().toString(36)}`, "Lote sintético", "2026-12", 42);
   input.generationMode = "REST_ONLY";
-  input.employees = ["a", "b", "c"].map(id => ({ ...newEmployee(42, input.shifts[0].id), id, registration: `L-${id}`,
-    name: `Pessoa ${id} do lote`, sector: "Loja", role: "Função", activeFrom: "2020-01-01" }));
+  input.employees = ["a", "b", "c"].map(id => ({
+    ...newEmployee(42, input.shifts[0].id),
+    id,
+    registration: `L-${id}`,
+    name: `Pessoa ${id} do lote`,
+    sector: "Loja",
+    role: "Função",
+    activeFrom: "2020-01-01",
+  }));
   const headers = { origin: new URL(page.url()).origin };
   const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201);

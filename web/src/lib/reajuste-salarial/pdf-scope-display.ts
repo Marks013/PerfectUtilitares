@@ -8,7 +8,14 @@ export function salaryAdvanceScopeLabel(report: SalaryAdvanceReport) {
 }
 
 export function salaryAdvancePercentageLabel(report: SalaryAdvanceReport) {
-  return report.salaryScope === "drivers-forklift"
-    ? `Percentual próprio: ${report.driverPercentageHundredThousandths !== undefined ? formatPercentageHundredThousandths(report.driverPercentageHundredThousandths) : report.driverPercentageTenThousandths !== undefined ? formatPercentageHundredThousandths(report.driverPercentageTenThousandths * 10n) : "não informado"}`
-    : `Geral: ${formatPercentageHundredThousandths(report.percentageHundredThousandths ?? report.percentageBasisPoints * 1000n)} | Embalador a mão: ${formatPercentageHundredThousandths(report.packerPercentageHundredThousandths ?? (report.packerPercentageTenThousandths ?? 22655n) * 10n)}`;
+  if (report.salaryScope !== "drivers-forklift") {
+    return `Geral: ${formatPercentageHundredThousandths(report.percentageHundredThousandths ?? report.percentageBasisPoints * 1000n)} | Embalador a mão: ${formatPercentageHundredThousandths(report.packerPercentageHundredThousandths ?? (report.packerPercentageTenThousandths ?? 22655n) * 10n)}`;
+  }
+  const own =
+    report.driverPercentageHundredThousandths !== undefined
+      ? formatPercentageHundredThousandths(report.driverPercentageHundredThousandths)
+      : report.driverPercentageTenThousandths !== undefined
+        ? formatPercentageHundredThousandths(report.driverPercentageTenThousandths * 10n)
+        : "não informado";
+  return `Percentual próprio: ${own}`;
 }

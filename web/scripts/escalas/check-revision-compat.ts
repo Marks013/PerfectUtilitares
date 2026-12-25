@@ -27,15 +27,28 @@ try {
       .select("revision", "status", "input")
       .all();
     if (!rows.some(row => row.revision === workspace.revision)) {
-      failures.push({ workspaceId: workspace.id, branch: workspace.branchCode, month: workspace.startDate, revision: workspace.revision,
-        status: workspace.status, problems: ["revisão atual não encontrada"] });
+      failures.push({
+        workspaceId: workspace.id,
+        branch: workspace.branchCode,
+        month: workspace.startDate,
+        revision: workspace.revision,
+        status: workspace.status,
+        problems: ["revisão atual não encontrada"],
+      });
     }
     for (const row of rows) {
       checked++;
       const parsed = escalaInputSchema.safeParse(row.input);
       if (parsed.success) continue;
       const problems = [...new Set(parsed.error.issues.map(issue => `${issue.path.join(".") || "(raiz)"}: ${issue.code}`))].slice(0, 10);
-      failures.push({ workspaceId: workspace.id, branch: workspace.branchCode, month: workspace.startDate, revision: row.revision, status: row.status, problems });
+      failures.push({
+        workspaceId: workspace.id,
+        branch: workspace.branchCode,
+        month: workspace.startDate,
+        revision: row.revision,
+        status: row.status,
+        problems,
+      });
     }
   }
   console.log(JSON.stringify({ workspaces: workspaces.length, revisionsChecked: checked, failing: failures.length, failures }, null, 2));

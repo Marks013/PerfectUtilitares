@@ -334,15 +334,7 @@
 }
 
 .colorSwatch[data-color="color"] {
-  background: conic-gradient(
-  from 40deg,
-  #ef4444,
-  #eab308,
-  #22c55e,
-  #0ea5e9,
-  #8b5cf6,
-  #ef4444
-  );
+  background: conic-gradient(from 40deg, #ef4444, #eab308, #22c55e, #0ea5e9, #8b5cf6, #ef4444);
 }
 
 .colorSwatch[data-color="grayscale"] {

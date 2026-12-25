@@ -6,10 +6,11 @@ import textStyles from "../styles/text.module.css";
 import { RosterCellAbsence } from "../absences/roster-cell-absence";
 import { HolidayWorkHours } from "../holidays/holiday-work-hours";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
+import { FIXED_WEEKEND_HOLIDAY_REST_MESSAGE, ignoresHolidayRestApproval } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { displayDate } from "../workspace/workspace-model";
 import { CellEditor, SwapEditor } from "./roster-editor";
 import type { RosterDay } from "./roster-model";
-import type { RosterProps } from "./roster-types";
+import type { RosterAbsences, RosterHolidays, RosterPermissions } from "./roster-types";
 import type { RosterHolidayWork } from "./use-roster-holiday-work";
 import { Button } from "@/components/ui/button";
 
@@ -17,73 +18,73 @@ import { Button } from "@/components/ui/button";
 export function RosterDayPanel({
   input,
   dates,
-  selected,
-  selectedEmployee,
-  selectedAssignment,
-  selectedHolidayRest,
-  selectedScheduleStart,
-  holidayWork: { holidayScope, setHolidayData, holidayEntry, selectedHolidayWork },
-  holidayEditorKey,
-  holidayHeading,
-  workspaceId,
-  revision,
-  disabled,
-  published,
-  workforceSyncRequired,
-  holidayHoursEditDisabled,
-  changeClosedHolidayRest,
-  canUnlock,
-  canSetFixedRest,
-  managedTeam,
-  canEditRosterDays,
-  dayEditReason,
-  swapDisabled,
-  dedicatedAbsences,
-  editAbsence,
-  administrative,
-  legacyAbsenceDays,
-  changeAbsence,
-  globalAbsenceChanged,
-  canSwapSelected,
-  openSchedule,
-  closeEditor,
-  apply,
-}: Pick<
-  RosterProps,
-  | "workspaceId"
-  | "revision"
-  | "disabled"
-  | "holidayHoursEditDisabled"
-  | "changeClosedHolidayRest"
-  | "canUnlock"
-  | "canSetFixedRest"
-  | "swapDisabled"
-  | "legacyAbsenceDays"
-  | "changeAbsence"
-> & {
+  selection: {
+    day: selected,
+    employee: selectedEmployee,
+    assignment: selectedAssignment,
+    holidayRest: selectedHolidayRest,
+    scheduleStart: selectedScheduleStart,
+    canSwap: canSwapSelected,
+  },
+  holiday: {
+    work: { holidayScope, recordHolidayEntry, holidayEntry, selectedHolidayWork },
+    editorKey: holidayEditorKey,
+    heading: holidayHeading,
+    workspaceId,
+    revision,
+    hoursEditDisabled: holidayHoursEditDisabled,
+    changeClosedRest: changeClosedHolidayRest,
+  },
+  permissions: {
+    disabled,
+    published,
+    workforceSyncRequired,
+    canUnlock,
+    canSetFixedRest,
+    managedTeam,
+    canEditRosterDays,
+    dayEditReason,
+    administrative,
+    swapDisabled,
+  },
+  absences: { dedicated: dedicatedAbsences, canEdit: editAbsence, legacyDays: legacyAbsenceDays, change: changeAbsence, onGlobalChanged: globalAbsenceChanged },
+  actions: { openSchedule, closeEditor, apply },
+}: {
   input: EscalaInput;
   dates: string[];
-  selected: RosterDay | null;
-  selectedEmployee: EscalaEmployee | undefined;
-  selectedAssignment: EscalaAssignment | undefined;
-  selectedHolidayRest: boolean | null;
-  selectedScheduleStart: string | undefined;
-  holidayWork: RosterHolidayWork;
-  holidayEditorKey: string;
-  holidayHeading: RefObject<HTMLHeadingElement | null>;
-  published: boolean;
-  workforceSyncRequired: boolean;
-  managedTeam: boolean;
-  canEditRosterDays: boolean;
-  dayEditReason: string | undefined;
-  dedicatedAbsences: boolean;
-  editAbsence: boolean;
-  administrative: boolean;
-  globalAbsenceChanged: ((message: string) => void) | undefined;
-  canSwapSelected: boolean;
-  openSchedule: (employee: EscalaEmployee, date: string) => void;
-  closeEditor: () => void;
-  apply: (next: EscalaInput) => void;
+  selection: {
+    day: RosterDay | null;
+    employee: EscalaEmployee | undefined;
+    assignment: EscalaAssignment | undefined;
+    holidayRest: boolean | null;
+    scheduleStart: string | undefined;
+    canSwap: boolean;
+  };
+  holiday: Pick<RosterHolidays, "workspaceId" | "revision" | "hoursEditDisabled" | "changeClosedRest"> & {
+    work: RosterHolidayWork;
+    editorKey: string;
+    heading: RefObject<HTMLHeadingElement | null>;
+  };
+  permissions: Pick<RosterPermissions, "canUnlock" | "canSetFixedRest"> & {
+    disabled: boolean;
+    published: boolean;
+    workforceSyncRequired: boolean;
+    managedTeam: boolean;
+    canEditRosterDays: boolean;
+    dayEditReason: string | undefined;
+    administrative: boolean;
+    swapDisabled: boolean | undefined;
+  };
+  absences: Pick<RosterAbsences, "legacyDays" | "change"> & {
+    dedicated: boolean;
+    canEdit: boolean;
+    onGlobalChanged: ((message: string) => void) | undefined;
+  };
+  actions: {
+    openSchedule: (employee: EscalaEmployee, date: string) => void;
+    closeEditor: () => void;
+    apply: (next: EscalaInput) => void;
+  };
 }) {
   return selected && selectedEmployee && workspaceId && revision && holidayEditorKey ? (
     <div className={`${panelClass} ${layoutStyles.stackSmall}`}>
@@ -93,9 +94,11 @@ export function RosterDayPanel({
       {selectedHolidayRest && (
         <div className={layoutStyles.stackSmall}>
           <p className={textStyles.muted}>
-            {selectedAssignment?.holidayRestApproved
-              ? "Folga aceita neste feriado para esta pessoa."
-              : "Você pode aceitar a folga neste feriado apenas para esta pessoa. A loja continua fechada e nenhuma hora trabalhada será lançada."}
+            {ignoresHolidayRestApproval(input, selected.date)
+              ? FIXED_WEEKEND_HOLIDAY_REST_MESSAGE
+              : selectedAssignment?.holidayRestApproved
+                ? "Folga aceita neste feriado para esta pessoa."
+                : "Você pode aceitar a folga neste feriado apenas para esta pessoa. A loja continua fechada e nenhuma hora trabalhada será lançada."}
           </p>
           {holidayEntry(selected.employeeId, selected.date) ? (
             <p role="status" className={textStyles.muted}>
@@ -108,15 +111,21 @@ export function RosterDayPanel({
               </p>
             )
           )}
-          <Button
-            type="button"
-            disabled={disabled || holidayHoursEditDisabled || workforceSyncRequired || Boolean(holidayEntry(selected.employeeId, selected.date))}
-            onClick={() =>
-              changeClosedHolidayRest?.({ employeeId: selected.employeeId, date: selected.date, approved: !selectedAssignment?.holidayRestApproved })
-            }
-          >
-            {selectedAssignment?.holidayRestApproved ? "Retirar exceção de folga" : "Aceitar folga neste feriado"}
-          </Button>
+          {(selectedAssignment?.holidayRestApproved || !ignoresHolidayRestApproval(input, selected.date)) && (
+            <Button
+              type="button"
+              disabled={disabled || holidayHoursEditDisabled || workforceSyncRequired || Boolean(holidayEntry(selected.employeeId, selected.date))}
+              onClick={() =>
+                changeClosedHolidayRest?.({
+                  employeeId: selected.employeeId,
+                  date: selected.date,
+                  approved: !selectedAssignment?.holidayRestApproved,
+                })
+              }
+            >
+              {selectedAssignment?.holidayRestApproved ? "Retirar exceção de folga" : "Aceitar folga neste feriado"}
+            </Button>
+          )}
         </div>
       )}
       {selectedHolidayWork &&
@@ -131,18 +140,7 @@ export function RosterDayPanel({
             revision={revision}
             employeeId={selected.employeeId}
             date={selected.date}
-            onSaved={entry => {
-              const key = holidayWorkKey(selected.employeeId, selected.date);
-              setHolidayData(previous => {
-                const current = previous?.scope === holidayScope ? previous : undefined;
-                const values = new Map(current?.values);
-                const saved = new Map(current?.saved);
-                saved.set(key, entry);
-                if (entry === null) values.delete(key);
-                else values.set(key, entry);
-                return { scope: holidayScope, values, saved, denied: current?.denied ?? new Set() };
-              });
-            }}
+            onSaved={entry => recordHolidayEntry(holidayWorkKey(selected.employeeId, selected.date), entry)}
           />
         ))}
       <Button type="button" onClick={closeEditor}>

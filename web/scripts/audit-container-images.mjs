@@ -3,8 +3,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const scanner =
-  "ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36";
+const scanner = "ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36";
 const defaultImages = ["web-app", "web-pdf-worker", "web-pdf-office-sandbox", "web-migrate", "web-escalas-solver"];
 // The families in use or under qualification for this project's pinned Trivy.
 const supportedFamilies = new Set(["alpine", "debian", "ubuntu", "wolfi", "chainguard"]);
@@ -14,11 +13,10 @@ const severities = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 // A component-only release may retain other images at an explicit Git revision.
 // Omitted revisions still require HEAD; never infer trust from an image's label.
 export function parseImageTargets(args, revision) {
-  return (args.length ? args : defaultImages).map((arg) => {
+  return (args.length ? args : defaultImages).map(arg => {
     const parts = arg.split("=");
     const [image, explicitRevision] = parts;
-    if (parts.length > 2 || !image || image.startsWith("-") || /\s/.test(image) ||
-      (parts.length === 2 && !/^[a-f0-9]{40}$/.test(explicitRevision))) {
+    if (parts.length > 2 || !image || image.startsWith("-") || /\s/.test(image) || (parts.length === 2 && !/^[a-f0-9]{40}$/.test(explicitRevision))) {
       throw new Error("Use imagem ou imagem=<hash Git completo de 40 caracteres>.");
     }
     return { image, revision: explicitRevision ?? revision };
@@ -27,14 +25,20 @@ export function parseImageTargets(args, revision) {
 
 export function validImageMetadata(labels, version, revision) {
   const required = ["title", "description", "source", "version", "revision", "created"];
-  if (!labels || required.some((key) => {
-    const value = labels["org.opencontainers.image." + key];
-    return typeof value !== "string" || value.trim() === "";
-  })) return false;
-  return labels["org.opencontainers.image.source"] === "https://github.com/Marks013/PerfectUtilitares" &&
+  if (
+    !labels ||
+    required.some(key => {
+      const value = labels["org.opencontainers.image." + key];
+      return typeof value !== "string" || value.trim() === "";
+    })
+  )
+    return false;
+  return (
+    labels["org.opencontainers.image.source"] === "https://github.com/Marks013/PerfectUtilitares" &&
     labels["org.opencontainers.image.version"] === version &&
     labels["org.opencontainers.image.revision"] === revision &&
-    Number.isFinite(Date.parse(labels["org.opencontainers.image.created"]));
+    Number.isFinite(Date.parse(labels["org.opencontainers.image.created"]))
+  );
 }
 
 export function summarizeImageScan(report, requireOffice = false) {
@@ -55,17 +59,26 @@ export function summarizeImageScan(report, requireOffice = false) {
 
 export function imageScanArgs(cacheDir, id) {
   return [
-    "run", "--rm",
-    "--volume", "/var/run/docker.sock:/var/run/docker.sock:ro",
-    "--volume", `${cacheDir}:/root/.cache/trivy`,
-    scanner, "image",
-    "--image-src", "docker",
-    "--scanners", "vuln",
+    "run",
+    "--rm",
+    "--volume",
+    "/var/run/docker.sock:/var/run/docker.sock:ro",
+    "--volume",
+    `${cacheDir}:/root/.cache/trivy`,
+    scanner,
+    "image",
+    "--image-src",
+    "docker",
+    "--scanners",
+    "vuln",
     // Return detections at every severity. The release policy is applied to the JSON.
-    "--exit-code", "0",
-    "--exit-on-eol", "1",
+    "--exit-code",
+    "0",
+    "--exit-on-eol",
+    "1",
     "--list-all-pkgs",
-    "--format", "json",
+    "--format",
+    "json",
     "--no-progress",
     id,
   ];
@@ -83,7 +96,6 @@ export function classifyFindings(findings) {
 }
 
 function main() {
-
   const packageVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
   const revisionResult = spawnSync("git", ["rev-parse", "HEAD"], {
     encoding: "utf8",
@@ -102,18 +114,12 @@ function main() {
     }
   }
 
-  const cacheDir = resolve(
-    process.env.TRIVY_CACHE_DIR ?? "../storage/trivy-cache",
-  );
+  const cacheDir = resolve(process.env.TRIVY_CACHE_DIR ?? "../storage/trivy-cache");
   mkdirSync(cacheDir, { recursive: true });
 
   let failed = false;
   for (const { image, revision } of targets) {
-    const inspect = spawnSync(
-      "docker",
-      ["image", "inspect", image, "--format", "{{.Id}}\n{{json .Config.Labels}}"],
-      { encoding: "utf8" },
-    );
+    const inspect = spawnSync("docker", ["image", "inspect", image, "--format", "{{.Id}}\n{{json .Config.Labels}}"], { encoding: "utf8" });
     if (inspect.error) throw inspect.error;
     if (inspect.status !== 0) {
       console.error(`Imagem indisponivel para auditoria OCI: ${image}`);
@@ -130,11 +136,7 @@ function main() {
     console.log(`OCI: ${image} -> ${revision.slice(0, 12)} @ ${labels["org.opencontainers.image.created"]}`);
 
     console.log(`\nAuditoria de vulnerabilidades: ${image} (${id})`);
-    const result = spawnSync(
-      "docker",
-      imageScanArgs(cacheDir, id),
-      { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-    );
+    const result = spawnSync("docker", imageScanArgs(cacheDir, id), { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     if (result.error) throw result.error;
     if (result.status !== 0) failed = true;
     try {

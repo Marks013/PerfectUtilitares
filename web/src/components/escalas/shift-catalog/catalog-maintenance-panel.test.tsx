@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { CatalogMaintenanceOperation, CatalogMaintenancePreview } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { EscalaAccessProvider } from "../access-context";
+import { renderWithQueries } from "../access-test-support";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { CatalogManagement } from "./catalog-management";
 import { CatalogScope } from "./use-catalog-task";
 import { Button } from "@/components/ui/button";
+import { Check } from "@/components/ui/field";
 
 const isButton = (type: unknown) => type === "button" || type === Button;
 
@@ -77,7 +79,8 @@ const panel = () => {
 function nodes(tree: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(tree)) return tree.flatMap(nodes);
   if (!isValidElement<Props>(tree)) return [];
-  return [tree, ...nodes(tree.props.children)];
+  const children = tree.type === Check ? Check(tree.props as unknown as Parameters<typeof Check>[0]) : tree.props.children;
+  return [tree, ...nodes(children)];
 }
 function button(label: string) {
   return nodes(panel()).find(node => isButton(node.type) && node.props.children === label)?.props;
@@ -118,7 +121,7 @@ describe("preparação administrativa de códigos", () => {
     expect(button("Consultar situação dos códigos")).toBeDefined();
     state.simulated = false;
     const html = (access: EscalaClientAccess) =>
-      renderToStaticMarkup(
+      renderWithQueries(
         <EscalaAccessProvider value={access}>
           <CatalogScope allowed={access.channel === "ACCOUNT" && access.administrator}>
             <CatalogManagement />

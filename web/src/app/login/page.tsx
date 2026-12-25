@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { KeyRound } from "lucide-react";
 import Link from "next/link";
 import { auth } from "@/auth";
-import styles from "@/components/portal-auth.module.css";
+import styles from "@/components/auth/portal-auth.module.css";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
 import { parseRetryAfterSeconds, retryAfterInstruction } from "@/lib/api/retry-after";
 import { loginAction } from "./actions";

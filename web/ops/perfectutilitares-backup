@@ -9,6 +9,14 @@ BACKUP_MAX_AGE_DAYS=${BACKUP_MAX_AGE_DAYS:-30}
 BACKUP_RCLONE_REMOTE=${BACKUP_RCLONE_REMOTE:-}
 LOCK_FILE=${BACKUP_LOCK_FILE:-/run/lock/perfectutilitares-backup.lock}
 CONFIG_DIR=${BACKUP_CONFIG_DIR:-/home/ubuntu/perfectutilitares-config}
+GUARD_LOCK_FILE=${SERVER_OPERATIONS_LOCK_FILE:-/run/lock/server-operations.lock}
+LOCK_WAIT_SECONDS=${BACKUP_LOCK_WAIT_SECONDS:-1800}
+DB_READY_ATTEMPTS=${BACKUP_DB_READY_ATTEMPTS:-12}
+DB_READY_DELAY_SECONDS=${BACKUP_DB_READY_DELAY_SECONDS:-10}
+# Política de retenção do repositório ServerOps: quando instalada, manda na
+# rotação da raiz registrada nela.
+RETENTION_COMMAND=${SERVER_RETENTION_COMMAND:-/usr/local/sbin/server-retention-cleanup}
+RETENTION_ROOT=${SERVER_RETENTION_ROOT:-/home/ubuntu/perfectutilitares-backups}
 HOST_FILES_HELPER=$(realpath -- "$(dirname -- "$0")/perfectutilitares-backup-host-files.py")
 
 case "$BACKUP_DAILY_KEEP_DAYS" in
@@ -25,6 +33,20 @@ esac
   echo "BACKUP_MAX_AGE_DAYS deve ser maior que BACKUP_DAILY_KEEP_DAYS" >&2
   exit 2
 }
+for number in "$LOCK_WAIT_SECONDS" "$DB_READY_ATTEMPTS" "$DB_READY_DELAY_SECONDS"; do
+  case "$number" in ''|*[!0-9]*) echo "Tempo de backup inválido." >&2; exit 2 ;; esac
+done
+[ "$LOCK_WAIT_SECONDS" -le 3600 ] && [ "$DB_READY_ATTEMPTS" -ge 1 ] &&
+  [ "$DB_READY_DELAY_SECONDS" -le 60 ] || { echo "Tempo de backup fora da faixa." >&2; exit 2; }
+[ "$(dirname -- "$GUARD_LOCK_FILE")" = /run/lock ] || {
+  echo "SERVER_OPERATIONS_LOCK_FILE deve estar diretamente em /run/lock" >&2
+  exit 2
+}
+[ ! -L "$GUARD_LOCK_FILE" ] && [ ! -L "$LOCK_FILE" ] &&
+  [ "$(realpath -m -- "$LOCK_FILE")" != "$GUARD_LOCK_FILE" ] || {
+  echo "Locks de manutenção e backup inválidos." >&2
+  exit 2
+}
 [ -d "$REPOSITORY" ] || { echo "Repositorio inexistente: $REPOSITORY" >&2; exit 1; }
 
 BACKUP_ROOT=$(realpath -m -- "$BACKUP_ROOT")
@@ -34,19 +56,42 @@ case "$BACKUP_ROOT" in
   *) echo "BACKUP_ROOT deve ser absoluto" >&2; exit 2 ;;
 esac
 mkdir -p -- "$BACKUP_ROOT"
-chmod 0700 "$BACKUP_ROOT"
-exec 9>"$LOCK_FILE"
+# A unidade roda só com CAP_DAC_OVERRIDE: chmod em diretório de outro dono falha.
+[ "$(stat -c %a -- "$BACKUP_ROOT")" = 700 ] || chmod 0700 "$BACKUP_ROOT"
+# Mesma ordem da verificação e da restauração: manutenção (8) e depois backup (9).
+exec 8>>"$GUARD_LOCK_FILE"
+flock --wait "$LOCK_WAIT_SECONDS" 8 || {
+  echo "Timeout aguardando o lock global de manutencao" >&2
+  exit 1
+}
+exec 9>>"$LOCK_FILE"
 flock -n 9 || exit 0
 
 backup_id=$(date -u +%Y%m%dT%H%M%SZ)
 partial="$BACKUP_ROOT/.partial-$backup_id-$$"
 final="$BACKUP_ROOT/$backup_id"
+[ ! -e "$final" ] || { echo "Já existe um backup $backup_id; a cópia anterior foi preservada." >&2; exit 1; }
+cd "$REPOSITORY"
+if [ -z "${SOURCE_REVISION:-}" ]; then
+  revision=$(git -c "safe.directory=$(dirname -- "$REPOSITORY")" rev-parse --verify HEAD 2>/dev/null) &&
+    export SOURCE_REVISION="$revision"
+fi
+attempt=1
+while :; do
+  db_id=$(docker compose ps --status running -q db 2>/dev/null || true)
+  if [ -n "$db_id" ]; then
+    db_state=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$db_id" 2>/dev/null || true)
+    case "$db_state" in healthy|running) break ;; esac
+  fi
+  [ "$attempt" -lt "$DB_READY_ATTEMPTS" ] || { echo "O banco não ficou pronto para o backup." >&2; exit 1; }
+  attempt=$((attempt + 1))
+  sleep "$DB_READY_DELAY_SECONDS"
+done
 mkdir -m 0700 "$partial"
 cleanup() { rm -rf -- "$partial"; }
 trap cleanup EXIT HUP INT TERM
-cd "$REPOSITORY"
 docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_dump --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --format=custom --compress=9' \
-  > "$partial/database.dump" 2>/dev/null ||
+  </dev/null > "$partial/database.dump" 2>/dev/null ||
   { echo "Falha ao exportar a base PostgreSQL." >&2; exit 1; }
 docker compose exec -T db sh -c 'exec pg_restore --list' < "$partial/database.dump" >/dev/null 2>&1 ||
   { echo "O dump PostgreSQL gerado não pôde ser lido." >&2; exit 1; }
@@ -68,57 +113,74 @@ trap - EXIT HUP INT TERM
 # - depois disso até BACKUP_MAX_AGE_DAYS: mantém o mais recente da semana ISO;
 # - acima de BACKUP_MAX_AGE_DAYS: remove.
 # Apenas diretórios AAAAMMDDTHHMMSSZ entram nesta rotação.
-now_epoch=$(date -u +%s)
-weekly_seen=""
+rotate_locally() {
+  now_epoch=$(date -u +%s)
+  weekly_seen=""
 
-find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' |
-  sort -r |
-  while IFS= read -r old_name; do
-    case "$old_name" in
-      20[0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) ;;
-      *) continue ;;
-    esac
+  find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' |
+    sort -r |
+    while IFS= read -r old_name; do
+      case "$old_name" in
+        20[0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) ;;
+        *) continue ;;
+      esac
 
-    stamp_iso=$(printf '%s\n' "$old_name" |
-      sed -E 's/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$/\1-\2-\3 \4:\5:\6 UTC/')
-    old_epoch=$(date -u -d "$stamp_iso" +%s) || continue
-    age_seconds=$((now_epoch - old_epoch))
-    [ "$age_seconds" -ge 0 ] || continue
-    age_days=$((age_seconds / 86400))
+      stamp_iso=$(printf '%s\n' "$old_name" |
+        sed -E 's/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$/\1-\2-\3 \4:\5:\6 UTC/')
+      old_epoch=$(date -u -d "$stamp_iso" +%s) || continue
+      age_seconds=$((now_epoch - old_epoch))
+      [ "$age_seconds" -ge 0 ] || continue
+      age_days=$((age_seconds / 86400))
 
-    if [ "$age_days" -le "$BACKUP_DAILY_KEEP_DAYS" ]; then
-      continue
-    fi
+      if [ "$age_days" -le "$BACKUP_DAILY_KEEP_DAYS" ]; then
+        continue
+      fi
 
-    old_path=$(realpath -m -- "$BACKUP_ROOT/$old_name")
-    [ "$(dirname -- "$old_path")" = "$BACKUP_ROOT" ] || continue
+      old_path=$(realpath -m -- "$BACKUP_ROOT/$old_name")
+      [ "$(dirname -- "$old_path")" = "$BACKUP_ROOT" ] || continue
 
-    if [ "$age_days" -gt "$BACKUP_MAX_AGE_DAYS" ]; then
-      logger -t perfectutilitares-backup \
-        "removendo snapshot antigo: $old_name (${age_days}d)"
-      rm -rf -- "$old_path"
-      continue
-    fi
-
-    # sort -r garante que o primeiro snapshot visto da semana é o mais recente.
-    iso_week=$(date -u -d "$stamp_iso" +%G-%V)
-    case "|$weekly_seen|" in
-      *"|$iso_week|"*)
+      if [ "$age_days" -gt "$BACKUP_MAX_AGE_DAYS" ]; then
         logger -t perfectutilitares-backup \
-          "removendo snapshot semanal redundante: $old_name (semana $iso_week)"
+          "removendo snapshot antigo: $old_name (${age_days}d)"
         rm -rf -- "$old_path"
-        ;;
-      *)
-        weekly_seen="${weekly_seen:+$weekly_seen|}$iso_week"
-        ;;
-    esac
-  done
+        continue
+      fi
+
+      # sort -r garante que o primeiro snapshot visto da semana é o mais recente.
+      iso_week=$(date -u -d "$stamp_iso" +%G-%V)
+      case "|$weekly_seen|" in
+        *"|$iso_week|"*)
+          logger -t perfectutilitares-backup \
+            "removendo snapshot semanal redundante: $old_name (semana $iso_week)"
+          rm -rf -- "$old_path"
+          ;;
+        *)
+          weekly_seen="${weekly_seen:+$weekly_seen|}$iso_week"
+          ;;
+      esac
+    done
+}
+
+retention_status=0
+if [ -x "$RETENTION_COMMAND" ] && [ "$BACKUP_ROOT" = "$RETENTION_ROOT" ]; then
+  # Publicada a cópia nova, a política do servidor decide o que sai. Uma falha
+  # dela não segura a cópia externa; o script sai com erro no fim.
+  "$RETENTION_COMMAND" --apply --only perfect-daily --lock-fd 8 --completed-by-producer || retention_status=$?
+else
+  rotate_locally
+fi
 
 if [ -n "$BACKUP_RCLONE_REMOTE" ]; then
   command -v rclone >/dev/null 2>&1 || { echo "rclone configurado, mas nao instalado" >&2; exit 1; }
   remote_path="${BACKUP_RCLONE_REMOTE%/}/$backup_id"
   rclone copy "$final" "$remote_path" --checksum
   rclone check "$final" "$remote_path" --one-way
+fi
+
+if [ "$retention_status" -ne 0 ]; then
+  logger -p daemon.err -t perfectutilitares-backup "backup publicado, mas a retenção falhou: $final"
+  echo "Backup publicado em $final, mas a retenção do servidor falhou (código $retention_status)." >&2
+  exit 1
 fi
 
 logger -t perfectutilitares-backup "backup concluido: $final"

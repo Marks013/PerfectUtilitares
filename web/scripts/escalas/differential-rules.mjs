@@ -3,14 +3,7 @@
  * diferenças conhecidas e contagem do teste diferencial. Ver verify-differential.mjs.
  */
 
-const UNAVAILABLE = [
-  "CLOSED_DATE",
-  "ABSENCE_OCCUPIED",
-  "HOLIDAY_OCCUPIED",
-  "OFF_OCCUPIED",
-  "HOLIDAY_CLOSURE",
-  "PRESERVACAO_ABSENCE_CHANGED",
-];
+const UNAVAILABLE = ["CLOSED_DATE", "ABSENCE_OCCUPIED", "HOLIDAY_OCCUPIED", "OFF_OCCUPIED", "HOLIDAY_CLOSURE", "PRESERVACAO_ABSENCE_CHANGED"];
 const STRUCTURE = ["PRESERVACAO_ABSENCE_CHANGED", "HOLIDAY_INVALID", "HOLIDAY_CLOSURE", "CLOSED_DATE", "SCHEDULE_MODE", "DAY_PENDING"];
 const WEEK_COUNT = ["FIVE_BY_TWO"];
 
@@ -34,6 +27,7 @@ const RULE_CODES = {
   SEMANA_DIAS_TRABALHO: WEEK_COUNT,
   SEMANA_FOLGAS: WEEK_COUNT,
   SEMANA_PARCIAL_DIAS: ["FIVE_BY_TWO", "WORK_STREAK"],
+  SEMANA_CORTADA_FOLGAS: WEEK_COUNT,
   SEMANA_CARGA_EXATA: ["WEEKLY_MINUTES", "WEEKLY_LIMIT", "MIXED_42_WEEK"],
   SEMANA_CARGA_MAXIMA: ["WEEKLY_LIMIT"],
   MISTA42_DOIS_LONGOS: ["MIXED_42_WEEK"],
@@ -46,7 +40,7 @@ const RULE_CODES = {
   INTERJORNADA: ["INTER_SHIFT_REST"],
   DESCANSO_SEMANAL: ["WEEKLY_REST"],
   TURNO_SOBRE_FOLGA: ["OFF_OCCUPIED"],
-  CONSECUTIVA: ["CONSECUTIVE_OFF"],
+  CONSECUTIVA: ["CONSECUTIVE_OFF", "CONSECUTIVE_OFF_ISOLATED"],
   CONSECUTIVA_FRONTEIRA: ["CONSECUTIVE_OFF"],
   COBERTURA_MINIMA: ["COVERAGE_DEFICIT"],
   TURNO_FECHAMENTO: ["STORE_CLOSING_EXCEEDED"],
@@ -70,7 +64,6 @@ const only = (values, ...allowed) => values.length > 0 && values.every(value => 
 const solverStricter = ({ roster, codes }, ...rules) => !roster.accepted && !codes.length && only(roster.rules, ...rules);
 /** O modelo aceita e o verificador recusa (só por estes códigos). */
 const verifierStricter = ({ roster, codes }, ...allowed) => roster.accepted && only(codes, ...allowed);
-const fixedWeekend = input => input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
 const approvedHolidayRest = input =>
   [...input.assignments, ...input.employees.flatMap(person => [...(person.planningHistory ?? []), ...(person.planningFuture ?? [])])].some(
     day => day.holidayRestApproved,
@@ -87,33 +80,48 @@ const overnightHistoryOverAbsence = input => {
   );
 };
 
+const nextTo = (date, days) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Folga na borda do período ao lado de um dia ainda não informado: o verificador não afirma que ela está sozinha. */
+const restBesideUnknownDay = ({ record, roster }) =>
+  record.input.employees.some(person => {
+    if (person.offPattern !== "CONSECUTIVE") return false;
+    const known = new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])].map(day => [day.date, day.kind]));
+    const current = new Map(roster.assignments.filter(([id]) => id === person.id).map(([, date, kind]) => [date, kind]));
+    const rest = date => ["OFF", "HOLIDAY"].includes(current.get(date) ?? known.get(date));
+    const unknown = date => (date < record.input.startDate || date > record.input.endDate) && !known.has(date);
+    return [...current.keys()].some(date => {
+      const beside = [nextTo(date, -1), nextTo(date, 1)];
+      return rest(date) && beside.some(unknown) && !beside.some(rest);
+    });
+  });
+
 /**
  * Diferenças conhecidas, cada uma num único sentido e com condição estreita. Qualquer outra faz o
  * teste falhar. Todas dependem de decisão do dono; estão em linguagem simples no relatório (linha 83).
  */
 const KNOWN_DIFFERENCES = {
-  // O modelo exige folga vizinha em toda folga comum; o verificador só em semana completa com duas.
-  // A fronteira entre períodos não entra: nela qualquer diferença deve falhar.
-  CONSECUTIVA_MAIS_ESTRITA: found => solverStricter(found, "CONSECUTIVA"),
+  // O modelo exige folga vizinha em toda folga comum; o verificador só bloqueia em semana completa com duas
+  // e nas demais apenas avisa. Na borda do período, ao lado de um dia não informado, ele nem avisa.
+  // O par com o período seguinte é outra regra (CONSECUTIVA_FRONTEIRA): nela qualquer diferença deve falhar.
+  CONSECUTIVA_MAIS_ESTRITA: found =>
+    (found.warnings.includes("CONSECUTIVE_OFF_ISOLATED") || restBesideUnknownDay(found)) && solverStricter(found, "CONSECUTIVA"),
   // Semana de 13 a 19/12 com seis dias de 8h24: o verificador aceita com aviso; o modelo nunca a monta.
   TRANSICAO_DEZEMBRO_COM_EXCEDENTE: found =>
     found.warnings.includes("DECEMBER_TRANSITION_EXTRA_HOURS") && solverStricter(found, "SEMANA_CARGA_EXATA", "SEMANA_CARGA_MAXIMA"),
-  // Folga aprovada no feriado em semana que cruza o período: o verificador aceita uma folga a mais.
+  // Folga aprovada no feriado em semana que cruza o período: o modelo só usa a folga a mais quando dias
+  // publicados ou bloqueados obrigam; o verificador também a aceita numa data que estava livre.
   FOLGA_A_MAIS_DE_FERIADO_APROVADO: found =>
     approvedHolidayRest(found.record.input) &&
     found.warnings.includes("HOLIDAY_WEEK") &&
-    solverStricter(found, "SEMANA_DIAS_TRABALHO", "SEMANA_FOLGAS", "SEMANA_CARGA_EXATA"),
+    solverStricter(found, "SEMANA_DIAS_TRABALHO", "SEMANA_FOLGAS", "SEMANA_CARGA_EXATA", "SEMANA_CORTADA_FOLGAS"),
   // Três folgas na virada do mês: o período mensal corta a semana no dia 1 só para o verificador.
-  TRES_FOLGAS_NA_VIRADA_DO_MES: found =>
-    found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
+  TRES_FOLGAS_NA_VIRADA_DO_MES: found => found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
   // Fora de simulação (o aplicativo sempre envia simulação), o modelo descarta o turno que o verificador só avisa.
   COMPENSACAO_FORA_DE_SIMULACAO: found =>
     !found.record.input.simulation && found.warnings.includes("COMPENSATION_REQUIRED") && solverStricter(found, "TURNO_COMPENSACAO"),
   // O modelo não revê o histórico; o verificador recusa o conflito entre o turno noturno e o afastamento.
   HISTORICO_NOTURNO_SOBRE_AFASTAMENTO: found => overnightHistoryOverAbsence(found.record.input) && verifierStricter(found, "ABSENCE_OCCUPIED"),
-  // Fim de semana fixo com folga aprovada em feriado: o verificador cobra a carga inteira em quatro dias.
-  FIM_DE_SEMANA_FIXO_COM_FERIADO_APROVADO: found =>
-    fixedWeekend(found.record.input) && approvedHolidayRest(found.record.input) && verifierStricter(found, "FIVE_BY_TWO", "WEEKLY_MINUTES"),
 };
 
 /**
@@ -136,8 +144,7 @@ function add(tally, kind, record, roster, codes, detail) {
   if (group) {
     group.count++;
     if (group.seeds.length < 20 && !group.seeds.includes(record.seed)) group.seeds.push(record.seed);
-  } else
-    tally.groups.set(key, { kind, detail, solverOk: roster.accepted, rules: roster.rules, codes, count: 1, seeds: [record.seed], source: roster.source });
+  } else tally.groups.set(key, { kind, detail, solverOk: roster.accepted, rules: roster.rules, codes, count: 1, seeds: [record.seed], source: roster.source });
 }
 
 export function compareRoster(tally, record, roster, found, warnings) {

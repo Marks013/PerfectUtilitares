@@ -15,9 +15,13 @@ export function releaseTestPostgresId(env = process.env) {
 
 function inspectContainer(id) {
   try {
-    return JSON.parse(execFileSync("docker", ["inspect", id], {
-      encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"],
-    }))[0];
+    return JSON.parse(
+      execFileSync("docker", ["inspect", id], {
+        encoding: "utf8",
+        timeout: 10_000,
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    )[0];
   } catch {
     throw new Error("The isolated release PostgreSQL could not be verified.");
   }
@@ -31,21 +35,34 @@ export function releaseTestDatabase(env = process.env, inspect = inspectContaine
   const nonce = labels["com.perfectutilitares.release-test"];
   const networks = Object.entries(info?.NetworkSettings?.Networks ?? {});
   const address = networks[0]?.[1]?.IPAddress;
-  const dbVariables = Object.fromEntries((info?.Config?.Env ?? []).map(entry => {
-    const position = entry.indexOf("=");
-    return [entry.slice(0, position), entry.slice(position + 1)];
-  }));
+  const dbVariables = Object.fromEntries(
+    (info?.Config?.Env ?? []).map(entry => {
+      const position = entry.indexOf("=");
+      return [entry.slice(0, position), entry.slice(position + 1)];
+    }),
+  );
   const data = "/var/lib/postgresql/data";
-  if (info?.Id !== id || !info?.State?.Running || info.State.Health?.Status !== "healthy"
-    || info.Config?.Image !== releasePostgresImage || !/^[0-9a-f]{16}$/.test(nonce ?? "")
-    || info.Name !== ("/perfectutilitares-release-pg-" + nonce) || labels["com.docker.compose.project"]
-    || networks.length !== 1 || networks[0][0] !== "perfectutilitares-release-net-" + nonce
-    || !isIPv4(address ?? "") || address.startsWith("127.")
-    || info.HostConfig?.Binds?.length || !info.HostConfig?.Tmpfs?.[data]
-    || info.Mounts?.some(entry => entry.Type !== "tmpfs" || entry.Destination !== data)
-    || Object.values(info.NetworkSettings?.Ports ?? {}).some(port => port?.length)
-    || dbVariables.POSTGRES_DB !== releasePostgresDatabase || dbVariables.POSTGRES_USER !== "release_quality"
-    || !dbVariables.POSTGRES_PASSWORD || dbVariables.POSTGRES_PASSWORD.length < 32) {
+  if (
+    info?.Id !== id ||
+    !info?.State?.Running ||
+    info.State.Health?.Status !== "healthy" ||
+    info.Config?.Image !== releasePostgresImage ||
+    !/^[0-9a-f]{16}$/.test(nonce ?? "") ||
+    info.Name !== "/perfectutilitares-release-pg-" + nonce ||
+    labels["com.docker.compose.project"] ||
+    networks.length !== 1 ||
+    networks[0][0] !== "perfectutilitares-release-net-" + nonce ||
+    !isIPv4(address ?? "") ||
+    address.startsWith("127.") ||
+    info.HostConfig?.Binds?.length ||
+    !info.HostConfig?.Tmpfs?.[data] ||
+    info.Mounts?.some(entry => entry.Type !== "tmpfs" || entry.Destination !== data) ||
+    Object.values(info.NetworkSettings?.Ports ?? {}).some(port => port?.length) ||
+    dbVariables.POSTGRES_DB !== releasePostgresDatabase ||
+    dbVariables.POSTGRES_USER !== "release_quality" ||
+    !dbVariables.POSTGRES_PASSWORD ||
+    dbVariables.POSTGRES_PASSWORD.length < 32
+  ) {
     throw new Error("The selected PostgreSQL is not a verified disposable release test container.");
   }
   return { address, username: dbVariables.POSTGRES_USER, password: dbVariables.POSTGRES_PASSWORD };

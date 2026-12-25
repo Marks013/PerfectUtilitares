@@ -162,7 +162,12 @@ class GenerationContractsTests(unittest.TestCase):
         self.assert_feasible(result)
         self.assertEqual([a["kind"] for a in result["assignments"] if a["date"] <= "2027-06-05"], ["WORK"] * 5)
         self.assertEqual(data, before)
+        # A protected rest beside the approval is the extra rest the verifier accepts; a second one is not.
         data["assignments"] = [{"employeeId": "p0", "date": "2027-06-01", "kind": "OFF", "locked": True}]
+        result = solve(data)
+        self.assert_feasible(result)
+        self.assertEqual([a["kind"] for a in result["assignments"] if a["date"] <= "2027-06-05"], ["OFF"] + ["WORK"] * 4)
+        data["assignments"].append({"employeeId": "p0", "date": "2027-06-02", "kind": "OFF", "locked": True})
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
     def test_closing_boundary_does_not_absorb_excess_rest_from_next_month(self):

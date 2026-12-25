@@ -11,76 +11,41 @@ import textStyles from "../styles/text.module.css";
 import filtersStyles from "../plan/planning-controls.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import type { RosterDay } from "./roster-model";
-import type { RosterProps } from "./roster-types";
+import type { RosterDisplay } from "./roster-types";
 import { Button } from "@/components/ui/button";
 
 /** Visualização, busca, filtros e páginas da grade. */
 export function RosterFilters({
   input,
-  mode,
-  onModeChange,
-  order,
-  onOrderChange,
-  view,
-  setLocalMode,
-  hoursOnly,
-  hoursDateField,
-  focused,
-  setFocusedId,
-  filter,
-  setFilter,
-  sector,
-  setSector,
-  filtersExpanded,
-  setFiltersExpanded,
-  rosterOptionsId,
+  display: { mode, onModeChange, order, onOrderChange },
+  view: { current: view, setLocalMode, hoursOnly, hoursDateField },
+  search: { focused, setFocusedId, filter, setFilter, sector, setSector, filtersExpanded, setFiltersExpanded, rosterOptionsId, searchInput },
+  results: { matchedCount, hasFilters, clearFilters, restOmissions },
+  period: { dates, weeks, week, setWeek, restDates },
+  paging: { pages, currentPage, changePage, pageIndicator },
   setPage,
   setSelected,
-  searchInput,
-  dates,
-  weeks,
-  week,
-  setWeek,
-  restDates,
-  matchedCount,
-  hasFilters,
-  clearFilters,
-  restOmissions,
-  pages,
-  currentPage,
-  changePage,
-  pageIndicator,
-}: Pick<RosterProps, "mode" | "onModeChange" | "order" | "onOrderChange"> & {
+}: {
   input: EscalaInput;
-  view: EscalaExportMode;
-  setLocalMode: (mode: EscalaExportMode) => void;
-  hoursOnly: boolean;
-  hoursDateField: ReactNode;
-  focused: EscalaEmployee | undefined;
-  setFocusedId: (id: string | null) => void;
-  filter: string;
-  setFilter: (filter: string) => void;
-  sector: string;
-  setSector: (sector: string) => void;
-  filtersExpanded: boolean;
-  setFiltersExpanded: (next: (expanded: boolean) => boolean) => void;
-  rosterOptionsId: string;
+  display: Pick<RosterDisplay, "mode" | "onModeChange" | "order" | "onOrderChange">;
+  view: { current: EscalaExportMode; setLocalMode: (mode: EscalaExportMode) => void; hoursOnly: boolean; hoursDateField: ReactNode };
+  search: {
+    focused: EscalaEmployee | undefined;
+    setFocusedId: (id: string | null) => void;
+    filter: string;
+    setFilter: (filter: string) => void;
+    sector: string;
+    setSector: (sector: string) => void;
+    filtersExpanded: boolean;
+    setFiltersExpanded: (next: (expanded: boolean) => boolean) => void;
+    rosterOptionsId: string;
+    searchInput: RefObject<HTMLInputElement | null>;
+  };
+  results: { matchedCount: number; hasFilters: boolean; clearFilters: () => void; restOmissions: readonly string[] | undefined };
+  period: { dates: string[]; weeks: string[][]; week: string; setWeek: (week: string) => void; restDates: string[] };
+  paging: { pages: number; currentPage: number; changePage: (page: number) => void; pageIndicator: RefObject<HTMLSpanElement | null> };
   setPage: (page: number) => void;
   setSelected: (day: RosterDay | null) => void;
-  searchInput: RefObject<HTMLInputElement | null>;
-  dates: string[];
-  weeks: string[][];
-  week: string;
-  setWeek: (week: string) => void;
-  restDates: string[];
-  matchedCount: number;
-  hasFilters: boolean;
-  clearFilters: () => void;
-  restOmissions: readonly string[] | undefined;
-  pages: number;
-  currentPage: number;
-  changePage: (page: number) => void;
-  pageIndicator: RefObject<HTMLSpanElement | null>;
 }) {
   return (
     <>

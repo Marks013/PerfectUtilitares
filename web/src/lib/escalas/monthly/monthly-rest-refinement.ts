@@ -3,7 +3,8 @@ import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { currentLeadership } from "../roster/leadership";
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "../types";
-import { type RestProtection, validateEscalaProposal } from "../validation/validation";
+import { validateEscalaProposal } from "../validation/validation";
+import type { RestProtection } from "../validation/rest-protection";
 
 function sundaySpread({ summaries }: EscalaValidation): number {
   return summaries.length === 2 ? Math.abs(summaries[0].sundaysWorked - summaries[1].sundaysWorked) : Infinity;

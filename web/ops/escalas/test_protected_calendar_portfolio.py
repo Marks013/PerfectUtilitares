@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 from ortools.sat.python import cp_model
 import hints
-from solver import instant, sunday_limit
+from shift_rules import instant, sunday_limit
 from test_solver import fixture
 
 
@@ -215,7 +215,7 @@ class ProtectedCalendarPortfolioTests(unittest.TestCase):
             completed.update(result)
             return result
         started = time.monotonic()
-        with patch('solver.balanced_rest_hints', side_effect=observe), \
+        with patch('seed_hints.balanced_rest_hints', side_effect=observe), \
                 patch.object(cp_model.CpSolver, '__init__', side_effect=AssertionError('No large CP')):
             result = solver._composed_decision_hints(*args, started + 30)
         returned = time.monotonic()
@@ -272,7 +272,7 @@ class ProtectedCalendarPortfolioTests(unittest.TestCase):
             return result
         started = time.monotonic()
         deadline = started + .6
-        with patch('solver.balanced_rest_hints', side_effect=observe), \
+        with patch('seed_hints.balanced_rest_hints', side_effect=observe), \
                 patch.object(cp_model.CpSolver, '__init__', side_effect=AssertionError('No large CP')):
             result = solver._composed_decision_hints(*args, deadline)
         returned = time.monotonic()
@@ -341,7 +341,7 @@ class ProtectedCalendarPortfolioTests(unittest.TestCase):
                 return engine.solve(model)
         # Exercise refinement from this deliberately poor incumbent. Initial
         # seed recovery has separate unmocked production regressions.
-        with patch('solver._empty_estimated_seed_sectors', return_value=set()), \
+        with patch('seed_hints._empty_estimated_seed_sectors', return_value=set()), \
                 patch('solver._rest_repair_groups', return_value=[]), \
                 patch('solver._composed_decision_hints', side_effect=build), \
                 patch('solver.improve', side_effect=improve):

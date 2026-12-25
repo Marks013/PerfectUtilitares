@@ -5,22 +5,43 @@ import { waitForHydration } from "./hydration";
 const adminEmail = process.env.ADMIN_EMAIL;
 const adminPassword = process.env.ADMIN_PASSWORD;
 const fixture = {
-  competency: "2026-09", revision: "revision-1",
-  sources: [{ name: "Cadastro Unimed", ready: true, competency: "2026-09", fallback: false }, { name: "Fatura e coparticipação", ready: true, competency: "2026-09", fallback: false }, { name: "Consignado Digital", ready: true, competency: "2026-09", fallback: false }],
-  pricePeriods: ["2026-08-01"], issues: [],
-  rows: [{
-    row: 4, registration: "1234", branch: "MATRIZ", name: "Colaboradora de teste",
-    start: "2026-09-01", end: "2026-09-30", days: 30, highlight: false,
-    unimedText: "Mens.: 61,26", loanText: "Consig.R$ 100,00", issues: [], warnings: [],
-    holderId: "holder-test", loanIdentity: "loan-test", holderCandidates: [], loanCandidates: [],
-  }],
+  competency: "2026-09",
+  revision: "revision-1",
+  sources: [
+    { name: "Cadastro Unimed", ready: true, competency: "2026-09", fallback: false },
+    { name: "Fatura e coparticipação", ready: true, competency: "2026-09", fallback: false },
+    { name: "Consignado Digital", ready: true, competency: "2026-09", fallback: false },
+  ],
+  pricePeriods: ["2026-08-01"],
+  issues: [],
+  rows: [
+    {
+      row: 4,
+      registration: "1234",
+      branch: "MATRIZ",
+      name: "Colaboradora de teste",
+      start: "2026-09-01",
+      end: "2026-09-30",
+      days: 30,
+      highlight: false,
+      unimedText: "Mens.: 61,26",
+      loanText: "Consig.R$ 100,00",
+      issues: [],
+      warnings: [],
+      holderId: "holder-test",
+      loanIdentity: "loan-test",
+      holderCandidates: [],
+      loanCandidates: [],
+    },
+  ],
   summary: { total: 1, unimed: 1, loans: 1, pending: 0, highlighted: 0 },
   canExport: true,
 };
 
 async function upload(page: Page) {
   await page.getByLabel("Arquivo de férias", { exact: true }).setInputFiles({
-    name: "ferias.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    name: "ferias.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: Buffer.from("mocked-upload-not-sent-to-backend"),
   });
   await page.getByRole("button", { name: "Analisar planilha", exact: true }).click();
@@ -36,9 +57,12 @@ test.describe("Ferias administrative UI with isolated mocked operations", () => 
   test.beforeEach(async ({ page }) => {
     test.skip(!adminEmail || !adminPassword, "Admin credentials are required");
     // Interception guarantees fixtures cannot reach real calculation endpoints.
-    await page.route("**/api/admin/ferias/**", (route) => route.fulfill({
-      status: 500, json: { error: { code: "UNMOCKED", message: "Operação não configurada no teste." } },
-    }));
+    await page.route("**/api/admin/ferias/**", route =>
+      route.fulfill({
+        status: 500,
+        json: { error: { code: "UNMOCKED", message: "Operação não configurada no teste." } },
+      }),
+    );
     await loginAsAdmin(page);
     await page.goto("/admin/ferias");
     await expect(page.getByRole("heading", { name: "Férias", exact: true })).toBeVisible();
@@ -46,17 +70,27 @@ test.describe("Ferias administrative UI with isolated mocked operations", () => 
 
   test("requires an explicit identity choice, reanalyzes and downloads", async ({ page }) => {
     let analyses = 0;
-    await page.route("**/api/admin/ferias/analisar", async (route) => {
+    await page.route("**/api/admin/ferias/analisar", async route => {
       analyses++;
       const resolved = analyses > 1;
       if (resolved) expect(route.request().postDataBuffer()?.toString()).toContain('"holderId":"holder-test"');
-      await route.fulfill({ json: {
-        ...fixture, canExport: resolved,
-        summary: { ...fixture.summary, pending: resolved ? 0 : 1 },
-        rows: [{ ...fixture.rows[0], holderId: resolved ? "holder-test" : undefined, holderCandidates: [{ id: "holder-test", label: "Colaboradora de teste · ***.***.***-00 · MATRIZ" }], issues: resolved ? [] : ["Confirme o titular correspondente."] }],
-      } });
+      await route.fulfill({
+        json: {
+          ...fixture,
+          canExport: resolved,
+          summary: { ...fixture.summary, pending: resolved ? 0 : 1 },
+          rows: [
+            {
+              ...fixture.rows[0],
+              holderId: resolved ? "holder-test" : undefined,
+              holderCandidates: [{ id: "holder-test", label: "Colaboradora de teste · ***.***.***-00 · MATRIZ" }],
+              issues: resolved ? [] : ["Confirme o titular correspondente."],
+            },
+          ],
+        },
+      });
     });
-    await page.route("**/api/admin/ferias/exportar", async (route) => {
+    await page.route("**/api/admin/ferias/exportar", async route => {
       const request = route.request().postDataBuffer()?.toString();
       expect(request).toContain('name="revision"');
       expect(request).toContain("revision-1");
@@ -78,11 +112,11 @@ test.describe("Ferias administrative UI with isolated mocked operations", () => 
   test("blocks stale exports and clears results when the upload changes", async ({ page }) => {
     let analyses = 0;
     let exports = 0;
-    await page.route("**/api/admin/ferias/analisar", (route) => {
+    await page.route("**/api/admin/ferias/analisar", route => {
       analyses++;
       return route.fulfill({ json: { ...fixture, canExport: analyses === 1 } });
     });
-    await page.route("**/api/admin/ferias/exportar", (route) => {
+    await page.route("**/api/admin/ferias/exportar", route => {
       exports++;
       return route.fulfill({ status: 409, json: { error: { code: "STALE", message: "As bases foram atualizadas. Analise novamente." } } });
     });
@@ -101,16 +135,24 @@ test.describe("Ferias administrative UI with isolated mocked operations", () => 
   });
 
   test("keeps rows and controls within mobile and desktop viewports", async ({ page }, testInfo) => {
-    await page.route("**/api/admin/ferias/analisar", (route) => route.fulfill({ json: {
-      ...fixture, canExport: false,
-      rows: [{ ...fixture.rows[0],
-        name: "Colaboradora com nome completo longo para conferência de férias",
-        issues: ["Confirme as pessoas correspondentes."],
-        holderCandidates: [{ id: "holder-test", label: "Colaboradora com nome completo longo · ***.***.***-00 · MATRIZ" }],
-        loanCandidates: [{ id: "loan-test", label: "Colaboradora com nome completo longo · ***.***.***-00 · MATRIZ" }],
-      }],
-      summary: { ...fixture.summary, pending: 1 },
-    } }));
+    await page.route("**/api/admin/ferias/analisar", route =>
+      route.fulfill({
+        json: {
+          ...fixture,
+          canExport: false,
+          rows: [
+            {
+              ...fixture.rows[0],
+              name: "Colaboradora com nome completo longo para conferência de férias",
+              issues: ["Confirme as pessoas correspondentes."],
+              holderCandidates: [{ id: "holder-test", label: "Colaboradora com nome completo longo · ***.***.***-00 · MATRIZ" }],
+              loanCandidates: [{ id: "loan-test", label: "Colaboradora com nome completo longo · ***.***.***-00 · MATRIZ" }],
+            },
+          ],
+          summary: { ...fixture.summary, pending: 1 },
+        },
+      }),
+    );
     await upload(page);
     for (const width of [390, 768, 1366]) {
       await page.setViewportSize({ width, height: 900 });
@@ -130,17 +172,28 @@ test.describe("Ferias administrative UI with isolated mocked operations", () => 
 test.describe("Ferias request lifecycle with isolated mocked operations", () => {
   const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const unresolved = {
-    ...fixture, canExport: false,
-    rows: [{ ...fixture.rows[0], holderId: undefined, loanIdentity: undefined, issues: ["Confirme."],
-      holderCandidates: [{ id: "holder-test", label: "Titular candidato" }],
-      loanCandidates: [{ id: "loan-test", label: "Contrato candidato" }] }],
+    ...fixture,
+    canExport: false,
+    rows: [
+      {
+        ...fixture.rows[0],
+        holderId: undefined,
+        loanIdentity: undefined,
+        issues: ["Confirme."],
+        holderCandidates: [{ id: "holder-test", label: "Titular candidato" }],
+        loanCandidates: [{ id: "loan-test", label: "Contrato candidato" }],
+      },
+    ],
   };
 
   test.beforeEach(async ({ page }) => {
     test.skip(!adminEmail || !adminPassword, "Admin credentials are required");
-    await page.route("**/api/admin/ferias/**", (route) => route.fulfill({
-      status: 500, json: { error: { code: "UNMOCKED", message: "Operação não configurada no teste." } },
-    }));
+    await page.route("**/api/admin/ferias/**", route =>
+      route.fulfill({
+        status: 500,
+        json: { error: { code: "UNMOCKED", message: "Operação não configurada no teste." } },
+      }),
+    );
     await loginAsAdmin(page);
     await page.goto("/admin/ferias");
     await expect(page.getByRole("heading", { name: "Férias", exact: true })).toBeVisible();
@@ -153,18 +206,18 @@ test.describe("Ferias request lifecycle with isolated mocked operations", () => 
 
   test("sends the file with the confirmed identities and the newest revision", async ({ page }) => {
     const bodies: string[] = [];
-    await page.route("**/api/admin/ferias/analisar", (route) => {
+    await page.route("**/api/admin/ferias/analisar", route => {
       bodies.push(route.request().postDataBuffer()?.toString() ?? "");
       return route.fulfill({ json: bodies.length === 1 ? unresolved : { ...fixture, revision: "revision-2" } });
     });
     let exported = "";
-    await page.route("**/api/admin/ferias/exportar", (route) => {
+    await page.route("**/api/admin/ferias/exportar", route => {
       exported = route.request().postDataBuffer()?.toString() ?? "";
       return route.fulfill({ contentType: xlsx, body: Buffer.from("PK-test") });
     });
     await upload(page);
     await expect(row(page)).toBeVisible();
-    const names = (body: string) => [...body.matchAll(/; name="([^"]+)"/g)].map((match) => match[1]);
+    const names = (body: string) => [...body.matchAll(/; name="([^"]+)"/g)].map(match => match[1]);
     expect(names(bodies[0])).toEqual(["file", "choices"]);
     expect(bodies[0]).toContain('name="choices"\r\n\r\n[]\r\n');
     const holder = page.getByLabel("Titular Unimed · linha 4");
@@ -188,8 +241,8 @@ test.describe("Ferias request lifecycle with isolated mocked operations", () => 
 
   test("a new file or a cancellation discards the answer still on its way", async ({ page }) => {
     const releases: Array<() => void> = [];
-    await page.route("**/api/admin/ferias/analisar", async (route) => {
-      await new Promise<void>((resolve) => releases.push(resolve));
+    await page.route("**/api/admin/ferias/analisar", async route => {
+      await new Promise<void>(resolve => releases.push(resolve));
       await route.fulfill({ json: fixture }).catch(() => undefined);
     });
     await upload(page);
@@ -212,7 +265,7 @@ test.describe("Ferias request lifecycle with isolated mocked operations", () => 
 
   test("explains unreadable answers, lost connections and an invalid replacement", async ({ page }) => {
     let answer: unknown = { broken: true };
-    await page.route("**/api/admin/ferias/analisar", (route) => route.fulfill({ json: answer }));
+    await page.route("**/api/admin/ferias/analisar", route => route.fulfill({ json: answer }));
     await upload(page);
     await expect(failure(page)).toContainText("O servidor respondeu em um formato inesperado.");
     await expect(row(page)).toHaveCount(0);
@@ -221,11 +274,13 @@ test.describe("Ferias request lifecycle with isolated mocked operations", () => 
     await analyze(page).click();
     await expect(row(page)).toBeVisible();
     let downloads = 0;
-    page.on("download", () => { downloads += 1; });
-    await page.route("**/api/admin/ferias/exportar", (route) => route.fulfill({ contentType: "text/html", body: "login" }), { times: 1 });
+    page.on("download", () => {
+      downloads += 1;
+    });
+    await page.route("**/api/admin/ferias/exportar", route => route.fulfill({ contentType: "text/html", body: "login" }), { times: 1 });
     await page.getByRole("button", { name: "Baixar planilha", exact: true }).click();
     await expect(failure(page)).toContainText("O arquivo retornado não é uma planilha válida.");
-    await page.route("**/api/admin/ferias/exportar", (route) => route.abort("connectionrefused"), { times: 1 });
+    await page.route("**/api/admin/ferias/exportar", route => route.abort("connectionrefused"), { times: 1 });
     await page.getByRole("button", { name: "Baixar planilha", exact: true }).click();
     await expect(failure(page)).toContainText("Sua análise foi preservada");
     expect(downloads).toBe(0);
@@ -241,9 +296,11 @@ test.describe("Ferias request lifecycle with isolated mocked operations", () => 
     await page.reload();
     let release = () => {};
     let started = false;
-    await page.route("**/api/admin/ferias/analisar", async (route) => {
+    await page.route("**/api/admin/ferias/analisar", async route => {
       started = true;
-      await new Promise<void>((resolve) => { release = resolve; });
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
       await route.fulfill({ json: fixture }).catch(() => undefined);
     });
     await expect(page.getByRole("heading", { name: "Férias", exact: true })).toBeVisible();

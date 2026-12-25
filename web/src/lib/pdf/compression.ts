@@ -8,14 +8,13 @@ import { withRasterCompressionSlot } from "./compression-concurrency";
 import { buildPreservingImageCandidates, hasRequiredPdfSavings, type PdfCompressionCandidate } from "./compression-image-recompression";
 import { planPdfCompression } from "./compression-planner";
 import { hasEarlyJpegSavings } from "./compression-policy";
-import { COMPRESSION_REFINEMENT_TIMEOUT_MS } from "./compression-process";
+import { COMPRESSION_REFINEMENT_TIMEOUT_MS, compressionToolTimeoutMs, isToolSuccess } from "./compression-process";
 import { validateSemanticCandidate } from "./compression-semantic";
 import { hasPdfDigitalSignature } from "./compression-signature";
 import { PDF_COMPRESSION_PROTOCOL_REVISION, PdfToolError, type PdfCompressionOptions } from "./compression-types";
 import { optimizeMonochromeRasterCandidate, rasterizePdfForCompression, validateStructuralCandidate } from "./compression-visual";
 import { commitPdfOutput, discardPdfOutput, reservePdfOutput, resolvePdfStorageKey } from "./storage";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
-import { isToolSuccess } from "./compression-process";
 import { toolProcessEnvironment } from "./office-process-environment";
 
 export { PdfToolError } from "./compression-types";
@@ -28,12 +27,7 @@ export {
   validateStructuralCandidate,
 } from "./compression-visual";
 
-function toolTimeoutMs() {
-  const configured = Number(process.env.PDF_COMPRESSION_TOOL_TIMEOUT_MS ?? 10 * 60 * 1000);
-  return Number.isFinite(configured) && configured >= 30_000 && configured <= 30 * 60 * 1000 ? configured : 10 * 60 * 1000;
-}
-
-function runQpdf(args: string[], timeoutMs = toolTimeoutMs()) {
+function runQpdf(args: string[], timeoutMs = compressionToolTimeoutMs()) {
   return new Promise<void>((resolve, reject) => {
     throwIfPdfExecutionAborted();
     const child = spawn("qpdf", args, {

@@ -11,33 +11,52 @@ const originals = process.env.E2E_REAJUSTE_FIXTURE_DIR!;
 
 function monthlyFixture(month: number, unionScenario = false) {
   const rows: string[][] = [["0001", "EMPRESA DE TESTE", "Pág.:", "1"], ["FOLHA DE PAGAMENTO"], ["Local:", "01 MATRIZ"]];
-  const employees = unionScenario ? [
-    { id: "1", status: "Trabalhando", role: "Embalador a mão", sunday: "85,00" },
-    { id: "2", status: "Trabalhando", role: "OPERADOR", sunday: "85,00" },
-    { id: "3", status: "Trabalhando", role: month === 6 ? "MOTORISTA/ENTREGADOR" : "MOTORISTA-ENTREGADOR", sunday: "85,00" },
-    { id: "4", status: month === 6 ? "Trabalhando" : "Demitido", role: "OPERADOR DE EMPILHADEIRA", sunday: "85,00" },
-    { id: "5", status: "Trabalhando", role: "AJUDANTE DE MOTORISTA", sunday: "85,00" },
-    { id: "6", status: "Trabalhando", role: month === 6 ? "OPERADOR" : "MOTORISTA DE TRUCK", sunday: "85,00" },
-  ] : [
-    { id: "1", status: month === 6 ? "Trabalhando" : "Demitido", role: "Embalador a mão", sunday: "170,00" },
-    { id: "2", status: month === 6 ? "Lic. s/ Remuneraçäo" : "Trabalhando", role: "OPERADOR", sunday: "255,00" },
-    ...["Lic. s/ Remuneraçäo", "Demitido", "Aposent. Invalidez", "Detenção"].map((status, index) => ({ id: String(index + 3), status, role: "OPERADOR", sunday: "85,00" })),
-  ];
-  for (const employee of employees) rows.push(
-    ["Colaborador:", `${employee.id} - COLABORADOR TESTE ${employee.id}`, "Sit:", employee.status],
-    ["Cargo:", `000001 - ${employee.role}`],
-    ["565", "01", "Bonus Convenc. SINDECOMU", "", "1,00", "80,00"],
-    ["901", "01", "Indenização Compensatória", "", "0,00", employee.sunday],
-    ["INSS Proc:", "2.000,00"],
-  );
-  const xml = rows.map((row, index) => `<row r="${index + 1}">${row.map((cell, column) => `<c r="${String.fromCharCode(65 + column)}${index + 1}" t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`).join("");
-  return { name: `0${month}-2026.xlsx`, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(zipSync({
-    "[Content_Types].xml": strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
-    "_rels/.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'),
-    "xl/workbook.xml": strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
-    "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
-    "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${xml}</sheetData></worksheet>`),
-  })) };
+  const employees = unionScenario
+    ? [
+        { id: "1", status: "Trabalhando", role: "Embalador a mão", sunday: "85,00" },
+        { id: "2", status: "Trabalhando", role: "OPERADOR", sunday: "85,00" },
+        { id: "3", status: "Trabalhando", role: month === 6 ? "MOTORISTA/ENTREGADOR" : "MOTORISTA-ENTREGADOR", sunday: "85,00" },
+        { id: "4", status: month === 6 ? "Trabalhando" : "Demitido", role: "OPERADOR DE EMPILHADEIRA", sunday: "85,00" },
+        { id: "5", status: "Trabalhando", role: "AJUDANTE DE MOTORISTA", sunday: "85,00" },
+        { id: "6", status: "Trabalhando", role: month === 6 ? "OPERADOR" : "MOTORISTA DE TRUCK", sunday: "85,00" },
+      ]
+    : [
+        { id: "1", status: month === 6 ? "Trabalhando" : "Demitido", role: "Embalador a mão", sunday: "170,00" },
+        { id: "2", status: month === 6 ? "Lic. s/ Remuneraçäo" : "Trabalhando", role: "OPERADOR", sunday: "255,00" },
+        ...["Lic. s/ Remuneraçäo", "Demitido", "Aposent. Invalidez", "Detenção"].map((status, index) => ({
+          id: String(index + 3),
+          status,
+          role: "OPERADOR",
+          sunday: "85,00",
+        })),
+      ];
+  for (const employee of employees)
+    rows.push(
+      ["Colaborador:", `${employee.id} - COLABORADOR TESTE ${employee.id}`, "Sit:", employee.status],
+      ["Cargo:", `000001 - ${employee.role}`],
+      ["565", "01", "Bonus Convenc. SINDECOMU", "", "1,00", "80,00"],
+      ["901", "01", "Indenização Compensatória", "", "0,00", employee.sunday],
+      ["INSS Proc:", "2.000,00"],
+    );
+  const xml = rows
+    .map(
+      (row, index) =>
+        `<row r="${index + 1}">${row.map((cell, column) => `<c r="${String.fromCharCode(65 + column)}${index + 1}" t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`,
+    )
+    .join("");
+  return {
+    name: `0${month}-2026.xlsx`,
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from(
+      zipSync({
+        "[Content_Types].xml": strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
+        "_rels/.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'),
+        "xl/workbook.xml": strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
+        "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
+        "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${xml}</sheetData></worksheet>`),
+      }),
+    ),
+  };
 }
 
 test("monthly situation blocks all three amounts while the packer percentage remains configurable", async ({ page }) => {
@@ -65,7 +84,11 @@ test("monthly situation blocks all three amounts while the packer percentage rem
   expect(response.status()).toBe(200);
   const { report } = await response.json();
   expect(report).toMatchObject({ employeeCount: 6, issueCount: 0, bonusTotalCents: "2000", sundayTotalCents: "2500", grandTotalCents: "4500" });
-  expect(report.employees.flatMap((employee: { months: Array<{ exclusionReason?: string }> }) => employee.months).filter((month: { exclusionReason?: string }) => month.exclusionReason)).toHaveLength(10);
+  expect(
+    report.employees
+      .flatMap((employee: { months: Array<{ exclusionReason?: string }> }) => employee.months)
+      .filter((month: { exclusionReason?: string }) => month.exclusionReason),
+  ).toHaveLength(10);
   await page.locator("summary").filter({ hasText: "Conferência por colaborador e competência" }).click();
   await expect(page.getByText(/Cálculo bloqueado nesta competência:/).first()).toBeVisible();
   await special.fill("2,265555");
@@ -74,7 +97,9 @@ test("monthly situation blocks all three amounts while the packer percentage rem
   const button = page.getByRole("button", { name: "Detalhado", exact: true });
   await expect(button).toBeEnabled();
   const sent = page.waitForRequest(request => request.url().endsWith("/api/reajuste-salarial/gerar") && request.method() === "POST");
-  const generated = page.waitForResponse(response => response.url().endsWith("/api/reajuste-salarial/gerar") && response.request().method() === "POST", { timeout: 120_000 });
+  const generated = page.waitForResponse(response => response.url().endsWith("/api/reajuste-salarial/gerar") && response.request().method() === "POST", {
+    timeout: 120_000,
+  });
   const download = page.waitForEvent("download", { timeout: 120_000 });
   await button.click();
   const submitted = await sent;
@@ -115,7 +140,8 @@ test("union selection excludes drivers by default and exclusively applies their 
   async function analyzeScope() {
     const pending = page.waitForResponse(response => response.url().endsWith("/eventos/analisar"));
     await page.getByRole("button", { name: "Apurar eventos", exact: true }).click();
-    const response = await pending; expect(response.status()).toBe(200);
+    const response = await pending;
+    expect(response.status()).toBe(200);
     return (await response.json()).report;
   }
   const standard = await analyzeScope();
@@ -136,7 +162,8 @@ test("union selection excludes drivers by default and exclusively applies their 
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: label, exact: true }).click();
     expect((await response).status()).toBe(200);
-    const file = await download; expect(await file.failure()).toBeNull();
+    const file = await download;
+    expect(await file.failure()).toBeNull();
     expect((await PDFDocument.load(await readFile((await file.path())!))).getPageCount()).toBeGreaterThan(0);
   }
   await selection.uncheck();
@@ -148,7 +175,8 @@ test("union selection excludes drivers by default and exclusively applies their 
   }
   await page.getByRole("button", { name: "Limpar", exact: true }).click();
   await expect(selection).not.toBeChecked();
-  await selection.check(); await expect(rate).toHaveValue("");
+  await selection.check();
+  await expect(rate).toHaveValue("");
   await expect(calculator.getByLabel("Salário antigo (R$)", { exact: true })).toHaveValue("");
   await expect(calculator.locator("output")).toHaveText("—");
 });
@@ -169,10 +197,14 @@ test("original payroll imports with monthly eligibility and precise hand packer 
   expect((await unlock).status()).toBe(200);
   await expect(page).toHaveURL(/\/reajuste-salarial$/, { timeout: 30_000 });
   await expect(page.getByRole("tab", { name: "Antecipação Salarial", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.locator("#salary-adjustment-files").setInputFiles(await Promise.all([6, 7, 8].map(async month => {
-    const name = `0${month}-2026.xlsx`;
-    return { name, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: await readFile(path.join(originals, name)) };
-  })));
+  await page.locator("#salary-adjustment-files").setInputFiles(
+    await Promise.all(
+      [6, 7, 8].map(async month => {
+        const name = `0${month}-2026.xlsx`;
+        return { name, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: await readFile(path.join(originals, name)) };
+      }),
+    ),
+  );
   await page.getByLabel("Percentual restante a pagar (%)", { exact: true }).fill("1,08");
   await expect(page.getByLabel("Percentual para Embalador a mão (%)", { exact: true })).toHaveValue("");
   await page.getByLabel("Percentual para Embalador a mão (%)", { exact: true }).fill("2,2655");
@@ -191,7 +223,14 @@ test("original payroll imports with monthly eligibility and precise hand packer 
   const analysisResponse = await analysis;
   expect(analysisResponse.status()).toBe(200);
   const { report } = await analysisResponse.json();
-  expect(report).toMatchObject({ employeeCount: 774, branchCount: 8, issueCount: 0, bonusTotalCents: "1908000", sundayTotalCents: "930500", grandTotalCents: "2838500" });
+  expect(report).toMatchObject({
+    employeeCount: 774,
+    branchCount: 8,
+    issueCount: 0,
+    bonusTotalCents: "1908000",
+    sundayTotalCents: "930500",
+    grandTotalCents: "2838500",
+  });
   const product = JSON.parse(await readFile(path.join(root, "product-rules.private.json"), "utf8"));
   const comparable = (value: typeof report) => ({ ...value, generatedAt: "ignored" });
   // Avoid exposing payroll identities through test assertion diagnostics.
@@ -207,7 +246,9 @@ test("original payroll imports with monthly eligibility and precise hand packer 
     const button = page.getByRole("button", { name: label, exact: true });
     await expect(button).toBeEnabled();
     const request = page.waitForRequest(request => request.url().endsWith("/api/reajuste-salarial/gerar") && request.method() === "POST");
-    const response = page.waitForResponse(response => response.url().endsWith("/api/reajuste-salarial/gerar") && response.request().method() === "POST", { timeout: 120_000 });
+    const response = page.waitForResponse(response => response.url().endsWith("/api/reajuste-salarial/gerar") && response.request().method() === "POST", {
+      timeout: 120_000,
+    });
     const download = page.waitForEvent("download", { timeout: 120_000 });
     await button.click();
     const submitted = await request;
@@ -222,11 +263,27 @@ test("original payroll imports with monthly eligibility and precise hand packer 
     expect(pdf.getPageCount()).toBeGreaterThan(0);
     await writeFile(path.join(root, filename), bytes, { mode: 0o600 });
     pdfs.push({ kind, pages: pdf.getPageCount(), bytes: bytes.length });
-    await expect(page.getByRole("status").filter({ hasText: "PDF gerado." }))
-      .toHaveText(`PDF gerado. Baixando ${downloaded.suggestedFilename()}.`);
+    await expect(page.getByRole("status").filter({ hasText: "PDF gerado." })).toHaveText(`PDF gerado. Baixando ${downloaded.suggestedFilename()}.`);
     await expect(page.getByRole("button", { name: /^Remover \d\d-2026\.xlsx$/ })).toHaveCount(3);
     await expect(conference.locator("..")).not.toHaveAttribute("open");
   }
   expect(errors).toEqual([]);
-  await writeFile(path.join(root, "ui-summary.json"), JSON.stringify({ percentage: "1,08", packerPercentage: "2,2655", employees: 774, issues: 0, eventReportMatchesProduct: true, pageErrors: errors.length, pdfs, screenPercentageMatches: true, requestMethod: "POST", separatePdfs: true, filesRetained: true, conferenceCollapsed: true }), { mode: 0o600 });
+  await writeFile(
+    path.join(root, "ui-summary.json"),
+    JSON.stringify({
+      percentage: "1,08",
+      packerPercentage: "2,2655",
+      employees: 774,
+      issues: 0,
+      eventReportMatchesProduct: true,
+      pageErrors: errors.length,
+      pdfs,
+      screenPercentageMatches: true,
+      requestMethod: "POST",
+      separatePdfs: true,
+      filesRetained: true,
+      conferenceCollapsed: true,
+    }),
+    { mode: 0o600 },
+  );
 });

@@ -1,7 +1,7 @@
-import { AcceptInvitationForm } from "@/components/accept-invitation-form";
+import { AcceptInvitationForm } from "@/components/auth/accept-invitation-form";
 import { Providers } from "@/app/providers";
-import { ThemeToggle } from "@/components/theme-toggle";
-import styles from "@/components/portal-auth.module.css";
+import { ThemeToggle } from "@/components/shell/theme-toggle";
+import styles from "@/components/auth/portal-auth.module.css";
 
 type ConvitePageProps = {
   params: Promise<{ token: string }>;

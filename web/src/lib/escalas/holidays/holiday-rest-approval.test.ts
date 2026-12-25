@@ -148,9 +148,9 @@ describe("aprovação individual da folga em feriado fechado", () => {
   });
 
   it.each([
-    { first: sunday, last: saturday, closing: holiday, rests: [sunday, saturday], offDays: 3, invalid: true },
-    { first: "2027-12-19", last: "2027-12-25", closing: "2027-12-25", rests: ["2027-12-19"], offDays: 2, invalid: false },
-  ])("conta a folga aprovada uma vez no perfil de fim de semana fixo (feriado=$closing)", ({ first, last, closing, rests, offDays, invalid }) => {
+    { first: sunday, last: saturday, closing: holiday, rests: [sunday, saturday], offDays: 2 },
+    { first: "2027-04-25", last: "2027-05-01", closing: "2027-05-01", rests: ["2027-04-25"], offDays: 2 },
+  ])("no fim de semana fixo aceita a semana com a folga gravada no feriado (feriado=$closing)", ({ first, last, closing, rests, offDays }) => {
     const input = scenario();
     input.startDate = first;
     input.endDate = last;
@@ -164,23 +164,14 @@ describe("aprovação individual da folga em feriado fechado", () => {
     };
     input.assignments = dateRange(first, last).map(date =>
       date === closing
-        ? { employeeId: "p1", date, kind: "HOLIDAY", locked: true }
+        ? { employeeId: "p1", date, kind: "HOLIDAY", locked: true, holidayRestApproved: true }
         : rests.includes(date)
           ? { employeeId: "p1", date, kind: "OFF" }
           : { employeeId: "p1", date, kind: "WORK", shiftId: "day" },
     );
-    const approved = editClosedHolidayRest(input, { ...approval, date: closing });
-    const review = validateSavedEscala(approved);
-    expect(review.summaries[0]).toMatchObject({ offDays, holidayOffDays: 1 });
-    const issues = review.issues.filter(issue => issue.code === "FIVE_BY_TWO");
-    if (invalid)
-      expect(issues).toEqual([
-        expect.objectContaining({
-          severity: "ERROR",
-          message: expect.stringContaining("4 dias de trabalho e 3 folgas"),
-        }),
-      ]);
-    else expect(issues).toEqual([]);
+    const review = validateSavedEscala(input);
+    expect(review.summaries[0]).toMatchObject({ offDays });
+    expect(review.issues.filter(issue => issue.code === "FIVE_BY_TWO" || issue.code === "WEEKLY_MINUTES")).toEqual([]);
   });
 
   it.each([1, 2])("conta o F aprovado no domingo fechado sem duplicação (%s folgas comuns)", commonRests => {
@@ -416,5 +407,30 @@ describe("aprovação individual da folga em feriado fechado", () => {
     expect(() => editClosedHolidayRest(input, ordinary)).toThrow();
     for (const draft of [missing, absent, open, disabled, training]) expect(() => editClosedHolidayRest(draft, approval)).toThrow();
     expect(absent.assignments.find(day => day.date === holiday)).toMatchObject({ kind: "ABSENCE", absenceSource: "MANUAL" });
+  });
+});
+
+describe("folga em feriado no fim de semana fixo", () => {
+  const fixedWeekend = (date: string) => {
+    const input = scenario();
+    input.policy = { ...input.policy, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY", closedDates: [date], holidayDates: [date], paidHolidayDates: [date] };
+    input.assignments = input.assignments.filter(day => day.date !== date).concat({ employeeId: "p1", date, kind: "HOLIDAY" });
+    return input;
+  };
+
+  it("recusa o feriado de segunda a sexta com o motivo em português", () => {
+    expect(() => editClosedHolidayRest(fixedWeekend(holiday), approval)).toThrow(/fim de semana fixo/i);
+  });
+
+  it("continua aceitando o feriado de sábado", () => {
+    const next = editClosedHolidayRest(fixedWeekend(saturday), { ...approval, date: saturday });
+    expect(next.assignments).toContainEqual({ employeeId: "p1", date: saturday, kind: "HOLIDAY", holidayRestApproved: true });
+  });
+
+  it("deixa retirar uma confirmação antiga de dia útil", () => {
+    const input = fixedWeekend(holiday);
+    input.assignments = input.assignments.map(day => (day.date === holiday ? { ...day, holidayRestApproved: true as const } : day));
+    const next = editClosedHolidayRest(input, { ...approval, approved: false });
+    expect(next.assignments.some(day => day.holidayRestApproved)).toBe(false);
   });
 });

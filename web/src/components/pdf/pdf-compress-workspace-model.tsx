@@ -174,6 +174,8 @@ export function resolveCompressionCompletion(outputs: readonly PdfOutput[], erro
 
 export const COMPRESSION_PRESETS = PDF_COMPRESSION_PRESETS;
 
+export const DPI_OPTIONS = [72, 96, 120, 150, 200, 220, 300] as const;
+
 export const QUALITY_OPTIONS: Array<{
   value: Exclude<CompressionQuality, "AUTOMATIC">;
   label: string;

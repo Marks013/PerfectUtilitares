@@ -9,7 +9,8 @@ from ortools.sat.python import cp_model
 from coverage_comparison import CoverageComparison
 from coverage_service_protection import SERVICE_CONFLICT, add_service_protection
 from model_input import ModelInputError, validate_model_input
-from solver import MAX_SECONDS, _coverage, days_between, solve
+from runtime_settings import MAX_SECONDS
+from solver import _coverage, days_between, solve
 from test_december_cutover import fixture as december_fixture
 from test_solver import fixture, make_untimed
 

@@ -5,6 +5,9 @@
   border: 1px solid var(--app-border-strong);
   border-radius: var(--app-radius-md);
   background: var(--app-card);
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 2.2vw, 1.4rem);
 }
 
 .batchSummary,
@@ -46,12 +49,6 @@
   color: var(--app-muted);
   font-size: 0.75rem;
   line-height: 1.35;
-}
-
-.batchPanel {
-  display: grid;
-  gap: 1rem;
-  padding: clamp(1rem, 2.2vw, 1.4rem);
 }
 
 .batchPanel:not([open]) {

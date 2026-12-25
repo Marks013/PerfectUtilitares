@@ -1,16 +1,26 @@
 import { expect, test, type Page } from "./fixtures";
 import {
-  clearPdfWork, download, gate, jobBody, mockPdfApi, openPdfScreen, outputArtifact,
-  pdfUpload, recordDownloads, reportHalfUpload, textUpload,
+  clearPdfWork,
+  download,
+  gate,
+  jobBody,
+  mockPdfApi,
+  openPdfScreen,
+  outputArtifact,
+  pdfUpload,
+  recordDownloads,
+  reportHalfUpload,
+  textUpload,
 } from "./pdf-screens-support";
 
 const input = (page: Page) => page.getByLabel("Selecionar arquivos PDF");
 const submit = (page: Page) => page.locator('[data-testid="pdf-compress-files"] [data-testid="pdf-primary-button"]');
 const alert = (page: Page) => page.locator('[data-testid="pdf-compression-workspace"]').getByRole("alert");
-const compressed = (id: string, outcome: "COMPRESSED" | "UNCHANGED") => outputArtifact(id, `${id}.pdf`, {
-  sizeBytes: "1024",
-  metadata: { compression: { outcome, sourceSizeBytes: "2048" } },
-});
+const compressed = (id: string, outcome: "COMPRESSED" | "UNCHANGED") =>
+  outputArtifact(id, `${id}.pdf`, {
+    sizeBytes: "1024",
+    metadata: { compression: { outcome, sourceSizeBytes: "2048" } },
+  });
 
 test("Comprimir: valida, envia os ajustes escolhidos, mostra o avanço e baixa o resultado", async ({ page }) => {
   await reportHalfUpload(page);
@@ -66,9 +76,15 @@ test("Comprimir: valida, envia os ajustes escolhidos, mostra o avanço e baixa o
   expect(api.sent("POST", "")[0]?.body).toEqual({
     operation: "COMPRESS",
     options: {
-      quality: "CUSTOM", method: "AUTO", dpi: 96, colorMode: "MONOCHROME", imageQuality: 72, monochromeThreshold: 128,
+      quality: "CUSTOM",
+      method: "AUTO",
+      dpi: 96,
+      colorMode: "MONOCHROME",
+      imageQuality: 72,
+      monochromeThreshold: 128,
       userOverrides: { method: false, dpi: true, colorMode: true, imageQuality: false, monochromeThreshold: true },
-      preserveTextLayer: true, allowSemanticLoss: false,
+      preserveTextLayer: true,
+      allowSemanticLoss: false,
     },
   });
   expect(api.sent("POST", "/cmp/files")[0]?.headers["x-file-name"]).toBe("relatorio.pdf");
@@ -104,7 +120,7 @@ test("Comprimir: mostra a recusa do servidor, a falha de conexão e descarta o r
   await expect(alert(page)).toContainText("PDF recusado.");
   await submit(page).click();
   await expect(alert(page)).toContainText("Não foi possível comprimir os PDFs.");
-  await expect.poll(() => api.sent("DELETE", /^\/j\d$/).map((call) => call.path)).toEqual(["/j3", "/j4"]);
+  await expect.poll(() => api.sent("DELETE", /^\/j\d$/).map(call => call.path)).toEqual(["/j3", "/j4"]);
 });
 
 test("Comprimir: avisa a falha do processamento, mantém originais sem baixar e oferece ZIP", async ({ page }) => {
@@ -176,7 +192,7 @@ test("Comprimir: um envio que cai encerra o lote, e a nova tentativa mantém o a
     return { json: jobBody("j1", "DRAFT") };
   });
   await openPdfScreen(page, "/pdf/comprimir");
-  await input(page).setInputFiles(await Promise.all([1, 2, 3, 4].map((n) => pdfUpload(`documento-${n}.pdf`))));
+  await input(page).setInputFiles(await Promise.all([1, 2, 3, 4].map(n => pdfUpload(`documento-${n}.pdf`))));
   await expect(submit(page)).toBeEnabled({ timeout: 30_000 });
   await submit(page).click();
   await expect(alert(page)).toContainText("A conexão foi interrompida ao enviar");

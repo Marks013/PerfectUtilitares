@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import type { JornadaBatchReport } from "./batch-types";
-import { drawDetailedSchedules, drawErrors, drawFooter, drawFrequentSchedules, drawHeader, drawNoErrors, drawSummary } from "./batch-pdf-render";
+import { drawDetailedSchedules, drawErrors, drawFrequentSchedules, drawHeader, drawNoErrors, drawSummary } from "./batch-pdf-render";
+import { drawFooter } from "./pdf-footer";
 
 export {
   formatBatchLineLabel,

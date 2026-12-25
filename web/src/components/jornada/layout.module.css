@@ -24,11 +24,13 @@
 }
 
 .moduleHeading span {
-  color: var(--app-muted); font-size: 0.85rem;
+  color: var(--app-muted);
+  font-size: 0.85rem;
 }
 
 .modulePage {
-  min-width: 0; padding-top: 1.2rem;
+  min-width: 0;
+  padding-top: 1.2rem;
 }
 
 .module :is(a, button, input, summary):focus-visible {

@@ -4,7 +4,8 @@ import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { sortEmployees } from "@/lib/escalas/presentation/order";
 import type { EscalaInput } from "@/lib/escalas/types";
 import type { EscalaRecoveryContext } from "../workspace/recovery-navigation";
-import { groupValidationIssues, type ReviewTarget, reviewNoticeText } from "./validation-guidance";
+import { groupValidationIssues, reviewNoticeText } from "./validation-guidance";
+import type { ReviewTarget } from "./review-target";
 import { addDate, displayDate } from "../workspace/workspace-model";
 
 export type ReviewGrouping = "issue" | "person";

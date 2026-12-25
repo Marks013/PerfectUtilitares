@@ -44,6 +44,8 @@ jobs:
       ADMIN_PASSWORD: ci-only-admin-password
       DEFAULT_TENANT_NAME: CI
       DEFAULT_TENANT_SLUG: ci
+      # Os testes com o qpdf real falham aqui, em vez de serem pulados, se o binário faltar.
+      PERFECT_REQUIRE_QPDF: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -62,8 +64,8 @@ jobs:
         run: node web/scripts/verify-pr-change-scope.mjs
       - name: Install dependencies
         run: npm ci
-      - name: Install PDF rendering tools for code regressions
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y poppler-utils
+      - name: Install PDF tools for code regressions
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y poppler-utils qpdf
       - name: Validate and audit dependencies
         run: |
           npm ls --all
@@ -284,6 +286,13 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,size=512m --env XDG_CACHE_HOME=/tmp/cache \
             --volume "$PWD/src/lib/pdf:/source:ro" --workdir /source \
             --entrypoint /opt/pdf-office/bin/python3 web-pdf-office-regression office-export-tests.py
+          # A recompressão de JPEG usa o pikepdf, que só existe no Python de runtime do worker.
+          docker run --rm --network none --read-only --memory 2g --cpus 2 \
+            --tmpfs /tmp:rw,nosuid,nodev,size=512m \
+            --volume "$PWD/src/lib/pdf:/source:ro" --workdir /source \
+            --entrypoint /opt/pdf-runtime/bin/python3 web-pdf-office-regression jpeg-xobject-resample.test.py
+          python3 -B scripts/pdf/benchmark-balanced.test.py
+          for test in ops/test_*.py; do python3 -B "$test"; done
       - name: Audit every application runtime image
         working-directory: web
         run: npm run security:containers

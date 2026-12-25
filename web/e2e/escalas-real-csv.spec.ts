@@ -23,7 +23,10 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   await page.getByLabel("Código da filial", { exact: true }).fill("02");
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Validação privada isolada");
   await fillPlanningCreationMonth(page, "2026-11");
-  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/criacao") && response.request().postDataJSON()?.action === "CREATE_MONTH");
+  const creating = page.waitForResponse(
+    response =>
+      response.request().method() === "POST" && response.url().endsWith("/api/escalas/criacao") && response.request().postDataJSON()?.action === "CREATE_MONTH",
+  );
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const createdResponse = await creating;
   expect(createdResponse.status()).toBe(201);
@@ -34,14 +37,21 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   await page.locator('button[aria-controls="escala-area-team"]').click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "FPRE136.CSV", mimeType: "text/csv", buffer: csv });
-  expect(reviewed.preview.layout).toBe("FPRE136"); expect(reviewed.preview.blockers).toEqual([]); expect(reviewed.preview.canApply).toBe(true);
+  expect(reviewed.preview.layout).toBe("FPRE136");
+  expect(reviewed.preview.blockers).toEqual([]);
+  expect(reviewed.preview.canApply).toBe(true);
   const imported = await applyReplacement(page, reviewed.panel, "EMPLOYEES");
   const originalEmployees: EscalaInput["employees"] = imported.workspace.input.employees;
   expect(originalEmployees.length > 1).toBe(true);
-  expect(reviewed.preview.counts.addedPeople).toBe(originalEmployees.length); expect(reviewed.preview.counts.removedPeople).toBe(0);
+  expect(reviewed.preview.counts.addedPeople).toBe(originalEmployees.length);
+  expect(reviewed.preview.counts.removedPeople).toBe(0);
   await openEscalasArea(page, "generate");
   await journey.selectOption("42");
-  const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
+  const generating = page.waitForResponse(
+    response =>
+      response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE",
+    { timeout: 40_000 },
+  );
   await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar folgas)$/ }).click();
   const generatedResponse = await generating;
   expect(generatedResponse.status()).toBe(200);
@@ -55,13 +65,21 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   expect(proposed.policy.reviewed).toBe(false);
   expect(proposed.employees.length).toBe(originalEmployees.length);
   const learnerIds = new Set(originalEmployees.filter(person => person.role === "AUX. DE SERVIÇOS EM SUPER").map(person => person.id));
-  expect(proposed.employees.filter(person => person.planningEnabled === false).map(person => person.id).sort()).toEqual([...learnerIds].sort());
+  expect(
+    proposed.employees
+      .filter(person => person.planningEnabled === false)
+      .map(person => person.id)
+      .sort(),
+  ).toEqual([...learnerIds].sort());
   expect(proposed.employees.every(person => person.weeklyHours === 42)).toBe(true);
   const originals = new Map(originalEmployees.map(person => [person.id, JSON.stringify(person.sourceSchedule)]));
   expect(proposed.employees.every(person => JSON.stringify(person.sourceSchedule) === originals.get(person.id))).toBe(true);
   for (const person of proposed.employees) {
     const rows = proposed.assignments.filter(item => item.employeeId === person.id);
-    if (learnerIds.has(person.id)) { expect(rows).toEqual([]); continue; }
+    if (learnerIds.has(person.id)) {
+      expect(rows).toEqual([]);
+      continue;
+    }
     expect(rows.length > 0).toBe(true);
     for (let week = 0; week < rows.length; week += 7) {
       const group = rows.slice(week, week + 7);
@@ -77,7 +95,12 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
       expect(minutes).toBe(effectiveWeeklyMinutes(person, group[0].date));
     }
   }
-  const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL");
+  const saving = page.waitForResponse(
+    response =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/api/escalas/rascunho") &&
+      response.request().postDataJSON()?.action === "APPLY_PROPOSAL",
+  );
   await page.getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   expect((await saving).status()).toBe(200);
@@ -104,7 +127,10 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
       const sheet = await readSheet(bytes, "Escala");
       const rosterRegistrations = new Set(sheet.slice(4, Number(filter[1])).map(row => row[1]));
       expect(proposed.employees.filter(person => !learnerIds.has(person.id)).every(person => rosterRegistrations.has(person.registration))).toBe(true);
-      const allSheets = Object.entries(zip).filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name)).map(([, bytes]) => strFromU8(bytes)).join(" ");
+      const allSheets = Object.entries(zip)
+        .filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
+        .map(([, bytes]) => strFromU8(bytes))
+        .join(" ");
       expect(proposed.employees.every(person => allSheets.includes(">" + person.registration + "<"))).toBe(true);
       expect(proposed.employees.filter(person => learnerIds.has(person.id)).every(person => !rosterRegistrations.has(person.registration))).toBe(true);
       expect(strFromU8(zip["xl/workbook.xml"])).not.toMatch(/name="(?:Capacidade|Desfalques|Analises|Análises)"/);

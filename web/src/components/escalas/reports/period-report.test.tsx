@@ -152,7 +152,7 @@ function button(tree: ReactElement<NodeProps>[], label: string) {
 function check(tree: ReactElement<NodeProps>[], label: string, checked = true) {
   const found = tree.find(node => node.type === Check && node.props.label === label);
   if (!isValidElement<Parameters<typeof Check>[0]>(found)) throw new Error(`Opção ausente: ${label}`);
-  found.props.onChange(checked);
+  found.props.onChange?.(checked);
 }
 
 async function settle() {
@@ -369,6 +369,7 @@ describe("relatório de 21 a 20", () => {
     render(first, plans);
     await settle();
     button(render(first, plans), "Gerar PDF de 21 a 20")?.onClick?.();
+    await settle();
     const signal = fetcher.mock.calls[2][1].signal;
     select(render(first, plans), "Colaboradores", "enc");
     render(first, plans);
@@ -401,6 +402,7 @@ describe("relatório de 21 a 20", () => {
     await settle();
     button(render(first, plans), "Gerar PDF de 21 a 20")?.onClick?.();
     expect(button(render(first, plans), "Gerar PDF de 21 a 20")?.disabled).toBe(true);
+    await settle();
 
     render(first, plans, true);
     expect(fetcher.mock.calls[2][1].signal.aborted).toBe(true);
@@ -605,6 +607,7 @@ describe("relatório de 21 a 20", () => {
     expect(tree.some(node => node.type === Field && node.props.label === "Conteúdo do relatório do período")).toBe(true);
     expect(button(tree, "Gerar XLSX de 21 a 20")).toBeDefined();
     button(tree, "Gerar PDF de 21 a 20")?.onClick?.();
+    await settle();
     const signal = fetcher.mock.calls[2][1].signal;
     select(render(first, plans), "Tipo de relatório", "operational");
     tree = render(first, plans);

@@ -9,22 +9,9 @@ if (!/^\d+$/.test(configuredLimit) || !Number.isSafeInteger(keepLimit)) {
   throw new Error("ARTIFACT_KEEP_LIMIT deve ser um inteiro não negativo.");
 }
 
-const removableDirs = [
-  ".turbo",
-  ".cache",
-  ".tmp",
-  "tmp",
-  "temp",
-];
+const removableDirs = [".turbo", ".cache", ".tmp", "tmp", "temp"];
 
-const rotatedDirs = [
-  ".deploy",
-  "deploy-artifacts",
-  "artifacts",
-  "backups",
-  "backup",
-  "logs",
-];
+const rotatedDirs = [".deploy", "deploy-artifacts", "artifacts", "backups", "backup", "logs"];
 
 function safeResolve(relativePath) {
   const target = path.resolve(root, relativePath);
@@ -65,12 +52,10 @@ for (const relativePath of rotatedDirs) {
 
   const entries = fs
     .readdirSync(target)
-    .map((name) => {
+    .map(name => {
       const entryPath = path.join(target, name);
       const entryStat = statEntry(entryPath);
-      return entryStat?.isFile() || entryStat?.isDirectory()
-        ? { path: entryPath, mtimeMs: entryStat.mtimeMs }
-        : null;
+      return entryStat?.isFile() || entryStat?.isDirectory() ? { path: entryPath, mtimeMs: entryStat.mtimeMs } : null;
     })
     .filter(Boolean)
     .sort((a, b) => b.mtimeMs - a.mtimeMs);

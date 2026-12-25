@@ -2671,7 +2671,7 @@ describe("Shared operational provenance", () => {
         startDate: "2027-01-21",
         endDate: "2027-02-20",
         periodMode: "PAYROLL_21_20",
-        defaultWeeklyHours: revoked ? 40 : 42,
+        defaultWeeklyHours: 42,
         assignments: [],
         policy: { reviewed: false, reviewedBy: "", compensationAuthorized: false },
       },

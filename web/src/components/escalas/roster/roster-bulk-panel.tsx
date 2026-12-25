@@ -7,51 +7,41 @@ import textStyles from "../styles/text.module.css";
 import { RosterBulkAbsence } from "../absences/roster-cell-absence";
 import { displayDate } from "../workspace/workspace-model";
 import type { rosterBulkActions } from "./roster-bulk-actions";
-import type { BulkSelection, RosterProps } from "./roster-types";
+import type { BulkSelection, RosterAbsences } from "./roster-types";
 import { Button } from "@/components/ui/button";
 
 export function RosterBulkPanel({
   input,
-  bulk,
-  bulkBusy,
-  bulkPerson,
-  bulkOperationalErrors,
+  selection: { bulk, bulkBusy, bulkPerson, bulkOperationalErrors },
   actions: { startBulk, resetBulk, focusBulkStep, reviewBulk },
-  canEditRosterDays,
-  canBulkAbsence,
-  managedTeam,
-  changeAbsence,
-  globalAbsenceChanged,
-  apply,
-  setBulkSelection,
-  setBulkBusy,
-  setNotice,
-  rosterHeading,
-  bulkWorkToggle,
-  bulkAbsenceToggle,
-  bulkReviewButton,
-  bulkReviewHeading,
+  permissions: { canEditRosterDays, canBulkAbsence, managedTeam },
+  absences: { change: changeAbsence, onGlobalChanged: globalAbsenceChanged },
+  updates: { apply, setBulkSelection, setBulkBusy, setNotice },
+  refs: { rosterHeading, bulkWorkToggle, bulkAbsenceToggle, bulkReviewButton, bulkReviewHeading },
 }: {
   input: EscalaInput;
-  bulk: BulkSelection | null;
-  bulkBusy: boolean;
-  bulkPerson: EscalaEmployee | undefined;
-  bulkOperationalErrors: NonNullable<BulkSelection["work"]>["impact"]["newErrors"];
+  selection: {
+    bulk: BulkSelection | null;
+    bulkBusy: boolean;
+    bulkPerson: EscalaEmployee | undefined;
+    bulkOperationalErrors: NonNullable<BulkSelection["work"]>["impact"]["newErrors"];
+  };
   actions: ReturnType<typeof rosterBulkActions>;
-  canEditRosterDays: boolean;
-  canBulkAbsence: boolean;
-  managedTeam: boolean;
-  changeAbsence: RosterProps["changeAbsence"];
-  globalAbsenceChanged: ((message: string) => void) | undefined;
-  apply: (next: EscalaInput) => void;
-  setBulkSelection: (next: BulkSelection | null) => void;
-  setBulkBusy: (busy: boolean) => void;
-  setNotice: (notice: string) => void;
-  rosterHeading: { readonly current: HTMLHeadingElement | null };
-  bulkWorkToggle: RefObject<HTMLButtonElement | null>;
-  bulkAbsenceToggle: RefObject<HTMLButtonElement | null>;
-  bulkReviewButton: RefObject<HTMLButtonElement | null>;
-  bulkReviewHeading: RefObject<HTMLHeadingElement | null>;
+  permissions: { canEditRosterDays: boolean; canBulkAbsence: boolean; managedTeam: boolean };
+  absences: { change: RosterAbsences["change"]; onGlobalChanged: ((message: string) => void) | undefined };
+  updates: {
+    apply: (next: EscalaInput) => void;
+    setBulkSelection: (next: BulkSelection | null) => void;
+    setBulkBusy: (busy: boolean) => void;
+    setNotice: (notice: string) => void;
+  };
+  refs: {
+    rosterHeading: { readonly current: HTMLHeadingElement | null };
+    bulkWorkToggle: RefObject<HTMLButtonElement | null>;
+    bulkAbsenceToggle: RefObject<HTMLButtonElement | null>;
+    bulkReviewButton: RefObject<HTMLButtonElement | null>;
+    bulkReviewHeading: RefObject<HTMLHeadingElement | null>;
+  };
 }) {
   return (
     <section className={layoutStyles.stackSmall} aria-label="Marcação em lote pela grade" aria-busy={bulkBusy}>

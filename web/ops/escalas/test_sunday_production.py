@@ -339,7 +339,7 @@ class ProductionSundayTests(unittest.TestCase):
         baseline = {('p0', day): {'employeeId': 'p0', 'date': day, 'kind': 'WORK', 'shiftId': 'day'} for day in dates}
         baseline['p1', dates[0]] = {'employeeId': 'p1', 'date': dates[0], 'kind': 'OFF'}
         replacement = {'p1': {day: {'kind': 'OFF'} for day in dates}}
-        with patch('solver.balanced_rest_hints', return_value=replacement) as balanced:
+        with patch('seed_hints.balanced_rest_hints', return_value=replacement) as balanced:
             reused = _feasibility_hints(model, data['employees'], dates, off, work, choices, active, baseline, {}, data['policy'])
         self.assertTrue(reused)
         self.assertEqual([person['id'] for person in balanced.call_args.args[0]], ['p1'])
@@ -417,7 +417,7 @@ class ProductionSundayTests(unittest.TestCase):
                 elif case == 'wrong-duty':
                     entries[0]['kind'] = 'DUTY'
                 baseline = {(entry['employeeId'], entry['date']): entry for entry in entries}
-                with patch('solver.balanced_rest_hints', return_value={}) as balanced:
+                with patch('seed_hints.balanced_rest_hints', return_value={}) as balanced:
                     exact = _feasibility_hints(model, [person], dates, off, work, choices, active, baseline, {'day': (480,)}, {**fixture()['policy'], '_simulation': False})
                 self.assertEqual(exact, case == 'complete')
                 self.assertEqual(balanced.call_count, int(case != 'complete'))
@@ -631,7 +631,7 @@ class ProductionSundayTests(unittest.TestCase):
 
     def test_expired_hint_budget_returns_without_a_partial_person(self):
         from hints import balanced_rest_hints
-        from solver import instant, sunday_limit
+        from shift_rules import instant, sunday_limit
         data = fixture()
         result = balanced_rest_hints(data['employees'], ['2026-11-02'], {}, {}, {}, {},
                                      data['policy'], instant, sunday_limit, deadline=time.monotonic() - 1)
@@ -799,7 +799,7 @@ class SundayCoverageGuardTests(unittest.TestCase):
         self.assertEqual(len(model.proto.constraints), 0)
         self.assertTrue(all(tuple(variable.domain) == (0, 1) for variable in model.proto.variables))
         model.clear_hints()
-        with patch('solver.balanced_rest_hints', return_value={}) as balanced:
+        with patch('seed_hints.balanced_rest_hints', return_value={}) as balanced:
             self.assertFalse(_feasibility_hints(*args, prefer_baseline=False))
         self.assertEqual(balanced.call_count, 1)
         self.assertFalse(balanced.call_args.kwargs.get('preserve_rest_pattern', False))

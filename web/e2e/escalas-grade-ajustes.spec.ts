@@ -16,8 +16,16 @@ async function createDraft(page: Page, prefix: string) {
   await page.goto("/escala");
   const headers = { origin: new URL(page.url()).origin };
   const input = newInput(`${prefix}-${Date.now().toString(36)}`, "Ajustes sintéticos", "2027-01", 42);
-  input.employees = ["Loja", "Padaria"].map((sector, index) => ({ ...newEmployee(42, input.shifts[0].id), id: `grade-${index}`,
-    registration: `G-${index}`, name: `Pessoa da grade ${index}`, sector, role: "Atendente", activeFrom: "2020-01-01", sex: "F" as const }));
+  input.employees = ["Loja", "Padaria"].map((sector, index) => ({
+    ...newEmployee(42, input.shifts[0].id),
+    id: `grade-${index}`,
+    registration: `G-${index}`,
+    name: `Pessoa da grade ${index}`,
+    sector,
+    role: "Atendente",
+    activeFrom: "2020-01-01",
+    sex: "F" as const,
+  }));
   const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   await page.goto("/escala");
   await selectEscalasWorkspace(page, workspace);
@@ -25,8 +33,7 @@ async function createDraft(page: Page, prefix: string) {
   return workspace;
 }
 
-const read = async (page: Page, workspace: EscalaWorkspace) =>
-  responseWorkspace(await page.request.get(`/api/escalas?id=${workspace.id}`));
+const read = async (page: Page, workspace: EscalaWorkspace) => responseWorkspace(await page.request.get(`/api/escalas?id=${workspace.id}`));
 
 test("shift editor, mandatory coverage and movement priorities keep typed values and save exactly what was chosen", async ({ page }) => {
   const workspace = await createDraft(page, "E2E-GRADE-AJ");
@@ -58,8 +65,14 @@ test("shift editor, mandatory coverage and movement priorities keep typed values
     await expect(shifts.getByRole("button", { name: "Aplicar turno", exact: true })).toHaveCount(0);
     await expect.poll(async () => (await read(page, workspace)).input.shifts.length).toBe(before + 1);
     const added = (await read(page, workspace)).input.shifts.at(-1);
-    expect(added).toMatchObject({ name: "06:00 10:00 11:00 15:24", segments: [{ start: 360, end: 600, kind: "WORK" },
-      { start: 600, end: 660, kind: "BREAK" }, { start: 660, end: 924, kind: "WORK" }] });
+    expect(added).toMatchObject({
+      name: "06:00 10:00 11:00 15:24",
+      segments: [
+        { start: 360, end: 600, kind: "WORK" },
+        { start: 600, end: 660, kind: "BREAK" },
+        { start: 660, end: 924, kind: "WORK" },
+      ],
+    });
 
     const row = shifts.getByRole("listitem").filter({ hasText: "06:00 10:00 11:00 15:24" });
     await row.getByRole("button", { name: /^Editar T/ }).click();
@@ -72,7 +85,11 @@ test("shift editor, mandatory coverage and movement priorities keep typed values
     await shifts.getByRole("button", { name: "Adicionar turno", exact: true }).click();
     await expect(name).toHaveValue("");
     await shifts.getByRole("button", { name: "Cancelar", exact: true }).click();
-    await shifts.getByRole("listitem").filter({ hasText: "Turno da grade" }).getByRole("button", { name: /^Excluir T/ }).click();
+    await shifts
+      .getByRole("listitem")
+      .filter({ hasText: "Turno da grade" })
+      .getByRole("button", { name: /^Excluir T/ })
+      .click();
     await shifts.getByRole("button", { name: "Confirmar exclusão", exact: true }).click();
     await expect.poll(async () => (await read(page, workspace)).input.shifts.length).toBe(before);
 
@@ -101,7 +118,8 @@ test("shift editor, mandatory coverage and movement priorities keep typed values
     for (let day = 1; day < 7; day++) await weekdays.nth(day).uncheck();
     await add.click();
     await expect(coverage.getByRole("alert")).toHaveCount(0);
-    await expect.poll(async () => (await read(page, workspace)).input.demands.filter(demand => !demand.estimated))
+    await expect
+      .poll(async () => (await read(page, workspace)).input.demands.filter(demand => !demand.estimated))
       .toMatchObject([{ date: "2027-01-04", sector: "Loja", start: 480, end: 720, minimum: 2 }]);
     await add.click();
     await expect(coverage.getByRole("alert")).toContainText("Já existe cobertura");
@@ -130,7 +148,12 @@ test("shift editor, mandatory coverage and movement priorities keep typed values
     await include.click();
     await expect(movement.getByRole("status")).toContainText("Indicação incluída para 4 dia(s)");
     await expect.poll(async () => (await read(page, workspace)).input.movementPriorities?.length).toBe(4);
-    expect((await read(page, workspace)).input.movementPriorities?.[0]).toEqual({ startDate: "2027-01-04", endDate: "2027-01-04", level: "LOW", sector: "Padaria" });
+    expect((await read(page, workspace)).input.movementPriorities?.[0]).toEqual({
+      startDate: "2027-01-04",
+      endDate: "2027-01-04",
+      level: "LOW",
+      sector: "Padaria",
+    });
     await movement.getByRole("button", { name: "Remover indicação de Padaria em 04/01/2027", exact: true }).click();
     await expect(movement.getByRole("status")).toContainText("Indicação removida");
     await expect.poll(async () => (await read(page, workspace)).input.movementPriorities?.length).toBe(3);
@@ -143,8 +166,12 @@ test("shift editor, mandatory coverage and movement priorities keep typed values
 test("draft holiday update previews, keeps refusals visible and applies once with the previewed token", async ({ page }) => {
   const workspace = await createDraft(page, "E2E-GRADE-FER");
   const preview = {
-    municipality: "UMUARAMA", dates: [{ date: "2027-01-20", before: "NONE", after: "CLOSED" }], changedAssignments: 2,
-    conflicts: [], calendar: [{ date: "2027-01-20", name: "Feriado sintético", state: "CLOSED" }], impactToken: "a".repeat(64),
+    municipality: "UMUARAMA",
+    dates: [{ date: "2027-01-20", before: "NONE", after: "CLOSED" }],
+    changedAssignments: 2,
+    conflicts: [],
+    calendar: [{ date: "2027-01-20", name: "Feriado sintético", state: "CLOSED" }],
+    impactToken: "a".repeat(64),
   };
   const sent: { action: string; impactToken?: string; expectedRevision: number }[] = [];
   let answer: { status?: number; json: unknown } = { json: { ...preview, impactToken: "incomplete" } };
@@ -153,7 +180,10 @@ test("draft holiday update previews, keeps refusals visible and applies once wit
   try {
     await page.route("**/api/escalas/feriados/rascunho", async route => {
       sent.push(route.request().postDataJSON());
-      if (held) await new Promise<void>(resolve => { release = resolve; });
+      if (held)
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
       await route.fulfill(answer);
     });
     await openEscalasArea(page, "review");
@@ -201,8 +231,10 @@ test("draft holiday update previews, keeps refusals visible and applies once wit
 });
 
 test("municipal calendars keep local adjustments until the impact is reviewed and saved once", async ({ page }) => {
-  const settings = { UMUARAMA: { holidayDates: [] as string[], closedDates: [] as string[] },
-    ICARAIMA: { holidayDates: [] as string[], closedDates: [] as string[] } };
+  const settings = {
+    UMUARAMA: { holidayDates: [] as string[], closedDates: [] as string[] },
+    ICARAIMA: { holidayDates: [] as string[], closedDates: [] as string[] },
+  };
   const denials = { UMUARAMA: [], ICARAIMA: [] };
   const view = (revision: number, value: unknown = settings) => ({ json: { revision, settings: value, writesEnabled: true, holidayWorkDenials: denials } });
   const sent: { method: string; body: unknown }[] = [];
@@ -239,11 +271,19 @@ test("municipal calendars keep local adjustments until the impact is reviewed an
   await expect(permit).toBeChecked();
   await permit.uncheck();
   // Window focus must not re-read the calendar behind the local edit.
-  await page.evaluate(() => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
   await expect(permit).not.toBeChecked();
-  answer = { json: { revision: 8, drafts: [], publications: [], changes: [
-    { municipality: "ICARAIMA", date: "2027-07-24", name: "Feriado cadastrado", before: "NO_HOLIDAY", after: "CLOSED_HOLIDAY" },
-  ] } };
+  answer = {
+    json: {
+      revision: 8,
+      drafts: [],
+      publications: [],
+      changes: [{ municipality: "ICARAIMA", date: "2027-07-24", name: "Feriado cadastrado", before: "NO_HOLIDAY", after: "CLOSED_HOLIDAY" }],
+    },
+  };
   await page.getByRole("button", { name: "Conferir impacto", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Impacto das alterações" })).toBeFocused();
   await expect(page.getByText("bloquear lançamento de trabalho")).toBeVisible();

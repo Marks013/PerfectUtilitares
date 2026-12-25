@@ -12,11 +12,17 @@ export function sourceSnapshot(revision?: string) {
   if (revision) {
     const listed = spawnSync("git", ["-C", "..", "ls-tree", "-r", "--name-only", revision, "--", "web/ops/escalas/"], { encoding: "utf8" });
     if (listed.status !== 0) throw new Error("BENCHMARK_SOURCE_FAILED");
-    files = listed.stdout.trim().split("\n").map(file => file.slice("web/ops/escalas/".length));
+    files = listed.stdout
+      .trim()
+      .split("\n")
+      .map(file => file.slice("web/ops/escalas/".length));
   } else files = readdirSync(directory);
-  files = files.filter(file => /^[a-z][a-z0-9_-]*\.(py|json)$/.test(file)
-    && !file.startsWith("test_") && !file.startsWith("candidate_") && !file.startsWith("property_")).sort();
-  const sources: Record<string, string> = {}, resources: Record<string, string> = {}, hashes: Record<string, string> = {};
+  files = files
+    .filter(file => /^[a-z][a-z0-9_-]*\.(py|json)$/.test(file) && !file.startsWith("test_") && !file.startsWith("candidate_") && !file.startsWith("property_"))
+    .sort();
+  const sources: Record<string, string> = {},
+    resources: Record<string, string> = {},
+    hashes: Record<string, string> = {};
   for (const file of files) {
     let contents: string;
     if (revision) {

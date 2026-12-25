@@ -36,11 +36,7 @@
 }
 
 .saveState[data-state="saved"] {
-  border-color: color-mix(
-  in srgb,
-  var(--app-action-green) 40%,
-  var(--app-border)
-  );
+  border-color: color-mix(in srgb, var(--app-action-green) 40%, var(--app-border));
   color: var(--app-action-green);
 }
 

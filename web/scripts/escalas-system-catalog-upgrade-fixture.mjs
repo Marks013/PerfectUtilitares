@@ -191,7 +191,10 @@ export async function verifySystemShiftCatalogMigration(execute, migration, lega
   }
   const discardFixture = () => execute(`DROP SCHEMA "${scope}" CASCADE;`);
   async function rejected(reason, legacyCount = 4) {
-    await assert.rejects(async () => run(migration), error => reason.test(error.stderr?.toString() || error.message));
+    await assert.rejects(
+      async () => run(migration),
+      error => reason.test(error.stderr?.toString() || error.message),
+    );
     // psql closes after a failure; embedded PostgreSQL clients may retain the aborted transaction.
     if (!freshSessionPerCommand) await execute("ROLLBACK;");
     await run(String.raw`

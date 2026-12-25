@@ -1,11 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
-const lockfiles = [
-  "ops/escalas/requirements.txt",
-  "ops/pdf-worker/runtime-requirements.txt",
-  "ops/pdf-worker/office-requirements.txt",
-];
+const lockfiles = ["ops/escalas/requirements.txt", "ops/pdf-worker/runtime-requirements.txt", "ops/pdf-worker/office-requirements.txt"];
 
 // Avisos sem versão corrigida, liberados pelo responsável do sistema. Cada
 // exceção vale para um aviso em uma versão exata e volta a bloquear no prazo.
@@ -21,17 +17,13 @@ export const temporaryExceptions = [
 ];
 
 export function splitAcceptedIssues(issues, now = new Date(), exceptions = temporaryExceptions) {
-  const isAccepted = (issue) =>
+  const isAccepted = issue =>
     exceptions.some(
-      ({ expiresAt, id, name, version }) =>
-        id === issue.id &&
-        name === issue.name.toLowerCase() &&
-        version === issue.version &&
-        now < new Date(expiresAt),
+      ({ expiresAt, id, name, version }) => id === issue.id && name === issue.name.toLowerCase() && version === issue.version && now < new Date(expiresAt),
     );
   return {
     accepted: issues.filter(isAccepted),
-    blocking: issues.filter((issue) => !isAccepted(issue)),
+    blocking: issues.filter(issue => !isAccepted(issue)),
   };
 }
 
@@ -66,11 +58,10 @@ export async function auditPythonPins(pins, request = fetch) {
     throw new Error("A consulta de segurança Python retornou dados incompletos.");
   }
   return body.results.flatMap((result, index) => {
-    if (!result || typeof result !== "object" || result.error ||
-      (result.vulns !== undefined && !Array.isArray(result.vulns))) {
+    if (!result || typeof result !== "object" || result.error || (result.vulns !== undefined && !Array.isArray(result.vulns))) {
       throw new Error("A consulta de segurança Python retornou um resultado inválido.");
     }
-    return (result.vulns ?? []).map((issue) => {
+    return (result.vulns ?? []).map(issue => {
       if (typeof issue.id !== "string") {
         throw new Error("A consulta de segurança Python retornou um aviso inválido.");
       }

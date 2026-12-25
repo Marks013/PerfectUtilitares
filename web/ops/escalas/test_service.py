@@ -64,6 +64,11 @@ def delayed_worker(_payload, _cancel_event, _deadline, connection):
     connection.close()
 
 
+def unserializable_worker(_payload, _cancel_event, _deadline, connection):
+    connection.send({"state": "COMPLETED", "result": {"wallTimeSeconds": float("nan")}})
+    connection.close()
+
+
 class Outcome:
     def __init__(self):
         self.sent = []
@@ -194,6 +199,10 @@ class ServiceTests(unittest.TestCase):
         replay_status, replay = self.solve(identity=identity)
         self.assertEqual(replay_status, 409)
         self.assertEqual(replay["error"], "SOLVER_OPERATION_FINISHED")
+
+    def test_a_response_that_cannot_be_serialised_is_an_internal_error(self):
+        self.server.worker_target = unserializable_worker
+        self.assertEqual(self.solve(), (500, {"error": "SOLVER_FAILED"}))
 
     def test_cancel_before_start_is_idempotent_and_never_runs(self):
         identity = self.identity()

@@ -21,6 +21,11 @@ from pathlib import Path
 
 from ortools.sat.python import cp_model
 
+import planning_calendar
+import policy_reference
+import roster_records
+import runtime_settings
+import shift_rules
 import solver
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +37,7 @@ HERE = Path(__file__).resolve().parent
 # "arquivo:função | condições `if` que envolvem a linha | instrução".
 RULE_PATTERNS = (
     ("INDISPONIVEL_TURNO", r"current\[sid\] == 0"),
-    ("INDISPONIVEL_SEM_HORARIO", r"_solve \|.*untimed.*\| .*work\[key\] == 0"),
+    ("INDISPONIVEL_SEM_HORARIO", r"add_person_days \|.*untimed.*\| .*work\[key\] == 0"),
     ("ESTRUTURA_TURNO", r"work\[key\] == sum\(current"),
     ("ESTRUTURA_DIA", r"work\[key\] \+ off\[key\] =="),
     ("SABADO_SEM_FOLGA", r"saturday_rest_forbidden"),
@@ -41,18 +46,19 @@ RULE_PATTERNS = (
     ("FOLGA_FIXA", r"fixedOffDays.*\| .*off\[key\] == 1\)"),
     ("FERIADO_DEZEMBRO", r"december_holiday_rest_forbidden"),
     ("FERIADO_ABERTO_SEM_FOLGA", r"holiday_rest_forbidden"),
-    ("BLOQUEIO", r"_solve \|.*(historical or old\.get\('locked'\)).*\| "),
-    ("FDS_FIXO_DIAS", r"_solve \|.*(?<!not )(?<!not \()fixed_weekend.*\| .*(\)+ <= 5 - len\(boundary_work\)|== max\(0, 2 - closed_sundays\))"),
-    ("FDS_FIXO_CARGA", r"_solve \|.*available_weekdays.*\| .*weekly_target - boundary_minutes"),
+    ("BLOQUEIO", r"add_person_days \|.*(historical or old\.get\('locked'\)).*\| "),
+    ("FDS_FIXO_DIAS", r"add_weekly_rules \|.*(?<!not )(?<!not \()fixed_weekend.*\| .*(\)+ <= 5 - len\(boundary_work\)|== max\(0, 2 - closed_sundays\))"),
+    ("FDS_FIXO_CARGA", r"add_weekly_rules \|.*available_weekdays.*\| .*weekly_target - boundary_minutes"),
     ("TRANSICAO_UMA_FOLGA", r"add_linear_constraint\(rests, 1, 2\)"),
     ("SEMANA_DIAS_TRABALHO", r"== work_target - len\(boundary_work\)"),
-    ("SEMANA_FOLGAS", r"== remaining_rests - approved_rests"),
+    ("SEMANA_FOLGAS", r"== rests\)"),
     ("SEMANA_CARGA_EXATA", r"not holiday_workday_reduction.*\| .*== weekly_target - boundary_minutes"),
-    ("SEMANA_PARCIAL_DIAS", r"_solve \|.*\| .*work\[pid, d\] for d in group\)+ <= 5 - len\(boundary_work\)"),
+    ("SEMANA_PARCIAL_DIAS", r"add_weekly_rules \|.*\| .*work\[pid, d\] for d in group\)+ <= 5 - len\(boundary_work\)"),
+    ("SEMANA_CORTADA_FOLGAS", r"_cut_week_rests \|"),
     ("MISTA42_DOIS_LONGOS", r"mixed_long_shifts.*(<=|==) 2 - boundary_long"),
     ("SEMANA_CARGA_MAXIMA", r"<= \(minutes_limit if complete_boundary"),
     ("ABSENCE_AUX", r"absence_week\.py"),
-    ("AUXILIAR", r"_solve \|.*\| .*changed_person >= term"),
+    ("AUXILIAR", r"add_person_days \|.*\| .*changed_person >= term"),
     ("PADRAO_VARIAVEL", r"add_variable_rest_constraints"),
     ("FOLGAS_SEGUIDAS", r"_variable_rest_streaks"),
     ("TRABALHO_SEGUIDO", r"_streaks \|.*sum\(terms\) <= maximum"),
@@ -64,8 +70,10 @@ RULE_PATTERNS = (
     ("TURNO_SOBRE_FOLGA", r"_civil_rest \|.*\| .*(variable \+ off\[pid, occupied\]|variable == 0|off\[pid, occupied\] == 0)"),
     ("FIM_DE_SEMANA_AUX", r"_civil_rest \|.*\| .*present == 0"),
     ("DOMINGOS_OCUPADOS", r"_civil_rest \|.*occupied_weekends\[d\] for d in group\)+ <= cap"),
-    ("CONSECUTIVA", r"_solve \|.*CONSECUTIVE.*\| .*regular_rest <= sum\(neighbors\)"),
-    ("CONSECUTIVA_FRONTEIRA", r"_solve \|.*first_rest.*\| .*off\[pid, dates\[-1\]\] == 1"),
+    ("CONSECUTIVA", r"add_consecutive_rests \|.*CONSECUTIVE.*\| .*regular_rest <= sum\(neighbors\)"),
+    ("CONSECUTIVA", r"add_consecutive_rests \|.*\| .*pair_follows \+ off"),
+    ("CONSECUTIVA_FRONTEIRA", r"add_consecutive_rests \|.*first_rest.*\| .*off\[pid, dates\[-1\]\] == 1"),
+    ("CONSECUTIVA_FRONTEIRA", r"add_consecutive_rests \|.*_published_rest_awaits_pair.*\| .*off\[pid, first_day\] == 1"),
     ("COBERTURA_MINIMA", r"_coverage \|"),
 )
 AUXILIARY = {"AUXILIAR", "ABSENCE_AUX", "FIM_DE_SEMANA_AUX"}
@@ -184,7 +192,10 @@ def _set_domain(model, variable, value):
 
 
 def _relaxable(model, index):
-    return model.proto.constraints[index].has_linear()
+    # Uma regra sem nenhuma variável (por exemplo, a carga de uma semana em que nenhum turno é
+    # oferecido) vira um OU vazio, falso por si só; sem poder desligá-lo o oráculo não a nomeia.
+    constraint = model.proto.constraints[index]
+    return constraint.has_linear() or constraint.has_bool_or() and not constraint.bool_or.literals
 
 
 def _solve_with(built, fixed, enforced_off):
@@ -253,7 +264,7 @@ def shift_reasons(built, data, pid, day, sid):
     reasons = []
     mixed = (data["defaultWeeklyHours"] == 42 and person["sector"] in data.get("mixed42Sectors", [])
              and person["weeklyHours"] == 42 and person.get("simulationDailyMinutes") is None
-             and solver.effective_weekly_hours(person, solver.planning_week_end(day, data)) == 42)
+             and policy_reference.effective_weekly_hours(person, planning_calendar.planning_week_end(day, data)) == 42)
     closing = data.get("storeClosingMinutes")
     fixed = person.get("fixedImportedShiftId")
     manual = person.get("manualShiftByDate", {}).get(day)
@@ -266,7 +277,7 @@ def shift_reasons(built, data, pid, day, sid):
                 seen.add(built.metrics[item][0])
                 normal.append(item)
     allowed = [manual] if manual is not None else list(normal)
-    preserved = data.get("generationMode") == "HOURS_ONLY" and solver._has_reduced_clock(person)
+    preserved = data.get("generationMode") == "HOURS_ONLY" and roster_records._has_reduced_clock(person)
     if preserved:
         # "Só horários" com jornada parcial mantém o relógio salvo daquele dia.
         allowed = [old.get("shiftId")] if old.get("kind") == "WORK" else []
@@ -278,10 +289,10 @@ def shift_reasons(built, data, pid, day, sid):
                        else "REFERENCIA_FIXA")
     if closing is not None and any(part["start"] < 0 or part["end"] > closing for part in shift["segments"]):
         reasons.append("FECHAMENTO")
-    if solver.exceeds_work_block_limit(shift):
+    if shift_rules.exceeds_work_block_limit(shift):
         reasons.append("BLOCO_MAIOR_QUE_5H")
-    stage = "second" if day >= solver.TRANSITION_40_DATE else "first" if day >= solver.TRANSITION_42_DATE else "before"
-    ceiling = solver.REFERENCE["dailyMinutes"][stage]
+    stage = "second" if day >= policy_reference.TRANSITION_40_DATE else "first" if day >= policy_reference.TRANSITION_42_DATE else "before"
+    ceiling = policy_reference.REFERENCE["dailyMinutes"][stage]
     long_turn = mixed and paid == 540 and solver._is_mixed_42_long_shift(shift)
     if mixed and paid != 480 and not long_turn:
         reasons.append("MISTA42_DURACAO")
@@ -293,7 +304,7 @@ def shift_reasons(built, data, pid, day, sid):
     first, last = shift["segments"][0]["start"], shift["segments"][-1]["end"]
     meal = max([part["end"] - part["start"] for part in shift["segments"]
                 if part["kind"] == "BREAK" and part["start"] > first and part["end"] < last], default=0)
-    if paid > 360 and meal > solver.maximum_meal_minutes(policy, day) and not policy.get("_simulation") and not long_turn:
+    if paid > 360 and meal > shift_rules.maximum_meal_minutes(policy, day) and not policy.get("_simulation") and not long_turn:
         reasons.append("INTERVALO_EXCESSIVO")
     flex = policy.get("_simulation") and (paid <= 270 or policy.get("allowShortMealSimulation") is True)
     required = policy["minMealMinutes"] if paid > 360 else (15 if paid > 240 and not flex else 0)
@@ -460,7 +471,7 @@ def mutate(rng, roster, built, data):
                 continue
             put(item, *(("OFF", None) if date.fromisoformat(item[1]).weekday() in weekdays else working(pid)))
     elif operation == "semana":
-        start = solver.planning_week_start(day, data)
+        start = planning_calendar.planning_week_start(day, data)
         week = [(pid, _shift_day(start, offset)) for offset in range(7)]
         week = [item for item in week if item in roster and roster[item][0] not in ("ABSENCE", "HOLIDAY")]
         if not week:
@@ -831,18 +842,18 @@ def _decode(assignments):
 @contextmanager
 def _reproducible(seconds):
     """Busca completa do processador com um só trabalhador e limite determinístico: mesma semente, mesma grade."""
-    search, limit = cp_model.CpSolver.solve, solver.MAX_SECONDS
+    search, limit = cp_model.CpSolver.solve, runtime_settings.MAX_SECONDS
 
     def single_worker(engine, *args, **kwargs):
         engine.parameters.num_workers = 1
         engine.parameters.max_deterministic_time = min(engine.parameters.max_deterministic_time, seconds / 3)
         return search(engine, *args, **kwargs)
 
-    cp_model.CpSolver.solve, solver.MAX_SECONDS = single_worker, seconds * 10
+    cp_model.CpSolver.solve, runtime_settings.MAX_SECONDS = single_worker, seconds * 10
     try:
         yield
     finally:
-        cp_model.CpSolver.solve, solver.MAX_SECONDS = search, limit
+        cp_model.CpSolver.solve, runtime_settings.MAX_SECONDS = search, limit
 
 
 def run_seed(seed, real_solve_seconds=3.0, mutations=10, solutions=2):

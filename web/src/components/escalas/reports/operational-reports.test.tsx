@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
 import { describe, expect, it } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { OperationalReports } from "./operational-reports";

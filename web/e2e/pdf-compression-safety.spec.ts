@@ -7,9 +7,14 @@ test("compression prevents duplicate starts and preserves a real processed docum
   test.skip(process.env.E2E_PDF_SYNTHETIC !== "1" && process.env.E2E_MUTATION !== "1", "Requires explicit synthetic-PDF permission");
   test.setTimeout(90_000);
   const marker = "PERFECT PDF SAFETY REGRESSION";
-  const rows = Array.from({ length: 70 }, (_, index) =>
-    `<text x="95" y="${110 + index * 42}" font-size="28" fill="#23344b">Controle de compactacao - linha ${index}</text>`).join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2500" height="3500"><defs><pattern id="p" width="23" height="19" patternUnits="userSpaceOnUse"><circle cx="4" cy="7" r="1.4" fill="#cbd1e1"/></pattern></defs><rect width="2500" height="3500" fill="#fffef8"/><rect width="2500" height="3500" fill="url(#p)"/>${rows}</svg>`;
+  const rows = Array.from(
+    { length: 70 },
+    (_, index) => `<text x="95" y="${110 + index * 42}" font-size="28" fill="#23344b">Controle de compactacao - linha ${index}</text>`,
+  ).join("");
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="2500" height="3500"><defs><pattern id="p" width="23" height="19" ` +
+    `patternUnits="userSpaceOnUse"><circle cx="4" cy="7" r="1.4" fill="#cbd1e1"/></pattern></defs><rect width="2500" ` +
+    `height="3500" fill="#fffef8"/><rect width="2500" height="3500" fill="url(#p)"/>${rows}</svg>`;
   const jpeg = await sharp(Buffer.from(svg)).jpeg({ quality: 99, chromaSubsampling: "4:4:4" }).toBuffer();
   const source = await PDFDocument.create();
   const sourcePage = source.addPage([600, 840]);
@@ -19,11 +24,13 @@ test("compression prevents duplicate starts and preserves a real processed docum
   const input = Buffer.from(await source.save());
 
   let releaseCreate!: () => void;
-  const gate = new Promise<void>((resolve) => { releaseCreate = resolve; });
+  const gate = new Promise<void>(resolve => {
+    releaseCreate = resolve;
+  });
   let createRequests = 0;
   let jobId: string | undefined;
   const origin = new URL(baseURL as string).origin;
-  await page.route("**/api/pdf/jobs", async (route) => {
+  await page.route("**/api/pdf/jobs", async route => {
     if (route.request().method() === "POST") {
       createRequests += 1;
       await gate;
@@ -41,8 +48,11 @@ test("compression prevents duplicate starts and preserves a real processed docum
     await page.getByText("Tons de cinza", { exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
-    const created = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/pdf/jobs" && response.request().method() === "POST");
-    await submit.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    const created = page.waitForResponse(response => new URL(response.url()).pathname === "/api/pdf/jobs" && response.request().method() === "POST");
+    await submit.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
     await expect.poll(() => createRequests).toBe(1);
     await expect(submit).toBeDisabled();
     await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
@@ -58,7 +68,9 @@ test("compression prevents duplicate starts and preserves a real processed docum
     expect(job.status).toBe("SUCCEEDED");
     const output = job.artifacts.find((artifact: { kind: string }) => artifact.kind === "OUTPUT");
     expect(output.metadata.compression).toMatchObject({
-      outcome: "COMPRESSED", applied: { colorMode: "GRAYSCALE" }, preservation: { semanticValidated: true },
+      outcome: "COMPRESSED",
+      applied: { colorMode: "GRAYSCALE" },
+      preservation: { semanticValidated: true },
     });
     expect(output.metadata.compression.applied.dpi).toBeLessThanOrEqual(150);
     const downloaded = await page.request.get(`/api/pdf/jobs/${jobId}/outputs/${output.id}`);
@@ -69,7 +81,7 @@ test("compression prevents duplicate starts and preserves a real processed docum
     const task = getDocument({ data: Uint8Array.from(bytes), disableFontFace: true, useSystemFonts: false, verbosity: 0 });
     try {
       const pdf = await task.promise;
-      const text = (await (await pdf.getPage(1)).getTextContent()).items.map((item) => "str" in item ? item.str : "").join(" ");
+      const text = (await (await pdf.getPage(1)).getTextContent()).items.map(item => ("str" in item ? item.str : "")).join(" ");
       expect(text).toContain(marker);
     } finally {
       await task.destroy();

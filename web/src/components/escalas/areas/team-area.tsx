@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaEmployee } from "@/lib/escalas/types";
 import { AbsenceImport } from "../absences/absence-import";
 import { AbsencesSyncPanel } from "../absences/absences-sync-panel";
 import { ApprovedEmployeeForm } from "../review/approved-forms";
@@ -13,65 +13,36 @@ import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { ManualAbsences } from "../absences/manual-absences";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
-import type { ReviewTarget } from "../review/validation-guidance";
+import type { ReviewTarget } from "../review/review-target";
 import { AreaContent } from "../shared/view-activity";
-import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { pruneMixed42Sectors } from "../workspace/workspace-model";
-import type { Area, Can, EscalasModel } from "./types";
+import type { AreaPermissions, AreaPlan, AreaTeamSummary, AreaTraining } from "./types";
 import { Button } from "@/components/ui/button";
 
-export function TeamArea(props: {
-  model: EscalasModel;
-  input: EscalaInput;
-  workspace: EscalaWorkspace;
-  area: Area;
-  can: Can;
-  unrestricted: boolean;
-  manageSettings: boolean;
-  importTeam: boolean;
-  editTeam: boolean;
-  globalTeam: boolean;
-  needsWorkforceSync: boolean;
-  canImportCompany: boolean;
-  canSwapShift: boolean;
-  swapDisabled: boolean;
-  included: number;
-  emptyTeamHelp: string;
-  importButton: ReactNode;
+export function TeamArea({
+  model,
+  input,
+  workspace,
+  area,
+  permissions: { can, unrestricted, manageSettings, importTeam, editTeam, globalTeam, needsWorkforceSync, canImportCompany, canSwapShift },
+  team: { included, emptyTeamHelp },
+  base,
+  training,
+  swap,
+  reviewContext,
+  resolve,
+}: AreaPlan & {
+  permissions: Pick<
+    AreaPermissions,
+    "can" | "unrestricted" | "manageSettings" | "importTeam" | "editTeam" | "globalTeam" | "needsWorkforceSync" | "canImportCompany" | "canSwapShift"
+  >;
+  team: Pick<AreaTeamSummary, "included" | "emptyTeamHelp">;
+  base: { refreshKey: number; onChanged: () => void; importButton: ReactNode };
+  training: AreaTraining;
+  swap: { editor: (employee: EscalaEmployee, done: () => void) => ReactNode; disabled: boolean };
   reviewContext: EscalaRecoveryRequest | null;
-  teamRefresh: number;
-  trainingStatus: WorkforceTrainingStatus | undefined;
-  onTrainingStatus: (status: WorkforceTrainingStatus) => void;
-  onBaseChanged: () => void;
-  swapEditor: (employee: EscalaEmployee, done: () => void) => ReactNode;
   resolve: (target: ReviewTarget) => void;
 }) {
-  const {
-    model,
-    input,
-    workspace,
-    area,
-    can,
-    unrestricted,
-    manageSettings,
-    importTeam,
-    editTeam,
-    globalTeam,
-    needsWorkforceSync,
-    canImportCompany,
-    canSwapShift,
-    swapDisabled,
-    included,
-    emptyTeamHelp,
-    importButton,
-    reviewContext,
-    teamRefresh,
-    trainingStatus,
-    onTrainingStatus,
-    onBaseChanged,
-    swapEditor,
-    resolve,
-  } = props;
   return (
     <section hidden={area !== "team"} inert={area !== "team"} id="escala-area-team" aria-labelledby="escala-team-title" className={layoutStyles.stackSmall}>
       <AreaContent active={area === "team"}>
@@ -85,7 +56,7 @@ export function TeamArea(props: {
               : emptyTeamHelp}
           </p>
         </div>
-        {!input.employees.length && importButton}
+        {!input.employees.length && base.importButton}
         {importTeam && !globalTeam && workspace.status === "DRAFT" && (
           <details className={disclosureStyles.disclosure} open={(!canImportCompany && !included) || undefined}>
             <summary className={disclosureStyles.disclosureTrigger}>Substituir arquivos apenas deste rascunho</summary>
@@ -135,22 +106,22 @@ export function TeamArea(props: {
             </div>
             <TeamEmployees
               linked={globalTeam && can("employee.manage")}
-              refreshKey={teamRefresh}
-              onTrainingStatus={onTrainingStatus}
-              trainingWritePending={trainingStatus?.phase === "pending"}
-              onBaseChanged={onBaseChanged}
+              refreshKey={base.refreshKey}
+              onTrainingStatus={training.onStatus}
+              trainingWritePending={training.status?.phase === "pending"}
+              onBaseChanged={base.onChanged}
               input={input}
               disabled={!editTeam}
               managedTeam={globalTeam}
-              swapDisabled={swapDisabled}
+              swapDisabled={swap.disabled}
               onStandingHolidayRest={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRest : undefined}
               onStandingHolidayRestAll={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRestAll : undefined}
               standingHolidayRestDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
-              renderSwap={canSwapShift ? swapEditor : undefined}
+              renderSwap={canSwapShift ? swap.editor : undefined}
               onRemoveEmployee={globalTeam ? undefined : model.removeEmployee}
               onChange={next => model.update(manageSettings ? pruneMixed42Sectors(next) : next)}
               review={reviewContext?.target === "team" ? reviewContext : undefined}
-              headerAction={importButton}
+              headerAction={base.importButton}
             />
           </div>
         )}

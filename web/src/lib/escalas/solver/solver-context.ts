@@ -15,7 +15,8 @@ import {
   sameCoverageScenario,
   selectVerifiedRoster,
 } from "../generation/roster-quality";
-import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "../validation/validation";
+import { protectedRestFrom, validateEscalaProposal } from "../validation/validation";
+import type { RestProtection } from "../validation/rest-protection";
 import { hasBlockingDecemberHolidayRest } from "../holidays/holiday-rest";
 import { matchesRestOnlyReferences } from "../generation/generation";
 import { preservesWorkbookHistory, savedReducedClocks } from "../generation/generation-references";

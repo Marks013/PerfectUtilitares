@@ -1,4 +1,4 @@
-import type { ReviewTarget } from "../review/validation-guidance";
+import type { ReviewTarget } from "../review/review-target";
 
 export type EscalaRecoveryContext = {
   employeeId?: string;

@@ -1,5 +1,5 @@
 import { parsePtBrDecimal } from "@/components/unimed/form-utils";
-import type { ConfigurationForm } from "./unimed-configuration-manager-model";
+import type { ConfigurationForm } from "./unimed-configuration-manager-form";
 import type { FieldErrors, FieldIssue } from "./unimed-configuration-manager-fields";
 
 export function parseRecipients(value: string) {

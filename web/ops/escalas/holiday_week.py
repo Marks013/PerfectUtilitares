@@ -5,6 +5,11 @@ from datetime import date
 _OFFICIAL_CLOSURE_MONTH_DAYS = ("01-01", "05-01", "12-25")
 
 
+def is_planning_closed_holiday(day):
+    """A national closure: outside the period it is read as closed even before being declared."""
+    return day[5:] in _OFFICIAL_CLOSURE_MONTH_DAYS
+
+
 def closed_holiday_dates(policy):
     """Additional closures use their calendar; official dates need confirmation."""
     result = set()

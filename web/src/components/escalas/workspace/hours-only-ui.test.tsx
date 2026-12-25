@@ -125,7 +125,9 @@ describe("hours-only scope and relevant controls", () => {
     expect(editor).not.toContain("Organização das folgas");
     expect(editor).not.toContain("Preferências de folga");
     expect(editor).toContain("os dias já registrados são preservados");
-    const roster = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} canUnlock={false} mode="both" onChange={vi.fn()} />);
+    const roster = renderToStaticMarkup(
+      <Roster input={input} validation={validation} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: false }} display={{ mode: "both" }} />,
+    );
     expect(roster).not.toContain('value="rest"');
     expect(roster).not.toContain('value="both"');
     const references = renderToStaticMarkup(<HoursReferencePreview input={input} />);

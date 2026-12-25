@@ -161,6 +161,7 @@ class EarlyRefinementContracts(unittest.TestCase):
 
                 with patch('solver._coverage', side_effect=interrupt_estimates), \
                         patch('solver._read_assignments', side_effect=capture_seed), \
+                        patch('seed_hints._read_assignments', side_effect=capture_seed), \
                         patch('solver.improve') as refinement:
                     result = solver.solve(data)
                 self.assertEqual(result['status'], 'FEASIBLE')

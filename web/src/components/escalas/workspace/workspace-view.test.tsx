@@ -129,7 +129,7 @@ describe("Escalas practical accessibility and publication states", () => {
     input.demands = [{ id: "minimum", date, sector: "Reposição", start: 480, end: 600, minimum: 2 }];
     const roster = renderToStaticMarkup(
       <EscalaAccessProvider value={administrator}>
-        <Roster input={input} validation={validation} disabled={false} canUnlock onChange={vi.fn()} mode="rest" />
+        <Roster input={input} validation={validation} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: true }} display={{ mode: "rest" }} />
       </EscalaAccessProvider>,
     );
     expect(roster).not.toMatch(/Cobertura a conferir|abaixo da cobertura|escala-cobertura-/i);
@@ -148,7 +148,7 @@ describe("Escalas practical accessibility and publication states", () => {
     const employee = input.employees[0];
     input.assignments = [{ employeeId: employee.id, date: visibleDates(input)[0], kind: "DUTY" }];
     validation.summaries = [{ employeeId: employee.id, workedMinutes: 0, workDays: 5, offDays: 2, maxStreak: 5, sundaysWorked: 1 }];
-    const html = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} canUnlock onChange={vi.fn()} />);
+    const html = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: true }} />);
     expect(html).toContain("Sem horário fixo: participa das folgas");
     expect(html).toContain("Folgas planejadas · sem horário fixo");
     expect(html).toContain("5 dias trabalhados · 2 folgas");
@@ -160,7 +160,7 @@ describe("Escalas practical accessibility and publication states", () => {
     const { input, validation } = sample();
     input.employees = [{ ...input.employees[0], scheduleMode: "MISSING", shiftIds: [] }];
     input.assignments = [{ employeeId: input.employees[0].id, date: visibleDates(input)[0], kind: "DUTY" }];
-    const html = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} canUnlock onChange={vi.fn()} />);
+    const html = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: true }} />);
     expect(html).toContain("Folgas planejadas · sem horário fixo");
     expect(html).toContain("presença diária planejada sem horário informado");
     expect(html).not.toContain("42h por semana");
@@ -249,7 +249,15 @@ describe("Escalas practical accessibility and publication states", () => {
     const onSwap = vi.fn();
     const html = renderToStaticMarkup(
       <EscalaAccessProvider value={administrator}>
-        <Roster input={input} validation={validation} disabled={false} canUnlock mode="rest" onChange={vi.fn()} onSwap={onSwap} />
+        <Roster
+          input={input}
+          validation={validation}
+          disabled={false}
+          onChange={vi.fn()}
+          permissions={{ canUnlock: true }}
+          display={{ mode: "rest" }}
+          shifts={{ onSwap }}
+        />
       </EscalaAccessProvider>,
     );
     expect(html).toContain('aria-label="Alterar horário de Ana"');
@@ -467,7 +475,7 @@ describe("Escalas practical accessibility and publication states", () => {
 
   it("renders only the civil month by sector and name with pending and locked states", () => {
     const { input } = sample();
-    const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} />);
+    const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: true }} />);
     expect(html).toContain("Reposição");
     expect(html).toContain("Legenda da grade abaixo da tabela.");
     expect(html).not.toContain("Reposição / Repositor");
@@ -688,7 +696,7 @@ describe("short imported daily references", () => {
     const { input, validation } = sample();
     input.defaultWeeklyHours = 42;
     input.employees = [{ ...input.employees[0], weeklyHours: 42, simulationDailyMinutes: 240 }];
-    const html = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} canUnlock onChange={vi.fn()} />);
+    const html = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} onChange={vi.fn()} permissions={{ canUnlock: true }} />);
     expect(html).toContain("04:00 por dia · horário reduzido mantido");
     expect(html).not.toContain("42h por semana");
     expect(input.employees[0].weeklyHours).toBe(42);

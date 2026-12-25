@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 from ortools.sat.python import cp_model
+import shift_rules
 import solver
 from hints import _compatible, balanced_rest_hints
 from optimization import ImprovementContext, Snapshot, improve
@@ -84,10 +85,10 @@ class ComposedSundayHintTests(unittest.TestCase):
         started = time.monotonic()
         # Exercise refinement from this deliberately poor incumbent. Initial
         # seed recovery has separate unmocked production regressions.
-        with patch('solver._empty_estimated_seed_sectors', return_value=set()), \
+        with patch('seed_hints._empty_estimated_seed_sectors', return_value=set()), \
                 patch('solver._rest_repair_groups', return_value=[{'p0', 'p1'}]), \
                 patch('solver._composed_decision_hints', side_effect=build), \
-                patch('solver.balanced_rest_hints', side_effect=generate), \
+                patch('seed_hints.balanced_rest_hints', side_effect=generate), \
                 patch('solver.improve', side_effect=improve):
             result = solver.solve(data, Observe())
         self.assertIn(result['status'], ('FEASIBLE', 'OPTIMAL'))
@@ -147,7 +148,7 @@ class ComposedSundayHintTests(unittest.TestCase):
             maximum = max(maximum, streak)
         self.assertEqual(maximum, 6)
         self.assertFalse(_compatible(employees[0], simple, prior, metrics, policy,
-                                    solver.instant, solver.sunday_limit, True, baseline=baseline))
+                                    shift_rules.instant, shift_rules.sunday_limit, True, baseline=baseline))
         hinted = {}
         for person in employees:
             pid = person['id']
@@ -159,7 +160,7 @@ class ComposedSundayHintTests(unittest.TestCase):
                     entry['shiftId'] = next(sid for sid, v in choices[key].items() if proposed[v.index])
                 entries[day] = entry
             self.assertTrue(_compatible(person, entries, {e['date']: e for e in person['history']},
-                metrics, policy, solver.instant, solver.sunday_limit, True, baseline=baseline))
+                metrics, policy, shift_rules.instant, shift_rules.sunday_limit, True, baseline=baseline))
             hinted[pid] = ''.join('W' if entries[d]['kind'] == 'WORK' else 'O' for d in dates)
         final = {(e['employeeId'], e['date']): e for e in result['assignments']}
         self.assertEqual(final['p0', dates[0]], baseline['p0', dates[0]])
@@ -183,7 +184,7 @@ class ComposedSundayHintTests(unittest.TestCase):
         for person in employees:
             entries = {day: final[person['id'], day] for day in dates}
             self.assertTrue(_compatible(person, entries, {e['date']: e for e in person['history']},
-                metrics, policy, solver.instant, solver.sunday_limit, True, baseline=baseline))
+                metrics, policy, shift_rules.instant, shift_rules.sunday_limit, True, baseline=baseline))
         for demand in data['demands']:
             members = [p['id'] for p in employees if p['sector'] == demand['sector']]
             old_presence = sum(baseline[pid, demand['date']]['kind'] == 'WORK' for pid in members)
@@ -204,7 +205,7 @@ class ComposedSundayHintTests(unittest.TestCase):
         complete_person = {day: {'kind': 'WORK', 'shiftId': 'day'}
                            if char == 'W' else {'kind': 'OFF'}
                            for day, char in zip(dates, hinted['p0'])}
-        with patch('solver.balanced_rest_hints', return_value={'p0': complete_person}):
+        with patch('seed_hints.balanced_rest_hints', return_value={'p0': complete_person}):
             self.assertIsNone(actual_builder(*args))
         class Cancel:
             def checkpoint(self):
@@ -333,12 +334,12 @@ class ComposedSundayHintTests(unittest.TestCase):
         self.assertEqual(sum(args[7][e['shiftId']][0] for e in mixed['assignments']
                              if e['kind'] == 'WORK'), 2520)
         unrestricted = balanced_rest_hints(args[0], args[1], args[2], args[3], args[6],
-            args[7], args[8], solver.instant, solver.sunday_limit, deadline=time.monotonic() + .6)
+            args[7], args[8], shift_rules.instant, shift_rules.sunday_limit, deadline=time.monotonic() + .6)
         changed = [day for day, e in unrestricted['p0'].items() if e['kind'] == 'WORK'
                    and args[3]['p0', day]['kind'] == 'WORK'
                    and e['shiftId'] != args[3]['p0', day]['shiftId']]
         self.assertTrue(changed)
-        with patch('solver.balanced_rest_hints', wraps=balanced_rest_hints) as generator:
+        with patch('seed_hints.balanced_rest_hints', wraps=balanced_rest_hints) as generator:
             self.assertIsNone(solver._composed_decision_hints(*args))
             generator.assert_not_called()
         print('CLOCK_CONTRAPROOF', dict(admissibleDurations=sorted({m[0] for m in args[7].values()}),
@@ -382,7 +383,7 @@ class ComposedSundayHintTests(unittest.TestCase):
             return result
         started = time.monotonic()
         deadline = started + .6
-        with patch('solver.balanced_rest_hints', side_effect=observe):
+        with patch('seed_hints.balanced_rest_hints', side_effect=observe):
             result = solver._composed_decision_hints(data['employees'], dates, active, baseline,
                 off, work, choices, metrics, policy, values, deadline)
         elapsed = time.monotonic() - started
@@ -428,13 +429,13 @@ class ComposedSundayHintTests(unittest.TestCase):
                   '_simulation': False}
         selected = {d: 'day' for d in dates}
         generated = balanced_rest_hints([person], dates, active, baseline, choices,
-            metrics, policy, solver.instant, solver.sunday_limit, deadline=time.monotonic() + .6)
+            metrics, policy, shift_rules.instant, shift_rules.sunday_limit, deadline=time.monotonic() + .6)
         mask = tuple(generated[person['id']][d]['kind'] == 'OFF' for d in dates)
         def materialize(p=person, b=baseline, c=choices, a=dates, m=mask):
             prior = {e['date']: e for e in p.get('planningHistory', []) + p['history']
                      + p.get('planningFuture', [])}
             return _rematerialize_calendar(p, dates, a, m, b, c, metrics, policy,
-                selected, prior, solver.instant, solver.sunday_limit,
+                selected, prior, shift_rules.instant, shift_rules.sunday_limit,
                 deadline=time.monotonic() + .6)
         self.assertIsNotNone(materialize())
         off_day = next(d for d, bit in zip(dates, mask) if bit)
@@ -531,7 +532,7 @@ class ComposedSundayHintTests(unittest.TestCase):
         # supplies at most 0.6 s; no production constant or call is patched here.
         started = time.monotonic()
         deadline = started + 30
-        with patch('solver.balanced_rest_hints', side_effect=observe_generator), \
+        with patch('seed_hints.balanced_rest_hints', side_effect=observe_generator), \
                 patch('hints._rematerialize_calendar', side_effect=observe_rematerialization), \
                 patch.object(cp_model.CpSolver, 'solve', side_effect=AssertionError('No large CP in this proof')):
             result = solver._composed_decision_hints(data['employees'], dates, active, baseline,

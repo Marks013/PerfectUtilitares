@@ -9,21 +9,17 @@ function assert(condition, message) {
 }
 
 function responseCookies(response) {
-  const values = response.headers.getSetCookie?.() ?? [
-    response.headers.get("set-cookie"),
-  ];
+  const values = response.headers.getSetCookie?.() ?? [response.headers.get("set-cookie")];
   return values
     .filter(Boolean)
-    .map((value) => value.split(";", 1)[0])
+    .map(value => value.split(";", 1)[0])
     .join("; ");
 }
 
 async function json(response) {
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(
-      `${response.status}: ${body.error?.code ?? body.error?.message ?? "HTTP error"}`,
-    );
+    throw new Error(`${response.status}: ${body.error?.code ?? body.error?.message ?? "HTTP error"}`);
   }
   return body;
 }
@@ -34,10 +30,7 @@ let cookie;
 try {
   assert(inputPath, "Informe um PDF para o smoke test.");
   const input = await readFile(inputPath);
-  assert(
-    input.subarray(0, 5).toString("ascii") === "%PDF-",
-    "Arquivo de entrada não é PDF.",
-  );
+  assert(input.subarray(0, 5).toString("ascii") === "%PDF-", "Arquivo de entrada não é PDF.");
 
   const createResponse = await fetch(`${baseUrl}/api/pdf/jobs`, {
     method: "POST",
@@ -73,9 +66,9 @@ try {
       }),
     ),
   );
-  const queueStatuses = queueResponses.map((response) => response.status);
+  const queueStatuses = queueResponses.map(response => response.status);
   assert(
-    queueStatuses.every((status) => status === 200 || status === 202),
+    queueStatuses.every(status => status === 200 || status === 202),
     `Fila concorrente retornou ${queueStatuses.join(",")}.`,
   );
 
@@ -87,33 +80,17 @@ try {
     });
     current = (await json(response)).job;
     if (["SUCCEEDED", "FAILED"].includes(current.status)) break;
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await new Promise(resolve => setTimeout(resolve, 1_000));
   }
-  assert(
-    current?.status === "SUCCEEDED",
-    `Job terminou em ${current?.status ?? "timeout"}${
-      current?.errorCode ? ` (${current.errorCode})` : ""
-    }.`,
-  );
-  const output = current.artifacts?.find(
-    (artifact) => artifact.kind === "OUTPUT",
-  );
+  assert(current?.status === "SUCCEEDED", `Job terminou em ${current?.status ?? "timeout"}${current?.errorCode ? ` (${current.errorCode})` : ""}.`);
+  const output = current.artifacts?.find(artifact => artifact.kind === "OUTPUT");
   assert(output && Number(output.sizeBytes) > 0, "Artefato de saída ausente.");
 
-  const download = await fetch(
-    `${baseUrl}/api/pdf/jobs/${jobId}/outputs/${output.id}`,
-    { headers: { cookie } },
-  );
+  const download = await fetch(`${baseUrl}/api/pdf/jobs/${jobId}/outputs/${output.id}`, { headers: { cookie } });
   assert(download.status === 200, `Download retornou ${download.status}.`);
   const result = Buffer.from(await download.arrayBuffer());
-  assert(
-    result.subarray(0, 5).toString("ascii") === "%PDF-",
-    "Saída não é PDF.",
-  );
-  assert(
-    result.length === Number(output.sizeBytes),
-    "Tamanho baixado diverge do artefato.",
-  );
+  assert(result.subarray(0, 5).toString("ascii") === "%PDF-", "Saída não é PDF.");
+  assert(result.length === Number(output.sizeBytes), "Tamanho baixado diverge do artefato.");
 
   console.log(
     JSON.stringify({
@@ -121,9 +98,7 @@ try {
       finalStatus: current.status,
       inputBytes: input.length,
       outputBytes: result.length,
-      outputArtifacts: current.artifacts.filter(
-        (artifact) => artifact.kind === "OUTPUT",
-      ).length,
+      outputArtifacts: current.artifacts.filter(artifact => artifact.kind === "OUTPUT").length,
     }),
   );
 } catch (error) {

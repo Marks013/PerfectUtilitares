@@ -267,7 +267,7 @@ def positioned_text(document, lines, page, scale):
         write_words(p, line["words"], scale)
 
 
-def artwork_image(page, annotations=False):
+def artwork_image(page, annotations=False, images_only=False):
     """Render graphics without native text, for backgrounds and table images."""
     stream = page.pdf.stream
     offset = stream.tell()
@@ -276,7 +276,8 @@ def artwork_image(page, annotations=False):
     try:
         pdf_page = source[page.page_number-1]
         try:
-            for obj in pdf_page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT]):
+            hidden = [pdfium.raw.FPDF_PAGEOBJ_TEXT] + ([pdfium.raw.FPDF_PAGEOBJ_PATH] if images_only else [])
+            for obj in pdf_page.get_objects(filter=hidden):
                 if not pdfium.raw.FPDFPageObj_SetIsActive(obj, False):
                     raise RuntimeError("Cannot separate artwork from text")
             bitmap = pdf_page.render(scale=2, draw_annots=annotations)
@@ -323,9 +324,9 @@ def positioned_picture(document, image, box, page, scale, image_format="PNG"):
     inline.getparent().replace(inline, anchor)
 
 
-def artwork_background(document, page, scale):
+def artwork_background(document, page, scale, **options):
     """Render artwork alone, retaining native PDF text as editable Word frames."""
-    with artwork_image(page) as image:
+    with artwork_image(page, **options) as image:
         positioned_picture(document, image, page.bbox, page, scale)
 
 
@@ -337,34 +338,64 @@ def position_picture_regions(document, image, page, boxes, scale):
             positioned_picture(document, picture, box, page, scale)
 
 
+def erase_specks(mask, cell):
+    """Erase isolated dots, which would otherwise chain distant rows into page-wide marks."""
+    with mask.reduce(cell) as small:
+        width = small.width
+        pending = {(index % width, index // width) for index, value in enumerate(small.tobytes()) if value}
+    draw = ImageDraw.Draw(mask)
+    while pending:
+        found = [pending.pop()]
+        for x, y in found:
+            for near in ((x+dx, y+dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                if near in pending:
+                    pending.remove(near)
+                    found.append(near)
+        columns, rows = zip(*found)
+        if max(columns)-min(columns) < 2 and max(rows)-min(rows) < 2:
+            draw.rectangle((min(columns)*cell, min(rows)*cell, (max(columns)+1)*cell-1, (max(rows)+1)*cell-1), fill=0)
+
+
 def scan_ink_regions(image, page, lines, emitted):
-    """Keep localized raster marks outside recognized text on searchable scans."""
+    """Keep every raster mark that the recognized text does not account for on a scan.
+
+    A few localized marks (stamps, signatures) become pictures of their own. Anything
+    larger or more numerous is kept as one transparent layer, so nothing disappears.
+    """
     left, top, right, bottom = page.bbox
     x_scale, y_scale = image.width / (right-left), image.height / (bottom-top)
     def to_pixels(box):
         return tuple(round((v-(left, top)[i % 2])*(x_scale, y_scale)[i % 2]) for i, v in enumerate(box))
     gray = image.convert("L")
-    mask = gray.point(lambda p: 255 if p < 150 else 0)
-    alpha = gray.point(lambda p: min(255, max(0, (235-p)*4)))
+    histogram = gray.histogram()
+    paper = max(range(256), key=histogram.__getitem__)
+    dark = max(100, min(200, paper - 45))
+    mask = gray.point(lambda p: 255 if p < dark else 0)
+    # The faintest values are paper grain; they would only bloat the picture.
+    alpha = gray.point(lambda p: 0 if (dark+35-p)*4 < 48 else min(255, (dark+35-p)*4))
     gray.close()
-    excluded = emitted + [(line["x0"]-2, line["top"]-2, line["x1"]+2, line["bottom"]+2) for line in lines]
+    excluded = list(emitted)
+    for line in lines:
+        # OCR boxes hug the baseline; leave room for accents and descenders.
+        margin = max(2, (line["bottom"]-line["top"])*.3)
+        excluded.append((line["x0"]-2, line["top"]-margin, line["x1"]+2, line["bottom"]+margin))
     for target in (mask, alpha):
         draw = ImageDraw.Draw(target)
         # Hide editable body text and artwork already emitted as separate images.
         for box in excluded:
             draw.rectangle(to_pixels(box), fill=0)
         draw.rectangle((0, 0, image.width-1, image.height-1), outline=0, width=max(2, round(x_scale * 3)))
+    erase_specks(mask, max(2, round(2*x_scale)))
     with mask.resize((1, image.height), Image.Resampling.BOX) as projection:
-        # A thin pen stroke may occupy only one intensity step after averaging
-        # across the page width. The area/height filters below still reject dust.
-        rows = [y for y, ink in enumerate(projection.tobytes()) if 1 <= ink <= 155]
+        rows = [y for y, ink in enumerate(projection.tobytes()) if ink]
     bands = []
     for row in rows:
         if bands and row-bands[-1][1] <= max(4, round(4*y_scale)):
             bands[-1][1] = row
         else:
             bands.append([row, row])
-    candidates = []
+    marks = []
+    localized = True
     for start, end in bands:
         with mask.crop((0, start, image.width, end+1)) as band:
             crop = band.getbbox()
@@ -372,18 +403,22 @@ def scan_ink_regions(image, page, lines, emitted):
                 continue
             x0, y0, x1, y1 = crop
             width, height = (x1-x0) / x_scale, (y1-y0) / y_scale
-            ink = band.histogram()[-1]
-            area = (x1-x0)*(y1-y0)
-            # Exclude dust, ruling lines and page-sized background scans.
-            if width < 12 or height < 5 or height > page.height*.24 or width > page.width*.96 or ink < max(32, area*.003) or ink > area*.55:
+            # Exclude only dust and ruling lines.
+            if width < 4 or height < 5 or band.histogram()[-1] < 32:
                 continue
-            candidates.append((ink, (x0, start+y0, x1, start+y1)))
+            localized = localized and height <= page.height*.24 and width <= page.width*.96
+            marks.append((x0, start+y0, x1, start+y1))
     mask.close()
-    for _, box in sorted(candidates, reverse=True)[:8]:
-        x0, y0, x1, y1 = box
+    if marks and (len(marks) > 8 or not localized):
+        lefts, tops, rights, bottoms = zip(*marks)
+        marks = [(min(lefts), min(tops), max(rights), max(bottoms))]
+    for x0, y0, x1, y1 in marks:
         region = (max(0, x0-2), max(0, y0-2), min(image.width, x1+2), min(image.height, y1+2))
         with image.crop(region) as cropped, alpha.crop(region) as transparency:
-            picture = cropped.convert("RGBA")
+            # Blank what is transparent anyway, so large layers stay small.
+            picture = Image.new("RGBA", cropped.size, (255, 255, 255, 0))
+            with transparency.point(lambda a: 255 if a else 0) as visible:
+                picture.paste(cropped.convert("RGB"), mask=visible)
             picture.putalpha(transparency)
         pixels = tuple(v/(x_scale, y_scale)[i % 2]+(left, top)[i % 2] for i, v in enumerate(region))
         yield picture, pixels
@@ -521,7 +556,7 @@ def page_as_image(document, page, scale):
     image_page_note(document, page, scale)
 
 
-def export_word(pdf, output_path, image_pages=frozenset()):
+def export_word(pdf, output_path, image_pages=frozenset(), backdrop_pages=frozenset()):
     document = Document()
     document.core_properties.author = "PerfectUtilitares"
     document.core_properties.title = "Documento convertido"
@@ -548,7 +583,9 @@ def export_word(pdf, output_path, image_pages=frozenset()):
                 page.close()
             original.close()
             continue
-        scanned = any(is_scanned_background(page, image) for image in page.images)
+        # A letterhead or slide picture stays whole behind the text; only a scan is taken apart.
+        backdrop = index + 1 in backdrop_pages
+        scanned = not backdrop and any(is_scanned_background(page, image) for image in page.images)
         tables = find_tables(page, scanned)
         boxes = graphics(page, tables)
         cell_images = [box for box in boxes if any(
@@ -561,12 +598,12 @@ def export_word(pdf, output_path, image_pages=frozenset()):
         overlay = bool(boxes) and not tables and not artwork and not scanned and any(
             inside(char, box) for char in page.chars for box in boxes
         )
-        if artwork or overlay or scanned and not tables:
+        if artwork or overlay or (scanned or backdrop) and not tables:
             section.left_margin = section.right_margin = Pt(0)
             section.top_margin = section.bottom_margin = Pt(0)
             lines = text_lines(page, [])
-            if artwork:
-                artwork_background(document, page, scale)
+            if artwork or backdrop:
+                artwork_background(document, page, scale, annotations=backdrop)
             elif overlay:
                 with artwork_image(page) as image:
                     position_picture_regions(document, image, page, boxes, scale)
@@ -577,6 +614,9 @@ def export_word(pdf, output_path, image_pages=frozenset()):
                 page.close()
             original.close()
             continue
+        if backdrop:
+            # Table rules are rebuilt by Word; only the pictures go behind them.
+            artwork_background(document, page, scale, annotations=True, images_only=True)
         lines = text_lines(page, [cell for t in tables for cell in t.cells] + boxes)
         events = lines + [{"kind": "table", "table": t, "x0": t.bbox[0], "top": t.bbox[1], "x1": t.bbox[2], "bottom": t.bbox[3]} for t in tables]
         events += [{"kind": "image", "x0": b[0], "top": b[1], "x1": b[2], "bottom": b[3]} for b in boxes]
@@ -617,8 +657,10 @@ def export_word(pdf, output_path, image_pages=frozenset()):
         else:
             emit(document, events, page, left, right, scale, page_image, cell_image)
         if scanned and tables:
-            positioned_scan_images(document, page, [], lines, scale,
-                                   [*boxes, *cell_images, *(t.bbox for t in tables)])
+            # Exclude the words and rules already rebuilt, not the whole table: it may hold unread marks.
+            rules = [(e["x0"]-2, e["top"]-2, e["x1"]+2, e["bottom"]+2) for e in page.edges]
+            positioned_scan_images(document, page, [], text_lines(page, []), scale,
+                                   [*boxes, *cell_images, *rules])
         count += len(tables)
         if page_image:
             page_image.close()

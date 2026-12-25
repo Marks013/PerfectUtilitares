@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import styles from "@/components/portal-auth.module.css";
+import styles from "@/components/auth/portal-auth.module.css";
 
 export function LoginSubmitButton() {
   const { pending } = useFormStatus();

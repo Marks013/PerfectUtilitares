@@ -180,7 +180,8 @@ export function VacationAdvisor({
                 const rest = day.rest ? restPresentation[day.rest] : undefined;
                 return (
                   <li key={date}>
-                    <button
+                    <Button
+                      variant="plain"
                       type="button"
                       className={styles.day}
                       data-advice={day.status}
@@ -196,7 +197,7 @@ export function VacationAdvisor({
                       <span aria-hidden="true" className={styles.mark}>
                         {rest?.mark ?? status.mark}
                       </span>
-                    </button>
+                    </Button>
                   </li>
                 );
               })}

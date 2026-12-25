@@ -44,7 +44,7 @@
     "start": "node server.js",
     "worker:pdf": "node dist/pdf-worker.mjs",
     "test": "vitest run",
-    "test:ops": "node --test scripts/verify-pr-change-scope.test.mjs scripts/check-toolchain.test.mjs ops/perfectutilitares-backup-config.test.mjs ops/server-resource-guard.test.mjs ops/perfectutilitares-backup-verify.test.mjs scripts/audit-container-images.test.mjs scripts/audit-python-locks.test.mjs scripts/cleanup-artifacts.test.mjs scripts/docker-production.test.mjs scripts/release-quality.test.mjs scripts/release-test-postgres.test.mjs scripts/e2e-pdf-runtime.test.mjs ops/pdf-office-sandbox/server.test.mjs",
+    "test:ops": "node --test scripts/verify-pr-change-scope.test.mjs scripts/check-toolchain.test.mjs ops/perfectutilitares-backup-config.test.mjs ops/perfectutilitares-backup.test.mjs ops/server-resource-guard.test.mjs ops/install-server-protection.test.mjs ops/perfectutilitares-backup-verify.test.mjs scripts/audit-container-images.test.mjs scripts/audit-python-locks.test.mjs scripts/cleanup-artifacts.test.mjs scripts/docker-production.test.mjs scripts/release-quality.test.mjs scripts/release-test-postgres.test.mjs scripts/e2e-pdf-runtime.test.mjs ops/pdf-office-sandbox/server.test.mjs",
     "test:db": "vitest run --config verification/db.vitest.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs",

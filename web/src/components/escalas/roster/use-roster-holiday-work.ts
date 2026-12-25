@@ -1,10 +1,29 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { eligibleHolidayWork, holidayWorkKey, type HolidayWorkCategory, type HolidayWorkEntry } from "@/lib/escalas/holidays/holiday-work-hours";
 import { operationalClosedHolidayDates } from "@/lib/escalas/calendar/calendar";
 import type { EscalaAssignment, EscalaInput } from "@/lib/escalas/types";
 import { isEscalaAdministrator, type useEscalaClientAccess } from "../access-context";
 import type { RosterDay } from "./roster-model";
-import type { RosterProps } from "./roster-types";
+import type { RosterAbsences, RosterHolidays } from "./roster-types";
+
+type HolidayCellEntry = Pick<HolidayWorkEntry, "workedMinutes" | "category">;
+type HolidayList = { values: Map<string, HolidayCellEntry>; denied: Set<string> };
+type HolidayBody = { entries?: HolidayWorkEntry[]; days?: { date: string; entryAllowed: boolean }[] };
+
+/** Voltar à grade em seguida não relê: o que foi gravado aqui já aparece e cada revisão nova tem a própria leitura. */
+const HOLIDAY_LIST_STALE_MS = 30_000;
+
+async function readHolidayList(workspaceId: string, revision: number, signal: AbortSignal): Promise<HolidayList> {
+  const query = new URLSearchParams({ id: workspaceId, revision: String(revision) });
+  const response = await fetch(`/api/escalas/holiday-work-hours?${query}`, { signal, cache: "no-store" });
+  const body = response.ok ? ((await response.json()) as HolidayBody) : null;
+  if (!Array.isArray(body?.entries)) throw new Error("Lançamentos de feriado indisponíveis.");
+  return {
+    values: new Map(body.entries.map(row => [holidayWorkKey(row.employeeId, row.date), row])),
+    denied: new Set(body.days?.filter(day => !day.entryAllowed).map(day => day.date)),
+  };
+}
 
 /** Lançamentos de trabalho e exceções de folga em feriado fechado mostrados nas células da grade. */
 export function useRosterHolidayWork({
@@ -20,7 +39,9 @@ export function useRosterHolidayWork({
   revision,
   legacyAbsenceDays,
   changeClosedHolidayRest,
-}: Pick<RosterProps, "workspaceId" | "revision" | "legacyAbsenceDays" | "changeClosedHolidayRest"> & {
+}: Pick<RosterHolidays, "workspaceId" | "revision"> & {
+  legacyAbsenceDays: RosterAbsences["legacyDays"];
+  changeClosedHolidayRest: RosterHolidays["changeClosedRest"];
   input: EscalaInput;
   access: ReturnType<typeof useEscalaClientAccess>;
   active: boolean;
@@ -39,41 +60,30 @@ export function useRosterHolidayWork({
     [input],
   );
   const hasHolidayWork = holidayEligible.size > 0;
-  type HolidayCellEntry = Pick<HolidayWorkEntry, "workedMinutes" | "category">;
-  const [holidayData, setHolidayData] = useState<{
-    scope: string;
-    values: Map<string, HolidayCellEntry>;
-    saved: Map<string, HolidayCellEntry | null>;
-    denied: Set<string>;
-  }>();
-  const holidayEntry = (employeeId: string, date: string) =>
-    holidayData?.scope === holidayScope ? holidayData.values.get(holidayWorkKey(employeeId, date)) : undefined;
-  const holidayDenied = (date: string) => holidayData?.scope === holidayScope && holidayData.denied.has(date);
-  useEffect(() => {
-    if (!active || !workspaceId || !revision || !hasHolidayWork) return;
-    const abort = new AbortController();
-    const query = new URLSearchParams({ id: workspaceId, revision: String(revision) });
-    void fetch(`/api/escalas/holiday-work-hours?${query}`, { signal: abort.signal, cache: "no-store" })
-      .then(async response =>
-        response.ok ? ((await response.json()) as { entries?: HolidayWorkEntry[]; days?: { date: string; entryAllowed: boolean }[] }) : null,
-      )
-      .then(data => {
-        if (!abort.signal.aborted && Array.isArray(data?.entries)) {
-          setHolidayData(previous => {
-            const saved = previous?.scope === holidayScope ? previous.saved : new Map();
-            const values = new Map<string, HolidayCellEntry>(data.entries?.map(row => [holidayWorkKey(row.employeeId, row.date), row]));
-            for (const [key, entry] of saved)
-              if (entry === null) values.delete(key);
-              else values.set(key, entry);
-            return { scope: holidayScope, values, saved, denied: new Set(data.days?.filter(day => !day.entryAllowed).map(day => day.date)) };
-          });
-        }
-      })
-      .catch(() => {
-        /* O editor da célula apresenta a falha e permite tentar novamente. */
-      });
-    return () => abort.abort();
-  }, [active, holidayScope, hasHolidayWork, revision, workspaceId]);
+  // A falha não aparece na grade: o editor da célula a mostra e permite tentar de novo. O já lido continua.
+  const { data } = useQuery({
+    queryKey: ["escalas", "roster-holiday-hours", workspaceId, revision],
+    queryFn: ({ signal }) => readHolidayList(String(workspaceId), Number(revision), signal),
+    enabled: active && Boolean(holidayScope) && hasHolidayWork,
+    gcTime: 0,
+    retry: false,
+    staleTime: HOLIDAY_LIST_STALE_MS,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
+  const [recorded, setRecorded] = useState<{ scope: string; entries: Map<string, HolidayCellEntry | null> }>();
+  const recordedHere = recorded?.scope === holidayScope ? recorded.entries : undefined;
+  const holidayEntry = (employeeId: string, date: string) => {
+    const key = holidayWorkKey(employeeId, date);
+    return recordedHere?.has(key) ? (recordedHere.get(key) ?? undefined) : data?.values.get(key);
+  };
+  const holidayDenied = (date: string) => Boolean(data?.denied.has(date));
+  /** O que o editor da célula acabou de gravar (null: removido) vale mais que uma leitura que chegue depois. */
+  const recordHolidayEntry = (key: string, entry: HolidayCellEntry | null) =>
+    setRecorded(previous => ({
+      scope: holidayScope,
+      entries: new Map(previous?.scope === holidayScope ? previous.entries : undefined).set(key, entry),
+    }));
   const canOpenHoliday = (employeeId: string, date: string) =>
     Boolean(
       holidayScope &&
@@ -103,7 +113,7 @@ export function useRosterHolidayWork({
     holidayScope,
     holidayEligible,
     hasHolidayWork,
-    setHolidayData,
+    recordHolidayEntry,
     holidayEntry,
     canOpenHoliday,
     canInspectHolidayRest,

@@ -6,30 +6,41 @@ import { ensureSyntheticFpre136Clock } from "./escalas-access-fixtures";
 const workforce = "/api/escalas/workforce";
 
 function report(company: string, branch: string, registrations: string[]) {
-  return { name: "colaboradores-sinteticos.csv", mimeType: "text/csv", buffer: Buffer.from([
-    `"${company}","-","Empresa sintética","Pág.:","1"`, '"Quadro de Horários"', '"","Nome","Cargo","Horário"',
-    `"${branch}.01 , FILIAL, Loja"`, '"Horário:","101","-","Curto"',
-    ...registrations.flatMap(registration => [
-      `"${registration}","-","Pessoa base ${registration}","Atendente","07:10","-","11:10","12:10","-","15:30"`,
-      '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
-    ]),
-  ].join("\r\n"), "utf8") };
+  return {
+    name: "colaboradores-sinteticos.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      [
+        `"${company}","-","Empresa sintética","Pág.:","1"`,
+        '"Quadro de Horários"',
+        '"","Nome","Cargo","Horário"',
+        `"${branch}.01 , FILIAL, Loja"`,
+        '"Horário:","101","-","Curto"',
+        ...registrations.flatMap(registration => [
+          `"${registration}","-","Pessoa base ${registration}","Atendente","07:10","-","11:10","12:10","-","15:30"`,
+          '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
+        ]),
+      ].join("\r\n"),
+      "utf8",
+    ),
+  };
 }
 
-const sent = (page: Page) => page.waitForResponse(response => response.request().method() === "POST"
-  && new URL(response.url()).pathname === workforce);
+const sent = (page: Page) => page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === workforce);
 // The browser does not expose a multipart body with a file, so the command is read where it is sent.
 async function recordCommands(page: Page) {
   await page.addInitScript(() => {
     const send = window.fetch;
     window.fetch = (input, init) => {
       const command = init?.body instanceof FormData ? init.body.get("command") : null;
-      if (typeof command === "string") (window as unknown as { commands: string[] }).commands = [...(window as unknown as { commands?: string[] }).commands ?? [], command];
+      if (typeof command === "string")
+        (window as unknown as { commands: string[] }).commands = [...((window as unknown as { commands?: string[] }).commands ?? []), command];
       return send(input, init);
     };
   });
 }
-const command = async (page: Page) => JSON.parse(await page.evaluate(() => (window as unknown as { commands?: string[] }).commands?.at(-1) ?? "null")) as Record<string, unknown>;
+const command = async (page: Page) =>
+  JSON.parse(await page.evaluate(() => (window as unknown as { commands?: string[] }).commands?.at(-1) ?? "null")) as Record<string, unknown>;
 
 test("company base import asks for missing data, confirms the change and the departures", async ({ page }) => {
   test.skip(process.env.E2E_MUTATION !== "1", "Only the disposable isolated E2E database may receive these writes");
@@ -38,10 +49,13 @@ test("company base import asks for missing data, confirms the change and the dep
   await loginAsAdmin(page);
   await page.goto("/escala");
   await ensureSyntheticFpre136Clock(page, ["07:10", "11:10", "12:10", "15:30"]);
-  const branch = "76", stamp = String(Date.now()).slice(-6), first = `761${stamp}`, second = `762${stamp}`;
+  const branch = "76",
+    stamp = String(Date.now()).slice(-6),
+    first = `761${stamp}`,
+    second = `762${stamp}`;
   const base = await page.request.get(`${workforce}?branchCode=${branch}`);
   expect(base.status()).toBe(200);
-  const { sourceCompanyCode = "1" } = await base.json() as { sourceCompanyCode?: string };
+  const { sourceCompanyCode = "1" } = (await base.json()) as { sourceCompanyCode?: string };
 
   await page.goto("/admin/escalas");
   await page.getByRole("button", { name: "Importar arquivos", exact: true }).click();
@@ -72,10 +86,12 @@ test("company base import asks for missing data, confirms the change and the dep
   await panel.getByRole("button", { name: "Conferir dados preenchidos", exact: true }).click();
   await response;
   body = await command(page);
-  expect(body.employeeDetails).toEqual(expect.arrayContaining([
-    { branchCode: branch, registration: first, sex: "F", activeFrom: "2020-02-03" },
-    { branchCode: branch, registration: second, sex: "F", activeFrom: "2020-02-03" },
-  ]));
+  expect(body.employeeDetails).toEqual(
+    expect.arrayContaining([
+      { branchCode: branch, registration: first, sex: "F", activeFrom: "2020-02-03" },
+      { branchCode: branch, registration: second, sex: "F", activeFrom: "2020-02-03" },
+    ]),
+  );
   const apply = panel.getByRole("button", { name: "Importar todas as filiais do arquivo", exact: true });
   await expect(apply).toBeDisabled();
   await panel.getByRole("checkbox", { name: "Conferi a prévia e confirmo as mudanças na base de pessoal.", exact: true }).check();
@@ -95,7 +111,10 @@ test("company base import asks for missing data, confirms the change and the dep
   response = sent(page);
   await check.click();
   await response;
-  const lastDay = panel.getByRole("listitem").filter({ hasText: `${second} - ` }).locator('input[type="date"]');
+  const lastDay = panel
+    .getByRole("listitem")
+    .filter({ hasText: `${second} - ` })
+    .locator('input[type="date"]');
   await lastDay.fill("2026-12-18");
   const confirm = panel.getByRole("checkbox", { name: "Conferi a prévia e confirmo as mudanças na base de pessoal.", exact: true });
   await confirm.check();
@@ -105,8 +124,11 @@ test("company base import asks for missing data, confirms the change and the dep
   await apply.click();
   const removed = await response;
   expect(removed.status()).toBe(200);
-  expect(await command(page)).toMatchObject({ action: "IMPORT_APPLY", confirmRemovals: true,
-    dismissals: expect.arrayContaining([{ registration: second, lastDay: "2026-12-18" }]) });
+  expect(await command(page)).toMatchObject({
+    action: "IMPORT_APPLY",
+    confirmRemovals: true,
+    dismissals: expect.arrayContaining([{ registration: second, lastDay: "2026-12-18" }]),
+  });
 });
 
 test("choosing another report discards the preview of the previous one", async ({ page }) => {
@@ -133,7 +155,7 @@ test("a report with an unknown clock blocks the import and cancelling clears the
   test.setTimeout(120_000);
   await loginAsAdmin(page);
   const base = await page.request.get(`${workforce}?branchCode=76`);
-  const { sourceCompanyCode = "1" } = await base.json() as { sourceCompanyCode?: string };
+  const { sourceCompanyCode = "1" } = (await base.json()) as { sourceCompanyCode?: string };
   await page.goto("/admin/escalas");
   await page.getByRole("button", { name: "Importar arquivos", exact: true }).click();
   await page.getByRole("button", { name: "Importar Colaboradores (FPRE136)", exact: true }).click();
@@ -146,7 +168,10 @@ test("a report with an unknown clock blocks the import and cancelling clears the
   await panel.getByRole("button", { name: "Conferir todas as filiais do arquivo", exact: true }).click();
   await expect(panel.getByRole("button", { name: "Conferir arquivo novamente", exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Importar todas as filiais do arquivo", exact: true })).toHaveCount(0);
-  await panel.getByRole("button", { name: /^Cancelar/ }).first().click();
+  await panel
+    .getByRole("button", { name: /^Cancelar/ })
+    .first()
+    .click();
   await expect(panel.getByRole("heading", { name: "Prévia da importação", exact: true })).toHaveCount(0);
   await expect(panel.getByText("Selecionado: colaboradores-sinteticos.csv")).toHaveCount(0);
   await expect(file).toHaveValue("");

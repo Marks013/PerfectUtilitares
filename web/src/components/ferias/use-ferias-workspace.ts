@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { triggerDownload } from "../download-blob";
+import { triggerDownload } from "../shared/download-blob";
 import { type FeriasAnalysis, type FeriasChoice, operationErrorMessage, validateVacationFile } from "./ferias-contract";
 import { FeriasRefusal, requestFerias, type FeriasOperation, type FeriasRequest } from "./ferias-requests";
 

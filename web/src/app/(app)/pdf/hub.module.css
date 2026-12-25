@@ -39,8 +39,8 @@
   padding: 0.55rem;
   color: var(--app-fg);
   transition:
-  background-color 160ms ease,
-  transform 160ms ease;
+    background-color 160ms ease,
+    transform 160ms ease;
 }
 
 a.toolItem:hover {

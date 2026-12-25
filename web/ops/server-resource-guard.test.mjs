@@ -280,3 +280,38 @@ test('concurrent timer/manual runs cannot duplicate an alert or mutate status', 
   assert.equal(f.sent().length, 0);
   await new Promise(resolve => holder.once('close', resolve));
 });
+
+test('important-only mode records routine warnings without mailing them', t => {
+  const f = fixture(t, 'ALERT_IMPORTANT_ONLY=true');
+  f.run(0, warning); f.run(480, warning);
+  assert.equal(f.run(900, warning).severity, 'warning');
+  assert.equal(f.sent().length, 0);
+});
+
+test('important-only mode still mails unhealthy services and blocked capacity', t => {
+  const unhealthy = fixture(t, 'ALERT_IMPORTANT_ONLY=true');
+  unhealthy.run(0, { SIM_UNHEALTHY: 'fixture-container' });
+  unhealthy.run(480, { SIM_UNHEALTHY: 'fixture-container' });
+  unhealthy.run(900, { SIM_UNHEALTHY: 'fixture-container' });
+  assert.equal(unhealthy.sent().length, 1);
+  const full = fixture(t, 'ALERT_IMPORTANT_ONLY=true');
+  full.run(0, { SIM_USED: '86' });
+  assert.equal(full.run(240, { SIM_USED: '86' }).severity, 'blocked');
+  assert.equal(full.sent().length, 1);
+});
+
+test('a routine warning already on record does not silence a later unhealthy service', t => {
+  const f = fixture(t, 'ALERT_IMPORTANT_ONLY=true');
+  f.seed({ notified: 'warning', lastSent: BASE - 600 });
+  f.run(0, warning);
+  assert.equal(f.read('notification-state.json').notified, 'ok');
+  f.run(480, { SIM_UNHEALTHY: 'fixture-container' });
+  f.run(900, { SIM_UNHEALTHY: 'fixture-container' });
+  assert.equal(f.sent().length, 1);
+});
+
+test('important-only accepts only true or false', t => {
+  const f = fixture(t, 'ALERT_IMPORTANT_ONLY=1');
+  f.run(0, {}, 2);
+  assert.equal(existsSync(join(f.state, 'status.json')), false);
+});

@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 import hints
-from solver import instant, sunday_limit
+from shift_rules import instant, sunday_limit
 
 
 def context(people=12):

@@ -29,7 +29,17 @@ try {
     }
     assert(ready, "Disposable database did not start");
     const address = JSON.parse(run("docker", ["inspect", container]))[0].NetworkSettings.Networks[network].IPAddress;
-    const env = { ...process.env, NODE_ENV: "development", DATABASE_URL: `postgresql://audit:${password}@${address}:5432/perfect_audit_css`, AUTH_SECRET: randomBytes(32).toString("hex"), AUTH_URL: baseURL, APP_URL: baseURL, NEXTAUTH_URL: baseURL, AUTH_TRUST_HOST: "true", NEXT_DIST_DIR: ".next-audit-css" };
+    const env = {
+      ...process.env,
+      NODE_ENV: "development",
+      DATABASE_URL: `postgresql://audit:${password}@${address}:5432/perfect_audit_css`,
+      AUTH_SECRET: randomBytes(32).toString("hex"),
+      AUTH_URL: baseURL,
+      APP_URL: baseURL,
+      NEXTAUTH_URL: baseURL,
+      AUTH_TRUST_HOST: "true",
+      NEXT_DIST_DIR: ".next-audit-css",
+    };
     run("npx", ["prisma7", "migrate", "deploy"], env);
     database = new Client({ connectionString: env.DATABASE_URL });
     await database.connect();

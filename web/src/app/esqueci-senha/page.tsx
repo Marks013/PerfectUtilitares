@@ -1,7 +1,7 @@
-import { ForgotPasswordForm } from "@/components/forgot-password-form";
+import { ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 import { Providers } from "@/app/providers";
-import { ThemeToggle } from "@/components/theme-toggle";
-import styles from "@/components/portal-auth.module.css";
+import { ThemeToggle } from "@/components/shell/theme-toggle";
+import styles from "@/components/auth/portal-auth.module.css";
 
 export default function EsqueciSenhaPage() {
   return (

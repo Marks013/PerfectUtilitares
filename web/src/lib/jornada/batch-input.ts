@@ -211,28 +211,23 @@ function isHeaderText(value: string) {
   return /\b(?:NOME|FUNCIONARIOS?|CARGOS?|HORARIOS?|MATRICULAS?|CODIGOS?)\b/.test(upper) || /^QUADRO\b|\bQUADRO DE (?:PESSOAL|COLABORADORES)\b/.test(upper);
 }
 
-function isTitleRow(nome: string, cargo: string) {
-  if (!nome.trim()) return false;
+// Palavra inteira: "ROSETORRES" contém "SETOR" e é sobrenome.
+const TITLE_WORDS =
+  /\b(?:SUPERMERCADOS|LTDA|ME|EIRELI|PLANALTO|PLANEJAMENTO|DEPARTAMENTOS?|SETOR(?:ES)?|SECAO|DIVISAO)\b|(?<![A-Z0-9])S(?:\/A|\.A\.)(?![A-Z0-9])/;
 
-  const upper = nome.toUpperCase();
-  if (
-    upper.includes("SUPERMERCADOS") ||
-    upper.includes("LTDA") ||
-    upper.includes("S/A") ||
-    upper.includes("S.A.") ||
-    /\bME\b/.test(upper) ||
-    upper.includes("EIRELI") ||
-    upper.includes("PLANALTO") ||
-    upper.includes("PLANEJAMENTO") ||
-    upper.includes("DEPARTAMENTO") ||
-    upper.includes("SETOR") ||
-    upper.includes("SEÇÃO") ||
-    upper.includes("DIVISÃO")
-  ) {
-    return true;
-  }
+/** Título não traz um período marcado. Com matrícula numérica, uma marcação solta já indica uma pessoa. */
+function isTitleRow(row: unknown[], { matricula, nome, cargo }: JornadaBatchLine) {
+  const [firstIn, firstOut, secondIn, secondOut] = INDIVIDUAL_HOUR_COLUMNS.map(column => normalizarHorarioLote(row[column]));
+  if ((firstIn && firstOut) || (secondIn && secondOut)) return false;
 
-  return !cargo.trim() && nome.length > 40;
+  const registered = /^\d[\d./-]*$/.test(matricula);
+  if (registered && (firstIn || firstOut || secondIn || secondOut)) return false;
+
+  const upper = nome
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toUpperCase();
+  return TITLE_WORDS.test(upper) || (!registered && !cargo && nome.length > 40);
 }
 
 function readIndividualHours(row: unknown[]) {
@@ -336,30 +331,22 @@ export function lerLinhasParaValidacao(rows: unknown[][], config: JornadaBatchCo
       linha.erroEntrada = "Marcação incompleta. Informe a entrada e a saída de cada período.";
     }
 
-    if (!config.usarHorariosAgrupados) {
-      const hasRegularName = Boolean(linha.nome) && !isHeaderText(linha.nome) && !isTitleRow(linha.nome, linha.cargo);
-
-      if (hasRegularName) {
-        lastMatricula = linha.matricula;
-        lastNome = linha.nome;
-        lastCargo = linha.cargo;
-        lastDuration = linha.erroEntrada ? null : calculateScheduleDuration(linha.horarios);
-      }
-
-      if (!linha.nome && isSaturdayRow(row)) {
-        linha.linhaSabado = true;
-        linha.matricula = lastMatricula;
-        linha.nome = lastNome;
-        linha.cargo = lastCargo ? `${lastCargo} - Sábado` : "Sábado";
-        linha.jornadaReferenciaMinutos = lastDuration;
-      }
-    }
-
     if (config.usarHorariosAgrupados) {
       if (!linha.matricula || isHeaderText(linha.matricula)) return;
+    } else if (linha.nome) {
+      if (isHeaderText(linha.nome) || isTitleRow(row, linha)) return;
+      lastMatricula = linha.matricula;
+      lastNome = linha.nome;
+      lastCargo = linha.cargo;
+      lastDuration = linha.erroEntrada ? null : calculateScheduleDuration(linha.horarios);
     } else {
-      if (!linha.nome || isHeaderText(linha.nome)) return;
-      if (isTitleRow(linha.nome, linha.cargo)) return;
+      // O sábado vem sem nome: é da última pessoa aceita.
+      if (!lastNome || !isSaturdayRow(row)) return;
+      linha.linhaSabado = true;
+      linha.matricula = lastMatricula;
+      linha.nome = lastNome;
+      linha.cargo = lastCargo ? `${lastCargo} - Sábado` : "Sábado";
+      linha.jornadaReferenciaMinutos = lastDuration;
     }
 
     linhas.push(linha);

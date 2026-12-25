@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { JsonLd } from "@/components/json-ld";
-import { JornadaValidationForm } from "@/components/jornada-validation-form";
-import { PublicToolGuide } from "@/components/public-tool-guide";
+import { JsonLd } from "@/components/site/json-ld";
+import { JornadaValidationForm } from "@/components/jornada/jornada-validation-form";
+import { PublicToolGuide } from "@/components/site/public-tool-guide";
 import { getOptionalPageSession } from "@/lib/modules/access";
 import { buildPublicMetadata, buildWebApplicationJsonLd } from "@/lib/seo";
 

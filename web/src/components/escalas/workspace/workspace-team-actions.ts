@@ -287,7 +287,11 @@ export function workspaceTeamActions({
         skipped = result.skippedDays ?? 0;
       const skippedText = skipped ? ` ${skipped} ${skipped === 1 ? "dia ficou" : "dias ficaram"} de fora por afastamento ou trabalho lançado no feriado.` : "";
       setNotice(
-        `${enabled ? `Folga liberada nos feriados fechados: ${days} ${days === 1 ? "dia confirmado" : "dias confirmados"}.` : `Liberação retirada ${employeeIds ? "das pessoas selecionadas" : "de toda a equipe"}: ${days} ${days === 1 ? "dia" : "dias"}.`}${skippedText} O planejamento continua em rascunho.`,
+        `${
+          enabled
+            ? `Folga liberada nos feriados fechados: ${days} ${days === 1 ? "dia confirmado" : "dias confirmados"}.`
+            : `Liberação retirada ${employeeIds ? "das pessoas selecionadas" : "de toda a equipe"}: ${days}` + ` ${days === 1 ? "dia" : "dias"}.`
+        }` + `${skippedText} O planejamento continua em rascunho.`,
       );
     });
   }

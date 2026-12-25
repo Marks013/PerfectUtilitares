@@ -38,8 +38,8 @@ const harness = vi.hoisted(() => {
 });
 vi.mock("@/auth", () => ({ auth: async () => ({ user: harness.actor }) }));
 vi.mock("@/app/providers", () => ({ Providers: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/components/users-manager", () => ({ UsersManager: harness.manager }));
-vi.mock("@/components/user-usage-panel", () => ({ UserUsagePanel: () => null }));
+vi.mock("@/components/admin/users/users-manager", () => ({ UsersManager: harness.manager }));
+vi.mock("@/components/admin/users/user-usage-panel", () => ({ UserUsagePanel: () => null }));
 vi.mock("bcryptjs", async importOriginal => {
   const original = await importOriginal<typeof import("bcryptjs")>();
   return {
@@ -260,15 +260,42 @@ describe("administração de usuários", () => {
     expect((await getUser(request("/api/admin/users/authdb-missing", undefined, "GET"), context("authdb-missing"))).status).toBe(404);
   });
 
-  it("lista por situação e nome, com a empresa (ou nula)", async () => {
+  type UserPage = { users: Array<Record<string, unknown>>; nextCursor: string | null; previousCursor: string | null };
+  const userList = async (query = "") => listUsers(request(`/api/admin/users${query}`, undefined, "GET"));
+  const userPage = async (query = "") => (await (await userList(query)).json()) as UserPage;
+
+  it("lista os campos públicos, com a empresa (ou nula)", async () => {
     await insertUser(sql, "authdb-zz", { name: "Zeta" });
-    await insertUser(sql, "authdb-aa", { name: "Aaa", status: "BANNED" });
-    await insertUser(sql, "authdb-mm", { name: "Mmm", status: "BLOCKED" });
-    const users = (await (await listUsers()).json()) as Array<Record<string, unknown>>;
-    const mine = users.filter(user => String(user.id).startsWith("authdb"));
-    expect(mine.map(user => user.id)).toEqual(["authdb-admin", "authdb-target", "authdb-zz", "authdb-mm", "authdb-aa"]);
-    expect(mine[1]).toStrictEqual(publicUser());
-    expect(mine[2]).toMatchObject({ tenantId: null, tenant: null });
+    const page = await userPage("?q=authdb");
+    expect(page.users.map(user => user.id)).toEqual(["authdb-admin", "authdb-target", "authdb-zz"]);
+    expect(page.users[1]).toStrictEqual(publicUser());
+    expect(page.users[2]).toMatchObject({ tenantId: null, tenant: null });
+    expect(page).toMatchObject({ nextCursor: null, previousCursor: null });
+  });
+
+  it("pagina de 50 em 50 e busca por nome ou e-mail no servidor", async () => {
+    for (let index = 0; index < 55; index += 1) {
+      await insertUser(sql, `authdb-p${String(index).padStart(2, "0")}`, { name: index === 54 ? "Zuleica 100%_" : `Pessoa ${index}` });
+    }
+    const first = await userPage("?q=authdb-p");
+    expect(first.users).toHaveLength(50);
+    expect(first).toMatchObject({ previousCursor: null, nextCursor: "authdb-p49" });
+    const second = await userPage(`?q=authdb-p&after=${first.nextCursor}`);
+    expect(second.users.map(user => user.id)).toEqual(["authdb-p50", "authdb-p51", "authdb-p52", "authdb-p53", "authdb-p54"]);
+    expect(second).toMatchObject({ previousCursor: "authdb-p50", nextCursor: null });
+    const back = await userPage(`?q=authdb-p&before=${second.previousCursor}`);
+    expect(back.users).toEqual(first.users);
+    // Nome sem diferença de maiúsculas, com os curingas do LIKE tratados como texto.
+    expect((await userPage(`?q=${encodeURIComponent("zuleica 100%_")}`)).users.map(user => user.id)).toEqual(["authdb-p54"]);
+    expect((await userPage(`?q=${encodeURIComponent("AUTHDB-P07@")}`)).users.map(user => user.id)).toEqual(["authdb-p07"]);
+  });
+
+  it("recusa cursores inválidos ou os dois ao mesmo tempo", async () => {
+    for (const query of ["?after=a&before=b", "?after=%20", `?q=${"a".repeat(121)}`]) {
+      const response = await userList(query);
+      expect(response.status).toBe(400);
+      expect(await code(response)).toBe("VALIDATION_ERROR");
+    }
   });
 
   it("atualiza, devolve o registro público e audita", async () => {

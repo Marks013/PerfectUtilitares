@@ -33,6 +33,14 @@ describe("folga permanente em feriado entre meses", () => {
     expect(next.assignments).toEqual([{ employeeId: "p-1", date: "2026-12-25", kind: "HOLIDAY", holidayRestApproved: true }]);
   });
 
+  it("no fim de semana fixo herda a liberação, mas só confirma o feriado de sábado", () => {
+    const target = month("2026-12", [person("1")], ["2026-12-25", "2026-12-26"]);
+    target.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    const next = inheritStandingHolidayRest(target, source, "PUBLISHED");
+    expect(next.employees[0].holidayRestStanding).toBe(true);
+    expect(next.assignments).toEqual([{ employeeId: "p-1", date: "2026-12-26", kind: "HOLIDAY", holidayRestApproved: true }]);
+  });
+
   it("não sobrescreve afastamento nem marcação existente no feriado", () => {
     const target = month("2026-12", [person("1")], ["2026-12-25"]);
     target.assignments = [{ employeeId: "p-1", date: "2026-12-25", kind: "ABSENCE", absenceSource: "MANUAL" }];

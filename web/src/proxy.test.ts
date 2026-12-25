@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { describe, expect, it } from "vitest";
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 const respond = (path: string) => proxy(new NextRequest(`https://example.test${path}`));
 
@@ -57,5 +58,30 @@ describe("tipo do pedido com corpo", () => {
 
   it("mantém a compressão quando o pedido já é JSON", () => {
     expect(send("/api/escalas", "application/json; charset=utf-8").headers.get("content-type")).toBe("application/json");
+  });
+});
+
+describe("envios grandes fora do proxy", () => {
+  const matches = (path: string) => unstable_doesMiddlewareMatch({ config, url: `https://example.test${path}` });
+
+  // O proxy só repassa os primeiros 10 MB do corpo: toda rota que aceita mais do que isso fica fora.
+  it.each([
+    "/api/pdf/jobs/job12345678/files",
+    "/api/pdf/jobs/job12345678/images",
+    "/api/pdf/jobs/job12345678/documents",
+    "/api/unimed/imports",
+    "/api/unimed/imports/payroll-loans",
+    "/api/fotos/lote",
+    "/api/reajuste-salarial/gerar",
+    "/api/reajuste-salarial/eventos/analisar",
+    "/api/reajuste-salarial/eventos/gerar",
+    "/api/reajuste-salarial/reajuste/analisar",
+    "/api/reajuste-salarial/reajuste/gerar",
+  ])("não corta o envio de %s", path => {
+    expect(matches(path)).toBe(false);
+  });
+
+  it.each(["/api/pdf/jobs", "/api/pdf/jobs/job12345678", "/api/pdf/jobs/job12345678/queue", "/pdf"])("continua passando por %s", path => {
+    expect(matches(path)).toBe(true);
   });
 });

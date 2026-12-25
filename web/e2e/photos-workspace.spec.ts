@@ -11,22 +11,22 @@ test("photo workspace selects a portrait and downloads the configured format and
   await loginAsAdmin(page);
   const buffer = await sharp({
     create: { width: 32, height: 48, channels: 3, background: "#bca48b" },
-  }).png().toBuffer();
+  })
+    .png()
+    .toBuffer();
   await page.goto("/fotos");
   await expect(page.getByRole("heading", { name: "Fotos 3×4", exact: true })).toBeVisible();
   const downloadPhoto = page.getByRole("button", { name: "Baixar foto atual" });
   await expect(downloadPhoto).toBeDisabled();
   const selectedName = "segunda-foto-com-nome-extenso-para-o-editor-3x4.png";
-  await page.getByLabel("Selecionar fotos").setInputFiles(
-    ["primeira.png", selectedName].map((name) => ({ name, mimeType: "image/png", buffer })),
-  );
+  await page.getByLabel("Selecionar fotos").setInputFiles(["primeira.png", selectedName].map(name => ({ name, mimeType: "image/png", buffer })));
 
   const secondPhoto = page.getByRole("button", { name: selectedName, exact: true });
   await secondPhoto.tap();
   await expect(secondPhoto).toHaveAttribute("aria-pressed", "true");
   const editor = page.getByRole("region", { name: "Enquadramento 3:4" });
   await expect(editor).toContainText(selectedName);
-  const editorOverflow = () => editor.evaluate((element) => element.scrollWidth - element.clientWidth);
+  const editorOverflow = () => editor.evaluate(element => element.scrollWidth - element.clientWidth);
   await expect.poll(editorOverflow).toBeLessThanOrEqual(1);
   await page.getByLabel("Formato", { exact: true }).selectOption("png");
   await page.getByLabel("Adicionar borda").uncheck();
@@ -38,16 +38,29 @@ test("photo workspace selects a portrait and downloads the configured format and
 
   // Chromium only exposes a multipart body with files for intercepted requests.
   const bodies = new Map<string, string>();
-  await page.route("**/api/fotos/**", async (route) => {
+  await page.route("**/api/fotos/**", async route => {
     bodies.set(new URL(route.request().url()).pathname, route.request().postData() ?? "");
     await route.continue();
   });
   const field = (body: string | undefined, name: string) => new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(body ?? "")?.[1];
-  const settings = (body: string | undefined) => Object.fromEntries(
-    ["format", "quality", "contrast", "brightness", "addBorder", "borderWidth", "borderColor", "replaceOriginal", "convertToJpg"].map((name) => [name, field(body, name)]),
-  );
-  const chosen = { format: "png", quality: expect.any(String), contrast: "1", brightness: "1", addBorder: "false",
-    borderWidth: expect.any(String), borderColor: expect.any(String), replaceOriginal: "true", convertToJpg: "false" };
+  const settings = (body: string | undefined) =>
+    Object.fromEntries(
+      ["format", "quality", "contrast", "brightness", "addBorder", "borderWidth", "borderColor", "replaceOriginal", "convertToJpg"].map(name => [
+        name,
+        field(body, name),
+      ]),
+    );
+  const chosen = {
+    format: "png",
+    quality: expect.any(String),
+    contrast: "1",
+    brightness: "1",
+    addBorder: "false",
+    borderWidth: expect.any(String),
+    borderColor: expect.any(String),
+    replaceOriginal: "true",
+    convertToJpg: "false",
+  };
 
   const photoDownload = page.waitForEvent("download");
   await downloadPhoto.tap();

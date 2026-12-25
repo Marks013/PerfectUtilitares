@@ -305,6 +305,46 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(invalid.status).toBe(400);
   });
 
+  it.each(["rest", "both"] as const)("confere e grava a planilha (%s) de quem foi recontratado, com uma linha por vínculo", async mode => {
+    const current = scheduleFixture("07");
+    const input = newInput("07", "Loja sintética", "2026-11", 42);
+    input.policy = { ...input.policy, calendarMode: "MANUAL", closedDates: [], holidayDates: [] };
+    const person = { ...newEmployee(42), registration: "0001", name: "Pessoa sintética", role: "Operador", scheduleMode: "UNTIMED" as const };
+    input.employees = [
+      { ...person, id: "antigo", sector: "Padaria", activeFrom: "2026-01-01", activeUntil: "2026-11-08" },
+      { ...person, id: "novo", sector: "Caixa", activeFrom: "2026-11-16" },
+    ];
+    input.assignments = input.employees.flatMap(employee =>
+      dateRange(input.startDate, input.endDate)
+        .filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil))
+        .map((date): EscalaAssignment => ({ employeeId: employee.id, date, kind: [5, 6].includes(dayOfWeek(date)) ? "OFF" : "DUTY", locked: false })),
+    );
+    current.input = input;
+    const source = structuredClone(current);
+    // Uma troca de folga só na linha do vínculo encerrado precisa cair nele.
+    source.input.assignments = source.input.assignments.map(day =>
+      day.employeeId === "antigo" && (day.date === "2026-11-04" || day.date === "2026-11-07")
+        ? { ...day, kind: day.date === "2026-11-04" ? "OFF" : "DUTY" }
+        : day,
+    );
+    const file = Uint8Array.from(exportEscalaXlsx(source, mode));
+    await useRealWorkbookSave(current);
+    const review = await POST(scheduleUpload(file, command));
+    expect(review.status, await review.clone().text()).toBe(200);
+    const { preview } = await review.json();
+    expect(preview).toMatchObject({ people: 2, restChanges: 2 });
+    expect(preview.identityChanges).toBeUndefined();
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const saved = workbookDb.escalaRevision.create.mock.calls[0][0].data.input as EscalaInput;
+    expect(saved.employees.map(employee => [employee.id, employee.sector])).toEqual([
+      ["antigo", "Padaria"],
+      ["novo", "Caixa"],
+    ]);
+    expect(saved.assignments.find(day => day.employeeId === "antigo" && day.date === "2026-11-04")?.kind).toBe("OFF");
+    expect(saved.assignments.find(day => day.employeeId === "novo" && day.date === "2026-11-18")?.kind).toBe("DUTY");
+  });
+
   it("importa uma mudança da equipe e mantém a realocação da mesma planilha sem cadastrar AF", async () => {
     const current = scheduleFixture();
     const dates = ["2026-12-14", "2026-12-15", "2026-12-16"];
@@ -2964,7 +3004,10 @@ describe("/api/escalas/import", () => {
   });
   it("previews one complete FPRE136 CSV with only the authorized branch and retains employees without schedules", async () => {
     const report =
-      '0001,-,Empresa,Pág.:,1\nQuadro de Horários\n,Nome,Cargo,Horário\n"02.01 , ICARAIMA, ADMINISTRATIVO"\nHorário:,0011,-,Sem horário\n1,-,Pessoa Sintética,Operador,00:00,-,00:00,00:00,-,00:00\nSábado:,00:00,-,00:00,00:00,-,00:00,00:00,0011\n"06.02 , BIG, LOJA"\n2,-,Outra Pessoa,Operador,07:00,-,11:00,13:00,-,16:20\nSábado:,07:00,-,11:00,13:00,-,16:20,07:00,0026';
+      '0001,-,Empresa,Pág.:,1\nQuadro de Horários\n,Nome,Cargo,Horário\n"02.01 , ICARAIMA, ADMINISTRATIVO"\n' +
+      "Horário:,0011,-,Sem horário\n1,-,Pessoa Sintética,Operador,00:00,-,00:00,00:00,-,00:00\n" +
+      'Sábado:,00:00,-,00:00,00:00,-,00:00,00:00,0011\n"06.02 , BIG, LOJA"\n2,-,Outra ' +
+      "Pessoa,Operador,07:00,-,11:00,13:00,-,16:20\nSábado:,07:00,-,11:00,13:00,-,16:20,07:00,0026";
     const response = await POST(upload(report, "FPRE136.CSV"));
     expect(response.status).toBe(200);
     const { preview } = await response.json();

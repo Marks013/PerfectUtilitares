@@ -6,15 +6,17 @@ import { verifySystemShiftCatalogMigration } from "./escalas-system-catalog-upgr
 
 const container = process.env.ESCALAS_CI_POSTGRES_CONTAINER;
 const runId = process.env.GITHUB_RUN_ID;
-if (process.env.GITHUB_ACTIONS !== "true" || process.env.CI !== "true"
-  || !/^\d+$/.test(runId ?? "") || !/^[a-f0-9]{64}$/.test(container ?? "")) {
+if (process.env.GITHUB_ACTIONS !== "true" || process.env.CI !== "true" || !/^\d+$/.test(runId ?? "") || !/^[a-f0-9]{64}$/.test(container ?? "")) {
   throw new Error("This check requires the dedicated GitHub Actions PostgreSQL service.");
 }
 const [service] = JSON.parse(execFileSync("docker", ["inspect", container], { encoding: "utf8" }));
-if (service.Id !== container || !["postgres:17", "public.ecr.aws/docker/library/postgres:17"].includes(service.Config.Image)
-  || !service.Config.Env.includes("POSTGRES_DB=perfectutilitares_ci")
-  || !Object.keys(service.NetworkSettings.Networks).some(name => /^github_network_[a-f0-9]+$/.test(name))
-  || service.State.Health?.Status !== "healthy") {
+if (
+  service.Id !== container ||
+  !["postgres:17", "public.ecr.aws/docker/library/postgres:17"].includes(service.Config.Image) ||
+  !service.Config.Env.includes("POSTGRES_DB=perfectutilitares_ci") ||
+  !Object.keys(service.NetworkSettings.Networks).some(name => /^github_network_[a-f0-9]+$/.test(name)) ||
+  service.State.Health?.Status !== "healthy"
+) {
   throw new Error("Refusing to access a database outside the verified CI service.");
 }
 
@@ -29,19 +31,26 @@ const fixtures = new URL("../../docs/sql/", import.meta.url);
 const read = (dir, path) => readFileSync(new URL(path, dir), "utf8");
 const chain = readdirSync(migrations, { withFileTypes: true })
   .filter(entry => entry.isDirectory() && /^\d+_/.test(entry.name))
-  .map(entry => entry.name).sort();
+  .map(entry => entry.name)
+  .sort();
 const old = chain.filter(name => name < migration);
 const successors = chain.filter(name => name > migration);
 if (!successors.includes("20261122190000_escalas_december_cutover")) {
   throw new Error("Missing December 2026 calendar migration.");
+}
+if (!successors.includes("20261225050000_escalas_policy_calendar_periods")) {
+  throw new Error("Missing Escalas calendar period migration.");
 }
 if (!successors.includes(operatorActions)) throw new Error("Missing scoped operator actions migration.");
 if (!successors.includes(systemCatalog)) throw new Error("Missing system shift catalog migration.");
 if (!successors.includes(municipalHolidays)) throw new Error("Missing municipal holiday settings migration.");
 if (!successors.includes(payrollReferences)) throw new Error("Missing Escalas payroll reference migration.");
 if (!successors.includes(payrollReferenceFullRange)) throw new Error("Missing Escalas payroll reference full-range migration.");
-for (const version of ["20261123190000_escalas_global_workforce", "20261123200000_escalas_workforce_draft_state",
-  "20261201231000_escalas_workforce_company_binding"]) {
+for (const version of [
+  "20261123190000_escalas_global_workforce",
+  "20261123200000_escalas_workforce_draft_state",
+  "20261201231000_escalas_workforce_company_binding",
+]) {
   if (!successors.includes(version)) throw new Error(`Missing global workforce migration: ${version}.`);
 }
 const sql = read(migrations, migration + "/migration.sql");
@@ -53,7 +62,10 @@ if (!old.length || !/^\s*BEGIN;/m.test(sql) || firstChange < 0 || !injectAfter) 
 
 function pg(program, args, input) {
   return execFileSync("docker", ["exec", "-i", container, program, "-U", "postgres", ...args], {
-    input, timeout: 90_000, maxBuffer: 8 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"],
+    input,
+    timeout: 90_000,
+    maxBuffer: 8 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
   });
 }
 
@@ -166,21 +178,70 @@ END;
 $$;
 ROLLBACK;
 `;
+const calendarPeriodProof = String.raw`
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+DO $$
+DECLARE
+  v_case record;
+  v_constraint text;
+  v_accepted boolean;
+BEGIN
+  -- Synthetic SQL envelopes: only the period rule is under test.
+  FOR v_case IN SELECT * FROM (VALUES
+    ('month', '2027-01-01', '2027-01-31', '{"planningWeekStartsOn":"SUNDAY"}'::jsonb, '2027-01', true),
+    ('february', '2027-02-01', '2027-02-28', '{"planningWeekStartsOn":"SUNDAY"}'::jsonb, '2027-02', true),
+    ('payroll', '2026-12-21', '2027-01-20', '{"planningWeekStartsOn":"SUNDAY","periodMode":"PAYROLL_21_20"}'::jsonb, NULL, true),
+    ('cropped', '2027-03-01', '2027-03-30', '{"planningWeekStartsOn":"SUNDAY"}'::jsonb, NULL, false),
+    ('payroll-civil', '2027-04-01', '2027-04-30', '{"planningWeekStartsOn":"SUNDAY","periodMode":"PAYROLL_21_20"}'::jsonb, NULL, false),
+    ('monday-month', '2027-05-01', '2027-05-31', '{"planningWeekStartsOn":"MONDAY"}'::jsonb, '2027-05', false)
+  ) AS cases(name, start_date, end_date, configuration, visible_month, accepted) LOOP
+    v_accepted := true;
+    BEGIN
+      INSERT INTO "EscalaBranchPolicyVersion" ("id", "tenantId", "branchCode", "startDate", "endDate",
+        "visibleMonth", "version", "snapshotSchemaVersion", "snapshot", "snapshotHash", "approvedById", "approvedAt")
+      VALUES ('upgrade-test-period-' || v_case.name, 'escala-access-fixture-a', '02', v_case.start_date, v_case.end_date,
+        v_case.visible_month, 1, 1, jsonb_build_object(
+          'schemaVersion', 1,
+          'configuration', v_case.configuration || jsonb_strip_nulls(jsonb_build_object('branchCode', '02',
+            'startDate', v_case.start_date, 'endDate', v_case.end_date, 'visibleMonth', v_case.visible_month)),
+          'seed', '{"employees":[{"id":"synthetic"}],"shifts":[],"assignments":[]}'::jsonb,
+          'regimeModels', '[{"id":"synthetic-model"}]'::jsonb,
+          'provenance', '{"tenantId":"escala-access-fixture-a","approvedById":"upgrade-test-admin","approvedAt":"2026-11-22T12:00:00.000Z","origin":null}'::jsonb),
+        repeat('b', 64), 'upgrade-test-admin', '2026-11-22 12:00:00');
+    EXCEPTION WHEN check_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+      IF v_constraint IS DISTINCT FROM 'EscalaPolicy_period' THEN RAISE; END IF;
+      v_accepted := false;
+    END;
+    IF v_accepted IS DISTINCT FROM v_case.accepted THEN
+      RAISE EXCEPTION 'Unexpected period rule result for case %', v_case.name;
+    END IF;
+  END LOOP;
+END;
+$$;
+ROLLBACK;
+`;
 const fingerprint = db => {
-  const result = psql(db, String.raw`
+  const result = psql(
+    db,
+    String.raw`
 SELECT jsonb_build_array(
   to_jsonb(s) - ARRAY['operatorId', 'accessPolicyVersion', 'permissionVersion'],
   to_jsonb(w) - 'workforceState', to_jsonb(r) - ARRAY['approvedPolicyVersionId', 'restHiddenEmployeeIds', 'autosave'])
 FROM "EscalaModuleSession" s, "EscalaWorkspace" w, "EscalaRevision" r
 WHERE s.id='escala-access-fixture-legacy' AND w.id='upgrade-test-workspace' AND r.id='upgrade-test-revision';
-`);
+`,
+  );
   if (!result) throw new Error("A legacy session, workspace or revision was lost.");
   return createHash("sha256").update(result).digest("hex");
 };
 
 const created = [];
 try {
-  pg("createdb", [legacyDb]); created.push(legacyDb);
+  pg("createdb", [legacyDb]);
+  created.push(legacyDb);
   for (const path of old) psql(legacyDb, read(migrations, path + "/migration.sql"));
   psql(legacyDb, read(fixtures, "escalas-access-foundation.fixture-before.sql"));
   psql(legacyDb, legacyRows);
@@ -193,13 +254,21 @@ try {
     if (error.status !== 3 || !/division by zero/.test(error.stderr?.toString() ?? "")) throw error;
     rollbackObserved = true;
   }
-  if (!rollbackObserved || fingerprint(legacyDb) !== before || psql(legacyDb, String.raw`
+  if (
+    !rollbackObserved ||
+    fingerprint(legacyDb) !== before ||
+    psql(
+      legacyDb,
+      String.raw`
 SELECT NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name='EscalaModuleSession' AND column_name='operatorId')
-  AND to_regclass('"EscalaOperator"') IS NULL;`) !== "t") {
+  AND to_regclass('"EscalaOperator"') IS NULL;`,
+    ) !== "t"
+  ) {
     throw new Error("The controlled failure left a partial change.");
   }
 
-  pg("createdb", [restoredDb]); created.push(restoredDb);
+  pg("createdb", [restoredDb]);
+  created.push(restoredDb);
   pg("pg_restore", ["--exit-on-error", "--no-owner", "--no-acl", "--dbname=" + restoredDb], snapshot);
   if (fingerprint(restoredDb) !== before) throw new Error("The restored legacy rows differ.");
   for (const db of [legacyDb, restoredDb]) {
@@ -216,27 +285,44 @@ SELECT NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name='Esca
         psql(db, removeOperatorGrantFixtures);
       }
     }
-    if (fingerprint(db) !== before || psql(db, 'SELECT "approvedPolicyVersionId" IS NULL AND NOT "autosave" FROM "EscalaRevision" WHERE id = \'upgrade-test-revision\';') !== "t") {
+    if (
+      fingerprint(db) !== before ||
+      psql(db, 'SELECT "approvedPolicyVersionId" IS NULL AND NOT "autosave" FROM "EscalaRevision" WHERE id = \'upgrade-test-revision\';') !== "t"
+    ) {
       throw new Error("The upgrade changed protected legacy data.");
     }
     // Verify additive columns separately from the legacy fingerprint.
-    if (psql(db, String.raw`
+    if (
+      psql(
+        db,
+        String.raw`
 SELECT NOT EXISTS (SELECT FROM "EscalaWorkspace" WHERE "workforceState" IS NOT NULL)
   AND NOT EXISTS (SELECT FROM "EscalaWorkforce");
-`) !== "t") throw new Error("The upgrade initialized workforce data without a confirmed import.");
+`,
+      ) !== "t"
+    )
+      throw new Error("The upgrade initialized workforce data without a confirmed import.");
     if (psql(db, 'SELECT NOT EXISTS (SELECT FROM "EscalaRevision" WHERE "restHiddenEmployeeIds" IS NOT NULL);') !== "t") {
       throw new Error("The upgrade initialized rest visibility for existing revisions.");
     }
-    for (const check of ["escalas-access-foundation.verify.sql", "escalas-approved-policy.verify.sql",
-      "escalas-workforce-company-binding.verify.sql", "escalas-municipal-holidays.verify.sql"]) {
+    for (const check of [
+      "escalas-access-foundation.verify.sql",
+      "escalas-approved-policy.verify.sql",
+      "escalas-workforce-company-binding.verify.sql",
+      "escalas-municipal-holidays.verify.sql",
+    ]) {
       psql(db, read(fixtures, check));
     }
     psql(db, decemberCalendarProof);
+    psql(db, calendarPeriodProof);
     psql(db, payrollReferenceProof);
   }
-  await verifySystemShiftCatalogMigration(input => psql(legacyDb, input), read(migrations, systemCatalog + "/migration.sql"),
+  await verifySystemShiftCatalogMigration(
+    input => psql(legacyDb, input),
+    read(migrations, systemCatalog + "/migration.sql"),
     ["20261113041144_escala_shift_catalog", "20261130120000_escalas_catalog_archive"].map(path => read(migrations, path + "/migration.sql")),
-    { freshSessionPerCommand: true });
+    { freshSessionPerCommand: true },
+  );
   console.log("Synthetic Escalas legacy upgrade, rollback, restore and constraint checks passed.");
 } finally {
   for (const db of created.reverse()) pg("dropdb", ["--if-exists", db]);

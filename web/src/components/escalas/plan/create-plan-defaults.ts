@@ -1,7 +1,7 @@
 import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import { planningMonth } from "@/lib/escalas/calendar/planning-month";
 import { planPeriod } from "./plan-selector";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 
 function latest(plans: readonly WorkspaceSummary[]) {
   return plans

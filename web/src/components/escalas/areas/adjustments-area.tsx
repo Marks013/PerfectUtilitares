@@ -1,6 +1,5 @@
 "use client";
 
-import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { Rules, Shifts } from "../rules/configuration";
 import { Coverage } from "../rules/coverage-import";
 import buttonsStyles from "@/components/ui/button.module.css";
@@ -9,23 +8,24 @@ import textStyles from "../styles/text.module.css";
 import { ApprovalAdministration } from "../shared/lazy-panels";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import { AreaContent } from "../shared/view-activity";
-import type { Adjustment, Area, EscalasModel } from "./types";
+import type { Adjustment, AreaPermissions, AreaPlan } from "./types";
 import { Button } from "@/components/ui/button";
 
-export function AdjustmentsArea(props: {
-  model: EscalasModel;
-  input: EscalaInput;
-  workspace: EscalaWorkspace;
-  area: Area;
-  unrestricted: boolean;
-  canReadReports: boolean;
+export function AdjustmentsArea({
+  model,
+  input,
+  workspace,
+  area,
+  permissions: { unrestricted, canReadReports },
+  referencesOnly,
+  subjects,
+  reviewContext,
+}: AreaPlan & {
+  permissions: Pick<AreaPermissions, "unrestricted" | "canReadReports">;
   referencesOnly: boolean;
-  adjustments: readonly { id: Adjustment; label: string }[];
-  shownAdjustment: Adjustment;
-  setAdjustment: (adjustment: Adjustment) => void;
+  subjects: { options: readonly { id: Adjustment; label: string }[]; shown: Adjustment; show: (adjustment: Adjustment) => void };
   reviewContext: EscalaRecoveryRequest | null;
 }) {
-  const { model, input, workspace, area, unrestricted, canReadReports, referencesOnly, adjustments, shownAdjustment, setAdjustment, reviewContext } = props;
   return (
     <section
       hidden={area !== "adjustments"}
@@ -40,13 +40,13 @@ export function AdjustmentsArea(props: {
         </h2>
         <fieldset className={buttonsStyles.planningChoices}>
           <legend className="sr-only">Assunto dos ajustes</legend>
-          {adjustments.map(item => (
-            <Button key={item.id} type="button" aria-pressed={shownAdjustment === item.id} onClick={() => setAdjustment(item.id)}>
+          {subjects.options.map(item => (
+            <Button key={item.id} type="button" aria-pressed={subjects.shown === item.id} onClick={() => subjects.show(item.id)}>
               {item.label}
             </Button>
           ))}
         </fieldset>
-        <div id="escala-rules" tabIndex={-1} hidden={shownAdjustment !== "rules"}>
+        <div id="escala-rules" tabIndex={-1} hidden={subjects.shown !== "rules"}>
           <Rules
             input={input}
             draft={workspace.status === "DRAFT"}
@@ -56,7 +56,7 @@ export function AdjustmentsArea(props: {
           />
         </div>
         {canReadReports && !referencesOnly && (
-          <div hidden={shownAdjustment !== "coverage"}>
+          <div hidden={subjects.shown !== "coverage"}>
             <Coverage
               input={input}
               disabled={!model.canEdit}
@@ -65,11 +65,11 @@ export function AdjustmentsArea(props: {
             />
           </div>
         )}
-        <div id="escala-advanced" hidden={shownAdjustment !== "shifts"}>
+        <div id="escala-advanced" hidden={subjects.shown !== "shifts"}>
           <Shifts input={input} disabled={!model.canEdit} onChange={model.update} />
         </div>
         {unrestricted && (
-          <div hidden={shownAdjustment !== "approval"}>
+          <div hidden={subjects.shown !== "approval"}>
             <ApprovalAdministration
               key={`${workspace.id}:${workspace.revision}`}
               workspace={workspace}

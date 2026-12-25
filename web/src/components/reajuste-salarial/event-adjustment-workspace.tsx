@@ -77,31 +77,28 @@ export function useEventAdjustmentWorkspaceController({ files, salaryScope, excl
   }
 
   return {
-    files,
+    form: {
+      settings,
+      overrides,
+      updateSetting: (key: keyof EventSettings, value: string) => {
+        invalidate();
+        setValue("settings", { ...getValues("settings"), [key]: value });
+      },
+      updateOverride: (competencyKey: string, key: "bonusOldValue" | "sundayOldValue", value: string) => {
+        invalidate();
+        const current = getValues("overrides");
+        const existing = current.find(row => row.competencyKey === competencyKey);
+        setValue("overrides", [
+          ...current.filter(row => row.competencyKey !== competencyKey),
+          { bonusOldValue: "", sundayOldValue: "", ...existing, competencyKey, [key]: value },
+        ]);
+      },
+    },
+    preview: { files, report, status, messages, busy, analyze },
     datasetVersion,
-    settings,
-    overrides,
-    report,
-    status,
-    messages,
-    busy,
     canGenerate: Boolean(report && report.issueCount === 0 && (settings.bonusNewValue.trim() || settings.sundayNewValue.trim())),
-    analyze,
     cancel,
     datasetChanged,
     reset,
-    updateSetting: (key: keyof EventSettings, value: string) => {
-      invalidate();
-      setValue("settings", { ...getValues("settings"), [key]: value });
-    },
-    updateOverride: (competencyKey: string, key: "bonusOldValue" | "sundayOldValue", value: string) => {
-      invalidate();
-      const current = getValues("overrides");
-      const existing = current.find(row => row.competencyKey === competencyKey);
-      setValue("overrides", [
-        ...current.filter(row => row.competencyKey !== competencyKey),
-        { bonusOldValue: "", sundayOldValue: "", ...existing, competencyKey, [key]: value },
-      ]);
-    },
   };
 }

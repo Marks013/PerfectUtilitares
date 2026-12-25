@@ -7,7 +7,8 @@ import { preservesRestDistribution } from "../rest/rest-quality";
 import { regularRestQuality } from "../rest/rest-spacing";
 import { storeClosingMinutes } from "../hours/store-hours";
 import type { EscalaInput, EscalaValidation } from "../types";
-import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "../validation/validation";
+import { protectedRestFrom, validateEscalaProposal } from "../validation/validation";
+import type { RestProtection } from "../validation/rest-protection";
 import { weekendBalance } from "../rest/weekend-balance";
 import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import {

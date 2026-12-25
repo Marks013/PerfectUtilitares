@@ -1,73 +1,170 @@
 /* Escalas: importação da planilha da escala. */
 @layer components {
   .workbookImport {
-  container: escalas-workbook / inline-size;
-  min-inline-size: 0;
-  border: 1px solid var(--app-border);
-  border-radius: .875rem;
-  background: var(--app-surface);
-}
+    container: escalas-workbook / inline-size;
+    min-inline-size: 0;
+    border: 1px solid var(--app-border);
+    border-radius: 0.875rem;
+    background: var(--app-surface);
+  }
   .workbookToggle {
-  display: flex;
-  min-block-size: 3rem;
-  align-items: center;
-  gap: .625rem;
-  padding: .75rem 1rem;
-  border-radius: inherit;
-  list-style: none;
-  font-weight: 650;
-  cursor: pointer;
-}
-  .workbookToggle::-webkit-details-marker { display: none; }
-  .workbookToggle > svg { flex: none; color: var(--app-muted); }
-  .workbookToggle > span { min-inline-size: 0; overflow-wrap: anywhere; }
-  .workbookChevron { margin-inline-start: auto; }
-  .workbookImport[open] .workbookChevron { rotate: 180deg; }
+    display: flex;
+    min-block-size: 3rem;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.75rem 1rem;
+    border-radius: inherit;
+    list-style: none;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .workbookToggle::-webkit-details-marker {
+    display: none;
+  }
+  .workbookToggle > svg {
+    flex: none;
+    color: var(--app-muted);
+  }
+  .workbookToggle > span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .workbookChevron {
+    margin-inline-start: auto;
+  }
+  .workbookImport[open] .workbookChevron {
+    rotate: 180deg;
+  }
   .workbookBody,
-.workbookPreview,
-.workbookFileRow,
-.workbookFooter {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-inline-size: 0;
-  gap: .875rem;
-  overflow-wrap: anywhere;
-}
-  .workbookBody, .workbookPreview {
-  padding: 1rem;
-  border-block-start: 1px solid var(--app-border);
-}
-  .workbookPreview { padding: 1rem 0 0; }
-  .workbookCounts { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: 0; }
+  .workbookPreview,
+  .workbookFileRow,
+  .workbookFooter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+    gap: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .workbookBody,
+  .workbookPreview {
+    padding: 1rem;
+    border-block-start: 1px solid var(--app-border);
+  }
+  .workbookPreview {
+    padding: 1rem 0 0;
+  }
+  .workbookCounts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+    margin: 0;
+  }
   .workbookCounts > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: .75rem;
-  padding: .625rem .75rem;
-  border-radius: .5rem;
-  background: var(--app-input);
-}
-  .workbookCounts dt { color: var(--app-muted); font-size: .875rem; }
-  .workbookCounts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .workbookList { min-inline-size: 0; margin: 0; padding-inline-start: 1.25rem; list-style: disc; font-size: .875rem; overflow-wrap: anywhere; }
-  .workbookIssues { display: grid; gap: .625rem; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
-  .workbookIssues > li { display: grid; gap: .5rem; min-inline-size: 0; padding: .625rem .75rem; border: 1px solid var(--app-border); border-radius: .625rem; }
-  .workbookChecks { display: grid; gap: .75rem; min-inline-size: 0; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
-  .workbookChecks > li, .workbookIssueDetails { display: grid; gap: .25rem; min-inline-size: 0; line-height: 1.5; }
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--app-input);
+  }
+  .workbookCounts dt {
+    color: var(--app-muted);
+    font-size: 0.875rem;
+  }
+  .workbookCounts dd {
+    margin: 0;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .workbookList {
+    min-inline-size: 0;
+    margin: 0;
+    padding-inline-start: 1.25rem;
+    list-style: disc;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .workbookIssues {
+    display: grid;
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+  }
+  .workbookIssues > li {
+    display: grid;
+    gap: 0.5rem;
+    min-inline-size: 0;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.625rem;
+  }
+  .workbookChecks {
+    display: grid;
+    gap: 0.75rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+  }
+  .workbookChecks > li,
+  .workbookIssueDetails {
+    display: grid;
+    gap: 0.25rem;
+    min-inline-size: 0;
+    line-height: 1.5;
+  }
   .workbookErrorSummary,
-.workbookChecks > li,
-.workbookIssueDetails { overflow-wrap: anywhere; }
-  .workbookErrorSummary { font-weight: 650; }
-  .workbookErrorCategory { min-inline-size: 0; border: 1px solid var(--app-border); border-radius: .5rem; background: var(--app-surface); }
-  .workbookErrorCategory > summary { padding-inline: .75rem; overflow-wrap: anywhere; }
-  .workbookErrorCategory > div { display: grid; gap: .5rem; min-inline-size: 0; padding: 0 .75rem .75rem; }
-  .workbookFooter { align-items: center; padding-block-start: .75rem; border-block-start: 1px solid var(--app-border); }
+  .workbookChecks > li,
+  .workbookIssueDetails {
+    overflow-wrap: anywhere;
+  }
+  .workbookErrorSummary {
+    font-weight: 650;
+  }
+  .workbookErrorCategory {
+    min-inline-size: 0;
+    border: 1px solid var(--app-border);
+    border-radius: 0.5rem;
+    background: var(--app-surface);
+  }
+  .workbookErrorCategory > summary {
+    padding-inline: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+  .workbookErrorCategory > div {
+    display: grid;
+    gap: 0.5rem;
+    min-inline-size: 0;
+    padding: 0 0.75rem 0.75rem;
+  }
+  .workbookFooter {
+    align-items: center;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--app-border);
+  }
   @container escalas-workbook (min-width: 34rem) {
-    .workbookBody { padding: 1rem 1.25rem 1.25rem; }
-    .workbookFileRow, .workbookFooter { grid-template-columns: minmax(0, 1fr) auto; }
-    .workbookFileRow { align-items: end; }
-    .workbookCounts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
-    .workbookCounts > div { display: grid; justify-content: start; gap: .25rem; }
+    .workbookBody {
+      padding: 1rem 1.25rem 1.25rem;
+    }
+    .workbookFileRow,
+    .workbookFooter {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .workbookFileRow {
+      align-items: end;
+    }
+    .workbookCounts {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+    .workbookCounts > div {
+      display: grid;
+      justify-content: start;
+      gap: 0.25rem;
+    }
   }
 }

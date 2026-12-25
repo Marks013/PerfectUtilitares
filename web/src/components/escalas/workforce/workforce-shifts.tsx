@@ -16,7 +16,7 @@ import {
   turnoClockMealIssue,
   turnoClockWorkMinutes,
 } from "@/lib/escalas/shift-catalog/domain";
-import { controlClass, Field } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
@@ -261,23 +261,20 @@ export function WorkforceShifts({
                 <ul className={catalogStyles.rows}>
                   {compatible.map(shift => (
                     <li key={shift.code}>
-                      <label className={formStyles.check}>
-                        <input
-                          className={formStyles.checkInput}
-                          type="radio"
-                          name={`workforce-clock-${branchCode}-${employee.registration}`}
-                          value={shift.code}
-                          checked={code === String(shift.code)}
-                          onChange={() => {
-                            setValue("code", String(shift.code));
-                            setReview(false);
-                          }}
-                        />
-                        <span>
-                          {shift.code} · {catalogClockLabel(shift.markings)}
-                          {shift.code === registeredClock?.code && " · conferido agora"}
-                        </span>
-                      </label>
+                      <Check
+                        label={
+                          <>
+                            {shift.code} · {catalogClockLabel(shift.markings)}
+                            {shift.code === registeredClock?.code && " · conferido agora"}
+                          </>
+                        }
+                        checked={code === String(shift.code)}
+                        onChange={() => {
+                          setValue("code", String(shift.code));
+                          setReview(false);
+                        }}
+                        input={{ type: "radio", name: `workforce-clock-${branchCode}-${employee.registration}`, value: shift.code }}
+                      />
                     </li>
                   ))}
                 </ul>

@@ -447,7 +447,15 @@ function visibleSheet(
     name: VACATION_SHEET,
     definedNames: { "_xlnm.Print_Area": `$A$1:$${last}$${FIRST_ROW + lines.length + 4}` },
     xml: worksheet(
-      `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="3" ySplit="${FIRST_ROW - 1}" topLeftCell="D${FIRST_ROW}" activePane="bottomRight" state="frozen"/><selection pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight" activeCell="D${FIRST_ROW}" sqref="D${FIRST_ROW}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${columns}</cols><sheetData>${header}${body}${warning}</sheetData><sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0"/>${conditionalRules(ids.rules, layout, paintedColumns, end)}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter>`,
+      `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ` +
+        `xSplit="3" ySplit="${FIRST_ROW - 1}" topLeftCell="D${FIRST_ROW}" activePane="bottomRight" state="frozen"/><selection ` +
+        `pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight" activeCell="D${FIRST_ROW}" ` +
+        `sqref="D${FIRST_ROW}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${columns}</cols>` +
+        `<sheetData>${header}${body}${warning}</sheetData><sheetProtection sheet="1" objects="1" scenarios="1" ` +
+        `formatColumns="0"/>${conditionalRules(ids.rules, layout, paintedColumns, end)}<printOptions horizontalCentered="1"/>` +
+        `<pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" ` +
+        `orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina ` +
+        `&amp;P de &amp;N</oddFooter></headerFooter>`,
     ),
   };
 }

@@ -11,7 +11,7 @@ import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-cont
 import { isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { canStartShiftOnClosedSunday } from "@/lib/escalas/roster/manual-roster-edit";
-import { controlClass, Field, panelClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { employeeClockGroups } from "../team/employee-clock-choices";
 import { rosterShiftOptions, rosterWorkShift } from "../roster/roster-model";
@@ -551,24 +551,22 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
                 const unavailable = entry.unavailableReason;
                 return (
                   <li key={choiceKey(entry)}>
-                    <label className={formStyles.check}>
-                      <input
-                        type="radio"
-                        className={formStyles.checkInput}
-                        name={`permitted-${employee.id}`}
-                        disabled={!enabled || Boolean(busy) || Boolean(unavailable)}
-                        checked={selection === choiceKey(entry)}
-                        onChange={() => {
-                          setValue("selection", choiceKey(entry));
-                          previewing.reset();
-                        }}
-                      />
-                      <span>
-                        {entry.validatorCodeText ?? entry.code} · {shiftTimeLabel(entry.markings)}
-                        {entry.fromValidator && " · Código da folha"}
-                        {unavailable && <span className={`block ${textStyles.muted}`}>{unavailable}</span>}
-                      </span>
-                    </label>
+                    <Check
+                      label={
+                        <>
+                          {entry.validatorCodeText ?? entry.code} · {shiftTimeLabel(entry.markings)}
+                          {entry.fromValidator && " · Código da folha"}
+                          {unavailable && <span className={`block ${textStyles.muted}`}>{unavailable}</span>}
+                        </>
+                      }
+                      disabled={!enabled || Boolean(busy) || Boolean(unavailable)}
+                      checked={selection === choiceKey(entry)}
+                      onChange={() => {
+                        setValue("selection", choiceKey(entry));
+                        previewing.reset();
+                      }}
+                      input={{ type: "radio", name: `permitted-${employee.id}` }}
+                    />
                   </li>
                 );
               })}

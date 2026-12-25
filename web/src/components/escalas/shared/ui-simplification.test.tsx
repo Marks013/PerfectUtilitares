@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
 import { describe, expect, it, vi } from "vitest";
 import { ShortMealSimulation } from "../rules/labor-policy-fields";
 import { ValidationResults } from "../review/results";
@@ -40,13 +40,17 @@ describe("guided draft defaults", () => {
     const date = visibleDates(input)[0];
     input.assignments = input.employees.map(person => ({ employeeId: person.id, date, kind: "WORK", shiftId: person.shiftIds[0] }));
     const before = JSON.stringify(input);
-    const hours = renderToStaticMarkup(<Roster mode="hours" input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} />);
+    const hours = renderToStaticMarkup(
+      <Roster input={input} validation={null} disabled={false} onChange={vi.fn()} display={{ mode: "hours" }} permissions={{ canUnlock: true }} />,
+    );
     for (const name of ["Ana da Tarde", "Alice da Manhã", "Bia da Manhã", "Zélia da Padaria"]) expect(hours.indexOf(name)).toBeGreaterThanOrEqual(0);
     expect(hours.indexOf("Ana da Tarde")).toBeLessThan(hours.indexOf("Alice da Manhã"));
     expect(hours.indexOf("Alice da Manhã")).toBeLessThan(hours.indexOf("Bia da Manhã"));
     expect(hours.indexOf("Bia da Manhã")).toBeLessThan(hours.indexOf("Zélia da Padaria"));
     expect(hours.indexOf("Ana da Tarde")).toBeLessThan(hours.indexOf("Zélia da Padaria"));
-    const rest = renderToStaticMarkup(<Roster mode="rest" input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} />);
+    const rest = renderToStaticMarkup(
+      <Roster input={input} validation={null} disabled={false} onChange={vi.fn()} display={{ mode: "rest" }} permissions={{ canUnlock: true }} />,
+    );
     const body = rest.slice(rest.indexOf("<tbody>"), rest.indexOf("</tbody>"));
     expect(body).not.toContain("Aprendiz da Loja");
     expect(hours).toContain("Aprendiz da Loja");

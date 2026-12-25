@@ -1,4 +1,4 @@
-import type { ReviewTarget } from "./validation-guidance";
+import type { ReviewTarget } from "./review-target";
 
 type RuleGuidance = { title: string; instruction: string; target?: ReviewTarget; action?: string };
 
@@ -62,6 +62,13 @@ export const RULE_GUIDANCE: Record<string, RuleGuidance> = {
       "A pessoa indicada precisa das folgas seguidas definidas no cadastro. Reponha o par de folgas na grade ou revise as folgas fixas dela em Colaboradores.",
     target: "roster",
     action: "Conferir as folgas",
+  },
+  CONSECUTIVE_OFF_ISOLATED: {
+    title: "Folga isolada",
+    instruction:
+      "A pessoa indicada tem folgas consecutivas obrigatórias e ficou com uma folga sozinha em semana com feriado ou afastamento. O ajuste é aceito; se preferir, junte a folga a outra na grade.",
+    target: "roster",
+    action: "Conferir a folga",
   },
   CONSECUTIVE_PENDING: {
     title: "Folga consecutiva depende do mês vizinho",

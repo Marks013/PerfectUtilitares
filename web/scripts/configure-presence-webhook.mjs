@@ -48,7 +48,7 @@ try {
   const listed = await resend.webhooks.list();
   if (listed.error) throw new Error("Não foi possível consultar os webhooks.");
 
-  const existing = listed.data?.data.find((webhook) => webhook.endpoint === endpoint);
+  const existing = listed.data?.data.find(webhook => webhook.endpoint === endpoint);
   let secret;
   if (existing) {
     const retrieved = await resend.webhooks.get(existing.id);

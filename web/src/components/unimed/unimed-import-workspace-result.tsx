@@ -19,7 +19,7 @@ export function UnimedImportStatus({ state }: { state: ImportState }) {
   return (
     <>
       {state.status === "uploading" || state.status === "processing" ? (
-        <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)]" aria-live="polite">
+        <section className="app-radius-lg border border-app-border bg-app-card p-5 shadow-app" aria-live="polite">
           <div className="flex items-center gap-3">
             <Loader2 className="size-5 animate-spin text-app-teal" aria-hidden="true" />
             <div>
@@ -45,7 +45,7 @@ export function UnimedImportStatus({ state }: { state: ImportState }) {
       ) : null}
 
       {state.status === "error" ? (
-        <section className="rounded-(--app-radius-lg) border border-app-danger-border bg-app-danger-soft p-5" role="alert">
+        <section className="app-radius-lg border border-app-danger-border bg-app-danger-soft p-5" role="alert">
           <AlertCircle className="size-6 text-app-danger-text" aria-hidden="true" />
           <h2 className="mt-3 font-black text-app-fg">Importação não publicada</h2>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-5 text-app-muted">
@@ -134,7 +134,7 @@ function UnimedImportTotals({ summary }: { summary: PublishResult["summary"] }) 
 
 export function UnimedImportResult({ result }: { result: PublishResult }) {
   return (
-    <section className="rounded-(--app-radius-lg) border border-app-success-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6" aria-live="polite">
+    <section className="app-radius-lg border border-app-success-border bg-app-card p-5 shadow-app sm:p-6" aria-live="polite">
       <div className="flex items-start gap-3">
         <CheckCircle2 className="size-8 shrink-0 text-app-lime" aria-hidden="true" />
         <div>

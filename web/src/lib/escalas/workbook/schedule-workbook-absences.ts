@@ -24,14 +24,13 @@ export function reviewWorkbookAbsences(
   officialAbsences: EscalaWorkforceSnapshot["absences"] = [],
 ) {
   const participants = input.employees.filter(isEscalaPlanningParticipant);
-  const people = new Map(participants.map(person => [person.registration, person]));
   const saved = new Map(input.assignments.map(day => [absKey(day.employeeId, day.date), day.kind]));
   const closed = closedDates(input);
   const pending: PendingAbsence[] = [];
   const registeredDays: WorkbookRegisteredAbsence[] = [];
   const absenceIssues: ScheduleWorkbookDiagnostics["issues"] = [];
   for (const row of rows) {
-    const person = workbookBinding(participants, row.registration, row.dates);
+    const person = workbookBinding(participants, row.registration, row.dates, row.employeeId);
     if (!person || row.training?.only) continue; // Team membership is validated by the workbook planner.
     const official = officialDates?.get(person.registration);
     const mismatches: string[] = [];
@@ -74,7 +73,7 @@ export function reviewWorkbookAbsences(
         ],
       });
   }
-  const inFile = new Set(rows.map(row => row.registration));
+  const inFile = new Set(rows.map(row => workbookBinding(participants, row.registration, row.dates, row.employeeId)?.id));
   const dates = rows[0]?.dates ?? [];
   const outbound = new Map<string, Set<string>>();
   for (const link of input.trainingTransfers ?? []) {
@@ -83,8 +82,8 @@ export function reviewWorkbookAbsences(
     for (const day of link.days) days.add(day.date);
     outbound.set(link.registration, days);
   }
-  const missing = [...people.values()].filter(
-    person => !inFile.has(person.registration) && dates.some(date => active(person, date) && !outbound.get(person.registration)?.has(date)),
+  const missing = participants.filter(
+    person => !inFile.has(person.id) && dates.some(date => active(person, date) && !outbound.get(person.registration)?.has(date)),
   );
   // Afastados sem data de retorno vão identificados e no fim, para não se misturarem a quem precisa de conferência.
   const openSince = new Map<string, string>();

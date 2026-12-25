@@ -5,7 +5,10 @@ from unittest.mock import patch
 from datetime import date, timedelta
 from ortools.sat.python import cp_model
 
-from solver import _civil_rest, _feasibility_hints, admissible, days_between, effective_weekly_hours, legal_weekly_hours, occupied_dates, shift_metrics, solve, sunday_limit
+from labor_constraints import _civil_rest
+from policy_reference import effective_weekly_hours, legal_weekly_hours
+from shift_rules import sunday_limit
+from solver import _feasibility_hints, admissible, days_between, occupied_dates, shift_metrics, solve
 from weekend_balance import weekend_objectives
 
 

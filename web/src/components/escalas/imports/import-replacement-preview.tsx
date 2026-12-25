@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import type { ImportSyncPreview } from "@/lib/escalas/imports/import-sync-contracts";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "@/components/ui/field.module.css";
+import { Check } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { Fpre136MissingJourneys } from "../roster/fpre136-missing-journeys";
@@ -74,7 +74,10 @@ export function renderReplacementPreview({
       )}
       <p>
         {employees
-          ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} · ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} · ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} · ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.`
+          ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} ` +
+            `· ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} ` +
+            `· ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} ` +
+            `· ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.`
           : `${quantity(preview.counts.addedAbsenceDays, "dia de afastamento incluído", "dias de afastamento incluídos")} · ${quantity(preview.counts.removedAbsenceDays, "dia retirado", "dias retirados")} · ${quantity(preview.counts.unchangedAbsenceDays, "dia mantido", "dias mantidos")}.`}{" "}
         {quantity(preview.counts.assignmentChanges, "atribuição alterada", "atribuições alteradas")}.
       </p>
@@ -161,17 +164,10 @@ export function renderReplacementPreview({
               automaticamente.
             </p>
           )}
-          <label className={formStyles.check}>
-            <input
-              className={formStyles.checkInput}
-              type="checkbox"
-              checked={confirmed}
-              disabled={disabled || Boolean(busy) || !canConfirm}
-              onChange={event => onConfirmedChange(event.target.checked)}
-            />
+          <Check checked={confirmed} disabled={disabled || Boolean(busy) || !canConfirm} onChange={checked => onConfirmedChange(checked)}>
             Confirmo substituir {title} da filial {preview.context.branchCode} de {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)},
             incluindo as remoções listadas, em uma nova revisão de rascunho.
-          </label>
+          </Check>
           <Button type="button" variant="primary" disabled={disabled || pendingSave || Boolean(busy) || !canConfirm || !confirmed} onClick={onApply}>
             Confirmar e salvar substituição de {title}
           </Button>

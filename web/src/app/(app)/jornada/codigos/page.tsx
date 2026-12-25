@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { CodigoJornadaManager } from "@/components/codigo-jornada-manager";
+import { CodigoJornadaManager } from "@/components/jornada/codigo-jornada-manager";
 import { listCodigoJornadaPage } from "@/lib/codigos/repository";
 import { db } from "@/lib/db";
 

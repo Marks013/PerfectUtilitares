@@ -1,7 +1,7 @@
 import { addDays, dateRange, dayOfWeek, planningWeekDates } from "../dates";
 import { effectiveSundayLimit, effectiveWeeklyHours } from "../validation/labor-rules";
 import type { EscalaAssignment, EscalaInput } from "../types";
-import type { RestProtection } from "../validation/validation";
+import type { RestProtection } from "../validation/rest-protection";
 
 /** Comparable civil-weekend rates, including the processor's 21 known prior days. */
 export function weekendBalance(input: EscalaInput, weekday: 5 | 6, assignments = input.assignments, restProtection?: RestProtection): Map<string, number> {

@@ -7,7 +7,8 @@ import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem } from "@/lib/
 import { canUseUnimed } from "@/lib/unimed/access";
 import { publishUnimedBranches } from "@/lib/unimed/publisher-branches";
 import { normalizeHeader } from "@/lib/unimed/importer-shared";
-import { CORE_IMPORT_SOURCES, detachPayrollLoans, pruneImportBatches, relinkPayrollLoans } from "@/lib/unimed/publisher-maintenance";
+import { CORE_IMPORT_SOURCES } from "@/lib/unimed/core-import-sources";
+import { detachPayrollLoans, pruneImportBatches, relinkPayrollLoans } from "@/lib/unimed/publisher-maintenance";
 import { reconcileUnimedSources, type PreviousUnimedDependentLink } from "@/lib/unimed/reconcile";
 import {
   UnimedPublishError,

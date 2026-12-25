@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useEscalaClientAccess } from "../access-context";
 import { catalogError } from "./client";
@@ -42,6 +43,8 @@ export function useCatalogTask() {
   const [focusRequest, setFocusRequest] = useState(0);
   const active = useRef<AbortController | null>(null);
   const alive = useRef(true);
+  // Leituras e gravações do catálogo passam pela mutação, sem repetição: um POST nunca volta a ser enviado sozinho.
+  const { mutateAsync: execute } = useMutation({ gcTime: 0, retry: false, mutationFn: (command: () => Promise<unknown>) => command() });
   const reportError = useCallback((message: string, focus = false) => {
     if (!alive.current) return;
     focusPending.current = focus;
@@ -93,7 +96,8 @@ export function useCatalogTask() {
       setBusy(label);
       setError("");
       try {
-        const result = await operation(controller.signal);
+        // O AbortController fica: cancelar, bloquear o acesso ou sair da tela interrompe o pedido em andamento.
+        const result = (await execute(() => operation(controller.signal))) as T;
         if (!alive.current || active.current !== controller || controller.signal.aborted) return false;
         accept(result);
         return true;
@@ -110,7 +114,7 @@ export function useCatalogTask() {
         }
       }
     },
-    [reportError],
+    [execute, reportError],
   );
   return {
     busy,

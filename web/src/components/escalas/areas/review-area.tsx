@@ -2,9 +2,10 @@
 
 import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
-import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { panelClass } from "../controls";
+import styles from "./review-area.module.css";
 import { CoverageTimeline } from "../roster/coverage-timeline";
 import { DraftHolidayUpdate } from "../holidays/draft-holiday-update";
 import disclosureStyles from "../styles/disclosure.module.css";
@@ -15,59 +16,42 @@ import { RevisionHistory } from "../shared/lazy-panels";
 import type { EscalaRecoveryContext, EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import { RestDistributionSummary } from "../roster/rest-distribution-summary";
 import { Publication, ValidationResults, type ReviewSection } from "../review/results";
-import type { ReviewTarget } from "../review/validation-guidance";
+import type { ReviewTarget } from "../review/review-target";
 import { AreaContent } from "../shared/view-activity";
-import type { Area, Can, EscalasModel } from "./types";
+import type { Area, AreaPermissions, AreaPlan } from "./types";
 import { Button } from "@/components/ui/button";
 
-export function ReviewArea(props: {
-  model: EscalasModel;
-  input: EscalaInput;
-  workspace: EscalaWorkspace;
-  area: Area;
+export function ReviewArea({
+  model,
+  input,
+  workspace,
+  area,
+  setArea,
+  permissions: { can, manageSettings, canReadReports, canSaveDraft, needsWorkforceSync, approvalRevoked },
+  generate,
+  hasRoster,
+  order,
+  exportInProgress,
+  review,
+  resolve,
+  onHolidaysApplied,
+}: AreaPlan & {
   setArea: (area: Area) => void;
-  can: Can;
-  manageSettings: boolean;
-  canReadReports: boolean;
-  canSaveDraft: boolean;
-  needsWorkforceSync: boolean;
-  approvalRevoked: boolean;
+  permissions: Pick<AreaPermissions, "can" | "manageSettings" | "canReadReports" | "canSaveDraft" | "needsWorkforceSync" | "approvalRevoked">;
   generate: boolean;
   hasRoster: boolean;
   order: EscalaDisplayOrder;
   exportInProgress: boolean;
-  reviewSection: ReviewSection | undefined;
-  setReviewSection: (section: ReviewSection) => void;
-  reviewContext: EscalaRecoveryRequest | null;
-  coverageVisited: boolean;
-  onCoverageVisited: () => void;
+  review: {
+    section: ReviewSection | undefined;
+    setSection: (section: ReviewSection) => void;
+    context: EscalaRecoveryRequest | null;
+    coverageVisited: boolean;
+    onCoverageVisited: () => void;
+  };
   resolve: (target: ReviewTarget, context?: EscalaRecoveryContext) => void;
   onHolidaysApplied: (before: EscalaWorkspace, saved: EscalaWorkspace) => boolean;
 }) {
-  const {
-    model,
-    input,
-    workspace,
-    area,
-    setArea,
-    can,
-    manageSettings,
-    canReadReports,
-    canSaveDraft,
-    needsWorkforceSync,
-    approvalRevoked,
-    generate,
-    hasRoster,
-    order,
-    exportInProgress,
-    reviewSection,
-    setReviewSection,
-    reviewContext,
-    coverageVisited,
-    onCoverageVisited,
-    resolve,
-    onHolidaysApplied,
-  } = props;
   const access = useEscalaClientAccess();
   const generationMode = input.generationMode ?? "DAYS_AND_HOURS";
   const reviewActive = area === "review" || area === "coverage";
@@ -78,11 +62,11 @@ export function ReviewArea(props: {
         <h2 id="escala-review-title" className={textStyles.sectionTitle}>
           Conferência da escala
         </h2>
-        <div className={layoutStyles.sectionList}>
+        <div className={styles.sectionList}>
           <ValidationResults
             active={reviewActive}
-            section={reviewSection}
-            onSectionChange={setReviewSection}
+            section={review.section}
+            onSectionChange={review.setSection}
             input={input}
             validation={model.validation}
             onResolve={model.canEdit ? resolve : undefined}
@@ -115,12 +99,12 @@ export function ReviewArea(props: {
               id="escala-coverage"
               open={area === "coverage" || undefined}
               onToggle={event => {
-                if (event.currentTarget.open) onCoverageVisited();
+                if (event.currentTarget.open) review.onCoverageVisited();
               }}
             >
               <summary className={disclosureStyles.disclosureTrigger}>Pessoas por horário</summary>
-              {(coverageVisited || area === "coverage") && (
-                <CoverageTimeline key={workspace.id} input={input} review={reviewContext?.target === "coverage" ? reviewContext : undefined} />
+              {(review.coverageVisited || area === "coverage") && (
+                <CoverageTimeline key={workspace.id} input={input} review={review.context?.target === "coverage" ? review.context : undefined} />
               )}
               {manageSettings && model.canEdit && (
                 <Button type="button" onClick={() => resolve("coverage", { coverageView: "minima" })}>

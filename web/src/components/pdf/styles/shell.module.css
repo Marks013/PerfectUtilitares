@@ -65,6 +65,10 @@
 .alert {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-radius: 8px;
+  padding: 0.75rem 0.85rem;
 }
 
 .iconButton {
@@ -74,13 +78,9 @@
   border: 1px solid var(--app-border);
   border-radius: 7px;
   background: var(--app-surface);
-  padding: 0 0.7rem;
   color: var(--app-fg);
   font-size: 0.76rem;
   font-weight: 800;
-}
-
-.iconButton {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -137,8 +137,8 @@
   color: var(--app-muted);
   cursor: pointer;
   transition:
-  border-color 160ms ease,
-  background-color 160ms ease;
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
 .dropzone[data-active="true"] {
@@ -169,13 +169,6 @@
   border-radius: inherit;
   background: linear-gradient(90deg, var(--app-teal), var(--app-lime));
   transition: width 180ms ease;
-}
-
-.alert {
-  justify-content: space-between;
-  gap: 1rem;
-  border-radius: 8px;
-  padding: 0.75rem 0.85rem;
 }
 
 .alertDanger {

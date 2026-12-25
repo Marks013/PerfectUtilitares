@@ -1,11 +1,5 @@
 import { randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const envPath = resolve(".env");
@@ -24,10 +18,7 @@ function parseEnv(content) {
     if (!match) continue;
 
     let value = match[2].trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1);
     }
     values.set(match[1], value);
@@ -76,40 +67,76 @@ function setIfMissingOrDefault(values, key, defaults, createValue, changed) {
 }
 
 const fileExisted = existsSync(envPath);
-const baseContent = fileExisted
-  ? readFileSync(envPath, "utf8")
-  : existsSync(examplePath)
-    ? readFileSync(examplePath, "utf8")
-    : "";
+const baseContent = fileExisted ? readFileSync(envPath, "utf8") : existsSync(examplePath) ? readFileSync(examplePath, "utf8") : "";
 
 const values = parseEnv(baseContent);
 const changed = new Set();
 
 const processEnvKeys = [
-  "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "POSTGRES_DATA_DIR",
-  "PDF_DATA_DIR", "UNIMED_TEMPLATE_DIR", "UNIMED_ACCESS_ENV_FILE",
-  "DATABASE_URL", "AUTH_SECRET", "JORNADA_EXCEL_API_KEY", "APP_PORT",
-  "APP_BIND_ADDRESS", "AUTH_URL", "NEXTAUTH_URL", "APP_URL", "APP_TIME_ZONE",
+  "POSTGRES_USER",
+  "POSTGRES_PASSWORD",
+  "POSTGRES_DB",
+  "POSTGRES_DATA_DIR",
+  "PDF_DATA_DIR",
+  "UNIMED_TEMPLATE_DIR",
+  "UNIMED_ACCESS_ENV_FILE",
+  "DATABASE_URL",
+  "AUTH_SECRET",
+  "JORNADA_EXCEL_API_KEY",
+  "APP_PORT",
+  "APP_BIND_ADDRESS",
+  "AUTH_URL",
+  "NEXTAUTH_URL",
+  "APP_URL",
+  "APP_TIME_ZONE",
   "AUTH_TRUST_HOST",
-  "ADMIN_EMAIL", "ADMIN_PASSWORD", "DEFAULT_TENANT_NAME",
-  "DEFAULT_TENANT_SLUG", "APP_DATABASE_POOL_MAX",
-  "PDF_WORKER_DATABASE_POOL_MAX", "MIGRATE_DATABASE_POOL_MAX",
-  "DATABASE_CONNECTION_TIMEOUT_MS", "DATABASE_IDLE_TIMEOUT_MS",
-  "SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_PASSWORD",
-  "SMTP_FROM_EMAIL", "SMTP_FROM_NAME", "UNIMED_EMAIL_SIGNATURE_URL",
-  "RESEND_API_KEY", "RESEND_FROM_EMAIL", "RESEND_WEBHOOK_SECRET",
+  "ADMIN_EMAIL",
+  "ADMIN_PASSWORD",
+  "DEFAULT_TENANT_NAME",
+  "DEFAULT_TENANT_SLUG",
+  "APP_DATABASE_POOL_MAX",
+  "PDF_WORKER_DATABASE_POOL_MAX",
+  "MIGRATE_DATABASE_POOL_MAX",
+  "DATABASE_CONNECTION_TIMEOUT_MS",
+  "DATABASE_IDLE_TIMEOUT_MS",
+  "SMTP_HOST",
+  "SMTP_PORT",
+  "SMTP_SECURE",
+  "SMTP_USER",
+  "SMTP_PASSWORD",
+  "SMTP_FROM_EMAIL",
+  "SMTP_FROM_NAME",
+  "UNIMED_EMAIL_SIGNATURE_URL",
+  "RESEND_API_KEY",
+  "RESEND_FROM_EMAIL",
+  "RESEND_WEBHOOK_SECRET",
   "NEXT_PUBLIC_SENTRY_DSN",
-  "SENTRY_ORG", "SENTRY_PROJECT", "SENTRY_AUTH_TOKEN",
-  "SENTRY_TRACES_SAMPLE_RATE", "SENTRY_PROFILES_SAMPLE_RATE",
-  "SENTRY_REPLAYS_SESSION_SAMPLE_RATE", "SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE",
-  "PDF_ANONYMOUS_SESSION_TTL_MINUTES", "PDF_MAX_ACTIVE_JOBS",
-  "PDF_MAX_ACTIVE_INPUT_BYTES", "PDF_MAX_PUBLIC_ACTIVE_JOBS",
-  "PDF_WORKER_CONCURRENCY", "PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY",
-  "STORAGE_BLOCK_USED_PERCENT", "STORAGE_MIN_FREE_BYTES",
-  "DB_CPU_LIMIT", "DB_MEMORY_LIMIT", "DB_MEMORY_RESERVATION",
-  "APP_CPU_LIMIT", "APP_MEMORY_LIMIT", "APP_MEMORY_RESERVATION",
-  "PDF_WORKER_CPU_LIMIT", "PDF_WORKER_MEMORY_LIMIT",
-  "PDF_WORKER_MEMORY_RESERVATION", "APP_UID", "APP_GID",
+  "SENTRY_ORG",
+  "SENTRY_PROJECT",
+  "SENTRY_AUTH_TOKEN",
+  "SENTRY_TRACES_SAMPLE_RATE",
+  "SENTRY_PROFILES_SAMPLE_RATE",
+  "SENTRY_REPLAYS_SESSION_SAMPLE_RATE",
+  "SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE",
+  "PDF_ANONYMOUS_SESSION_TTL_MINUTES",
+  "PDF_MAX_ACTIVE_JOBS",
+  "PDF_MAX_ACTIVE_INPUT_BYTES",
+  "PDF_MAX_PUBLIC_ACTIVE_JOBS",
+  "PDF_WORKER_CONCURRENCY",
+  "PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY",
+  "STORAGE_BLOCK_USED_PERCENT",
+  "STORAGE_MIN_FREE_BYTES",
+  "DB_CPU_LIMIT",
+  "DB_MEMORY_LIMIT",
+  "DB_MEMORY_RESERVATION",
+  "APP_CPU_LIMIT",
+  "APP_MEMORY_LIMIT",
+  "APP_MEMORY_RESERVATION",
+  "PDF_WORKER_CPU_LIMIT",
+  "PDF_WORKER_MEMORY_LIMIT",
+  "PDF_WORKER_MEMORY_RESERVATION",
+  "APP_UID",
+  "APP_GID",
 ];
 
 for (const key of processEnvKeys) {
@@ -120,21 +147,10 @@ for (const key of processEnvKeys) {
   }
 }
 
-setIfMissingOrDefault(
-  values, "POSTGRES_PASSWORD", ["postgres"], () => generateSecret(18), changed,
-);
-setIfMissingOrDefault(
-  values, "AUTH_SECRET", ["troque-este-segredo-local"],
-  () => generateSecret(32), changed,
-);
-setIfMissingOrDefault(
-  values, "JORNADA_EXCEL_API_KEY", ["troque-no-servidor"],
-  () => generateSecret(32), changed,
-);
-setIfMissingOrDefault(
-  values, "ADMIN_PASSWORD", ["admin123", "troque-esta-senha"],
-  () => generateSecret(18), changed,
-);
+setIfMissingOrDefault(values, "POSTGRES_PASSWORD", ["postgres"], () => generateSecret(18), changed);
+setIfMissingOrDefault(values, "AUTH_SECRET", ["troque-este-segredo-local"], () => generateSecret(32), changed);
+setIfMissingOrDefault(values, "JORNADA_EXCEL_API_KEY", ["troque-no-servidor"], () => generateSecret(32), changed);
+setIfMissingOrDefault(values, "ADMIN_PASSWORD", ["admin123", "troque-esta-senha"], () => generateSecret(18), changed);
 
 const defaults = {
   POSTGRES_USER: "postgres",
@@ -178,10 +194,7 @@ if (!currentDatabaseUrl || currentDatabaseUrl.includes("postgres:postgres@")) {
   const user = encodeURIComponent(values.get("POSTGRES_USER"));
   const password = encodeURIComponent(values.get("POSTGRES_PASSWORD"));
   const db = encodeURIComponent(values.get("POSTGRES_DB"));
-  values.set(
-    "DATABASE_URL",
-    `postgresql://${user}:${password}@localhost:5432/${db}?schema=public`,
-  );
+  values.set("DATABASE_URL", `postgresql://${user}:${password}@localhost:5432/${db}?schema=public`);
   changed.add("DATABASE_URL");
 }
 
@@ -201,8 +214,4 @@ if (!fileExisted || output !== baseContent.replace(/\r\n/g, "\n")) {
 
 chmodSync(envPath, 0o600);
 
-console.log(
-  changed.size > 0
-    ? `.env atualizado com segurança: ${[...changed].sort().join(", ")}`
-    : ".env ja estava pronto; chaves personalizadas preservadas",
-);
+console.log(changed.size > 0 ? `.env atualizado com segurança: ${[...changed].sort().join(", ")}` : ".env ja estava pronto; chaves personalizadas preservadas");

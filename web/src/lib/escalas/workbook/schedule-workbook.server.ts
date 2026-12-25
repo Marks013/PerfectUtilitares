@@ -29,6 +29,7 @@ import { fixedRestChanges } from "../rest/fixed-rest-summary";
 import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-workbook-absences";
 import { readWorkbookCatalog } from "./schedule-workbook-catalog";
 import { identityTargets, workbookIdentityChanges } from "./schedule-workbook-identity";
+import { workbookBinding } from "./schedule-workbook-registration";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import type { WorkbookIssue } from "./schedule-workbook-errors";
 import { withPartialRows } from "./schedule-workbook-partial";
@@ -41,11 +42,10 @@ import { applyFixedWeekendProfile } from "../rest/rest-configuration";
 import { prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences } from "./workbook-workforce-absences";
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
-  const registrations = new Map(rows.map(row => [row.registration, row.line]));
   return new Map(
-    input.employees.flatMap(person => {
-      const line = registrations.get(person.registration);
-      return line === undefined ? [] : [[person.id, line] as const];
+    rows.flatMap(row => {
+      const person = workbookBinding(input.employees, row.registration, row.dates, row.employeeId);
+      return person ? [[person.id, row.line] as const] : [];
     }),
   );
 }

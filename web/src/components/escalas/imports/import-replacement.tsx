@@ -6,7 +6,7 @@ import { useForm, useWatch } from "react-hook-form";
 import type { ImportSyncPreview, ImportSyncPurpose } from "@/lib/escalas/imports/import-sync-contracts";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/imports/import-sync-contracts";
 import { useEscalaClientAccess } from "../access-context";
-import { controlClass, Field, panelClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import importLayout from "./import-layout.module.css";
 import { importReplacementFileSizeMessage } from "./import-replacement-client";
 import { renderPendingEmployeeDetails, renderRegistrationCorrections } from "./import-replacement-corrections";
@@ -24,7 +24,6 @@ import {
 import { renderReplacementPreview } from "./import-replacement-preview";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import local from "./import-replacement.module.css";
@@ -356,7 +355,9 @@ function ReplacementSession({
       </p>
       <p className={textStyles.muted}>
         {employees
-          ? "O arquivo completo define a equipe deste período. Os registros do arquivo substituem os dados correspondentes, colaboradores removidos manualmente podem voltar e quem não estiver no arquivo poderá sair. A revisão anterior fica no histórico. A equipe confirmada será usada nos próximos planejamentos aprovados desta filial."
+          ? "O arquivo completo define a equipe deste período. Os registros do arquivo substituem os dados correspondentes, " +
+            "colaboradores removidos manualmente podem voltar e quem não estiver no arquivo poderá sair. A revisão anterior fica no " +
+            "histórico. A equipe confirmada será usada nos próximos planejamentos aprovados desta filial."
           : "O arquivo completo substitui os afastamentos no intervalo escolhido. Dias antigos ausentes no arquivo serão retirados e ficarão sem atribuição; não será inventado trabalho ou folga. Não classifica férias e não importa dados médicos."}{" "}
         Outras filiais e outros planejamentos existentes não serão alterados.
       </p>
@@ -440,20 +441,17 @@ function ReplacementSession({
           </Field>
         </div>
       )}
-      <label className={formStyles.check}>
-        <input
-          className={formStyles.checkInput}
-          type="checkbox"
-          checked={coverage}
-          disabled={disabled || Boolean(busy)}
-          onChange={event => {
-            invalidate();
-            setValue("coverage", event.target.checked);
-          }}
-        />
+      <Check
+        checked={coverage}
+        disabled={disabled || Boolean(busy)}
+        onChange={checked => {
+          invalidate();
+          setValue("coverage", checked);
+        }}
+      >
         Declaro que o arquivo cobre integralmente{" "}
         {employees ? "a equipe desta filial em todo o planejamento" : "os afastamentos desta filial no intervalo escolhido"}. Vou conferir todas as remoções.
-      </label>
+      </Check>
       <p className={textStyles.muted}>
         Esta declaração não comprova o arquivo automaticamente e não libera arquivo identificado como parcial, vazio, inválido ou ambíguo.
       </p>

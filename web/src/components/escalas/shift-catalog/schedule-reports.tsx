@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import type { ScheduleReportKind } from "@/lib/escalas/shift-catalog/schedule-report-pdf";
-import { downloadBlob } from "../../download-blob";
+import { downloadBlob } from "@/components/shared/download-blob";
 import { controlClass, Field, panelClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { planPeriod } from "../plan/plan-selector";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import { responseMessage } from "../workspace/workspace-model";
 import { Button } from "@/components/ui/button";
 
@@ -45,47 +46,56 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
   const [chosenMonth, setMonth] = useState("");
   const month = months.includes(chosenMonth) ? chosenMonth : (months[0] ?? "");
   const [choices, setChoices] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<ScheduleReportKind | null>(null);
-  const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  const report = useMutation({
+    gcTime: 0,
+    retry: false,
+    mutationFn: async ({ url, filename, signal }: { kind: ScheduleReportKind; url: string; filename: string; signal: AbortSignal }) => {
+      try {
+        const response = await fetch(url, { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
+        if (!response.ok) {
+          if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
+          throw new Error(responseMessage(await response.json().catch(() => null)));
+        }
+        if (!(response.headers.get("content-type") ?? "").toLowerCase().startsWith("application/pdf"))
+          throw new Error("O servidor não retornou um PDF válido.");
+        const blob = await response.blob();
+        signal.throwIfAborted();
+        downloadBlob(blob, filename, 60_000);
+      } finally {
+        active.current = null;
+      }
+    },
+  });
+  const busy = report.isPending ? report.variables.kind : null;
+  const failure = report.error;
+  const feedback = failure
+    ? {
+        text: failure.name !== "TimeoutError" && failure.name !== "TypeError" ? failure.message : "Não foi possível baixar o PDF. Tente novamente.",
+        error: true,
+      }
+    : report.isSuccess
+      ? { text: "PDF preparado para download.", error: false }
+      : null;
+  /** Outra escolha apaga o resultado anterior, sem interromper um arquivo que ainda está chegando. */
+  const clearFeedback = () => {
+    if (!active.current) report.reset();
+  };
 
   const branches = selectedReportPlans(plans, month, choices);
   const selected = branches.flatMap(branch => (branch.selected ? [branch.selected] : []));
 
-  async function download(kind: ScheduleReportKind, file: string) {
+  function download(kind: ScheduleReportKind, file: string) {
     if (active.current || !selected.length) return;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(kind);
-    setFeedback(null);
-    try {
-      const response = await fetch(`/api/escalas/turnos/report?${scheduleReportQuery(kind, month, selected)}`, {
-        cache: "no-store",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
-      });
-      if (!response.ok) {
-        if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
-        throw new Error(responseMessage(await response.json().catch(() => null)));
-      }
-      if (!(response.headers.get("content-type") ?? "").toLowerCase().startsWith("application/pdf")) throw new Error("O servidor não retornou um PDF válido.");
-      downloadBlob(await response.blob(), `${file}-${month}.pdf`, 60_000);
-      setFeedback({ text: "PDF preparado para download." });
-    } catch (cause) {
-      if (!controller.signal.aborted)
-        setFeedback({
-          text:
-            cause instanceof Error && cause.name !== "TimeoutError" && cause.name !== "TypeError"
-              ? cause.message
-              : "Não foi possível baixar o PDF. Tente novamente.",
-          error: true,
-        });
-    } finally {
-      if (active.current === controller) {
-        active.current = null;
-        setBusy(null);
-      }
-    }
+    report.mutate({
+      kind,
+      url: `/api/escalas/turnos/report?${scheduleReportQuery(kind, month, selected)}`,
+      filename: `${file}-${month}.pdf`,
+      signal: controller.signal,
+    });
   }
 
   return (
@@ -108,7 +118,7 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
                   onChange={event => {
                     setMonth(event.target.value);
                     setChoices({});
-                    setFeedback(null);
+                    clearFeedback();
                   }}
                 >
                   {months.map(value => (
@@ -128,7 +138,7 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
                     value={current?.id ?? ""}
                     onChange={event => {
                       setChoices(previous => ({ ...previous, [branch]: event.target.value }));
-                      setFeedback(null);
+                      clearFeedback();
                     }}
                   >
                     <option value="">Não incluir esta filial</option>
@@ -149,7 +159,7 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
                 type="button"
                 variant={index ? "default" : "primary"}
                 disabled={Boolean(busy) || !selected.length}
-                onClick={() => void download(report.kind, report.file)}
+                onClick={() => download(report.kind, report.file)}
               >
                 {busy === report.kind ? "Preparando PDF…" : report.label}
               </Button>

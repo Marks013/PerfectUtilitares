@@ -3,8 +3,7 @@
 import { useForm, useWatch } from "react-hook-form";
 import type { TurnoCatalogEditableEntry, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
-import { controlClass, Field } from "../controls";
-import formStyles from "@/components/ui/field.module.css";
+import { Check, controlClass, Field } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogPost } from "./client";
@@ -105,10 +104,7 @@ export function CatalogEntryEditor({
               Escalas já salvas, publicadas ou em rascunho, continuam com o código e o horário antigos. A mudança vale para novas escolhas, importações e
               relatórios. Confira também o cadastro na folha, pois o sistema externo não é atualizado.
             </p>
-            <label className={formStyles.check}>
-              <input type="checkbox" className={formStyles.checkInput} {...register("confirmed")} />
-              <span>Conferi e autorizo a alteração.</span>
-            </label>
+            <Check label="Conferi e autorizo a alteração." input={register("confirmed")} />
           </>
         )}
         <div className={layoutStyles.actions}>

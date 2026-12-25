@@ -4,7 +4,7 @@ export const suitePhases = Object.freeze(["general", "nominal"]);
 
 export function phaseSelection(phase) {
   if (!suitePhases.includes(phase)) throw new Error(`Unknown E2E phase: ${phase}`);
-  const patterns = nominalSpecs.map((file) => `**/${file}`);
+  const patterns = nominalSpecs.map(file => `**/${file}`);
   return phase === "nominal" ? { testMatch: patterns } : { testIgnore: patterns };
 }
 
@@ -16,7 +16,10 @@ export function parseSuiteArguments(args) {
   for (let i = 0; i < args.length; i++) {
     const argument = args[i];
     const [flag, inline] = argument.split(/=(.*)/s);
-    if (argument === "--list") { list = true; continue; }
+    if (argument === "--list") {
+      list = true;
+      continue;
+    }
     if (["--workers", "-j", "--repeat-each", "--retries"].includes(flag)) {
       const value = inline ?? args[++i];
       const expected = flag === "--retries" ? "0" : "1";
@@ -41,7 +44,17 @@ export function phaseEnvironment(base, phase, { runId, adminPassword }) {
   const env = { ...base };
   // ADMIN_* takes precedence in seed.ts. Remove aliases rather than inheriting
   // an unrelated administrator or nominal tenant from the caller/previous phase.
-  for (const key of ["SEED_ADMIN_EMAIL", "SEED_ADMIN_PASSWORD", "SEED_ADMIN_NAME", "E2E_EXCLUSIVE_SCOPED_TENANT_SLUG", "E2E_ESCALAS_RUN_ID", "E2E_ARTIFACT_DIR", "PLAYWRIGHT_JSON_OUTPUT_FILE", "PLAYWRIGHT_HTML_OUTPUT_DIR"]) delete env[key];
+  for (const key of [
+    "SEED_ADMIN_EMAIL",
+    "SEED_ADMIN_PASSWORD",
+    "SEED_ADMIN_NAME",
+    "E2E_EXCLUSIVE_SCOPED_TENANT_SLUG",
+    "E2E_ESCALAS_RUN_ID",
+    "E2E_ARTIFACT_DIR",
+    "PLAYWRIGHT_JSON_OUTPUT_FILE",
+    "PLAYWRIGHT_HTML_OUTPUT_DIR",
+  ])
+    delete env[key];
   Object.assign(env, {
     ADMIN_EMAIL: `e2e-${phase}-${runId}@example.test`,
     ADMIN_NAME: "E2E Administrator",
@@ -76,7 +89,7 @@ export function listedCases(report) {
 
 export function selectedPhases(listings) {
   const seen = new Set();
-  const selected = suitePhases.filter((phase) => {
+  const selected = suitePhases.filter(phase => {
     if (!Array.isArray(listings[phase])) throw new Error(`Missing collection for ${phase}`);
     for (const key of listings[phase]) {
       if (seen.has(key)) throw new Error(`Duplicate E2E case: ${key}`);
@@ -92,7 +105,11 @@ export function selectedPhases(listings) {
 export async function cleanupPhase(steps) {
   const failures = [];
   for (const [resource, cleanup] of steps) {
-    try { await cleanup(); } catch { failures.push(resource); }
+    try {
+      await cleanup();
+    } catch {
+      failures.push(resource);
+    }
   }
   if (failures.length) throw new Error(`E2E cleanup failed: ${failures.join(", ")}`);
 }

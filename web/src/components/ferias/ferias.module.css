@@ -29,7 +29,10 @@
   padding: clamp(0.85rem, 2vw, 1.45rem);
 }
 
-.panelTitle { font-size: 1.15rem; font-weight: 750; }
+.panelTitle {
+  font-size: 1.15rem;
+  font-weight: 750;
+}
 
 .file {
   display: block;
@@ -89,16 +92,24 @@
   color: var(--app-action-text);
 }
 
-.button:hover:not(:disabled) { background: var(--app-surface-strong); }
-.button.primary:hover:not(:disabled) { background: var(--app-action-blue-hover); }
-.button:disabled { opacity: 0.55; cursor: not-allowed; }
+.button:hover:not(:disabled) {
+  background: var(--app-surface-strong);
+}
+.button.primary:hover:not(:disabled) {
+  background: var(--app-action-blue-hover);
+}
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 
 .module :is(a, button, input, select):focus-visible {
   outline: 2px solid var(--app-teal);
   outline-offset: 2px;
 }
 
-.warning, .error {
+.warning,
+.error {
   border: 1px solid var(--feedback-border);
   border-radius: 0.55rem;
   background: var(--feedback-surface);

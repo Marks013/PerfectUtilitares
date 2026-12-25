@@ -7,15 +7,23 @@ test.beforeEach(async ({ page }) => {
   await loginAsAdmin(page);
 });
 
-const spreadsheet = { name: "reset.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("selection-only") };
+const spreadsheet = {
+  name: "reset.xlsx",
+  mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  buffer: Buffer.from("selection-only"),
+};
 
 test("Jornada clears inputs, batch and pending results without deleting history", async ({ page }) => {
   let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   let started = false;
   let deletes = 0;
-  page.on("request", (request) => { if (request.method() === "DELETE") deletes += 1; });
-  await page.route("**/api/jornada/validar", async (route) => {
+  page.on("request", request => {
+    if (request.method() === "DELETE") deletes += 1;
+  });
+  await page.route("**/api/jornada/validar", async route => {
     started = true;
     await pending;
     await route.fulfill({ status: 500, json: { message: "Resposta antiga" } }).catch(() => {});
@@ -27,7 +35,7 @@ test("Jornada clears inputs, batch and pending results without deleting history"
   await expect(formatter).toHaveAttribute("aria-checked", previousFormatting === "true" ? "false" : "true");
   await page.reload();
   await expect(formatter).toHaveAttribute("aria-checked", previousFormatting === "true" ? "false" : "true");
-  const history = await page.request.get("/api/jornada/historico").then((response) => response.json());
+  const history = await page.request.get("/api/jornada/historico").then(response => response.json());
   const mode = page.getByRole("group", { name: "Modo de validação" });
   await mode.getByRole("button", { name: "Descanso entre jornadas" }).click();
   await expect(mode.getByRole("button", { name: "Descanso entre jornadas" })).toHaveAttribute("aria-pressed", "true");
@@ -49,7 +57,7 @@ test("Jornada clears inputs, batch and pending results without deleting history"
   await page.locator('input[type="file"]').setInputFiles(spreadsheet);
   expect(await page.locator('input[type="file"]').inputValue()).toContain("reset.xlsx");
   expect(deletes).toBe(0);
-  expect(await page.request.get("/api/jornada/historico").then((response) => response.json())).toEqual(history);
+  expect(await page.request.get("/api/jornada/historico").then(response => response.json())).toEqual(history);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("button", { name: "Limpar dados", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -57,9 +65,11 @@ test("Jornada clears inputs, batch and pending results without deleting history"
 
 test("Férias clears pending work and accepts the same file again", async ({ page }) => {
   let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   let started = false;
-  await page.route("**/api/admin/ferias/analisar", async (route) => {
+  await page.route("**/api/admin/ferias/analisar", async route => {
     started = true;
     await pending;
     await route.fulfill({ status: 500, json: { message: "Resposta antiga" } }).catch(() => {});
@@ -82,13 +92,16 @@ test("Reajuste clears pending analysis and accepts the same file again", async (
   await page.goto("/reajuste-salarial/acesso");
   const origin = new URL(page.url()).origin;
   const unlocked = await page.request.post("/api/reajuste-salarial/access/session", {
-    headers: { origin }, data: { password: process.env.E2E_UNIMED_STANDARD_PASSWORD },
+    headers: { origin },
+    data: { password: process.env.E2E_UNIMED_STANDARD_PASSWORD },
   });
   expect(unlocked.status()).toBe(200);
   let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   let started = false;
-  await page.route("**/api/reajuste-salarial/reajuste/analisar", async (route) => {
+  await page.route("**/api/reajuste-salarial/reajuste/analisar", async route => {
     started = true;
     await pending;
     await route.fulfill({ status: 500, json: { error: { message: "Resposta antiga" } } }).catch(() => {});

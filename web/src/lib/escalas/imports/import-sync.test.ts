@@ -504,9 +504,17 @@ describe("administrative replacement with real service and authorization", () =>
         { ...command(), action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: preview.expectedImpactHash },
         source,
       );
-      console.log(
-        `AIBR01 ${JSON.stringify({ kind, previewStatus: response.status, canApply: preview.canApply, blockers: preview.blockers.map(problem => problem.code), applyStatus: confirmed.status, revision, writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length }, persistence: "mock" })}`,
-      );
+      const summary = {
+        kind,
+        previewStatus: response.status,
+        canApply: preview.canApply,
+        blockers: preview.blockers.map(problem => problem.code),
+        applyStatus: confirmed.status,
+        revision,
+        writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length },
+        persistence: "mock",
+      };
+      console.log(`AIBR01 ${JSON.stringify(summary)}`);
       expect(response.status).toBe(200);
       expect(preview.layout).toBe("FPRE136");
       expect(preview.canApply).toBe(false);
@@ -535,9 +543,17 @@ describe("administrative replacement with real service and authorization", () =>
         { ...command(), action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: preview.expectedImpactHash },
         source,
       );
-      console.log(
-        `AIBR01 ${JSON.stringify({ kind, previewStatus: response.status, canApply: preview.canApply, blockers: preview.blockers.map(problem => problem.code), applyStatus: confirmed.status, revision, writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length }, persistence: "mock" })}`,
-      );
+      const summary = {
+        kind,
+        previewStatus: response.status,
+        canApply: preview.canApply,
+        blockers: preview.blockers.map(problem => problem.code),
+        applyStatus: confirmed.status,
+        revision,
+        writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length },
+        persistence: "mock",
+      };
+      console.log(`AIBR01 ${JSON.stringify(summary)}`);
       expect(preview.canApply).toBe(true);
       expect(confirmed.status).toBe(200);
       expect(revision).toBe(2);

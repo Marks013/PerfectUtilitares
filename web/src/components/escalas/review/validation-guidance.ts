@@ -1,7 +1,7 @@
 import type { EscalaIssue } from "@/lib/escalas/types";
 import { RULE_GUIDANCE } from "./validation-guidance-rules";
+import type { ReviewTarget } from "./review-target";
 
-export type ReviewTarget = "generate" | "rules" | "coverage" | "team" | "roster" | "intervals";
 type Guidance = { title: string; instruction: string; target?: ReviewTarget; action?: string };
 
 const GUIDANCE: Record<string, Guidance> = {

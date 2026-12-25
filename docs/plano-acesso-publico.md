@@ -21,7 +21,7 @@ administrador, convites e recuperação de senha pode ser mantido.
 
 ### 2.1 Bloqueio global
 
-O bloqueio principal está em `src/components/app-shell.tsx`: o componente
+O bloqueio principal está em `src/components/shell/app-shell.tsx`: o componente
 executa `auth()` e redireciona qualquer visitante sem sessão para `/login`.
 Como todo o grupo `src/app/(app)` usa esse shell, Dashboard, Jornada, Fotos e
 PDF ficam privados por consequência.
@@ -524,7 +524,7 @@ retorno ao modo fechado não exige desfazer a migration.
 
 ## 13. Arquivos mais afetados
 
-- `src/components/app-shell.tsx`;
+- `src/components/shell/app-shell.tsx`;
 - `src/app/(app)/layout.tsx`;
 - `src/app/(app)/dashboard/page.tsx`;
 - páginas públicas de Jornada, Fotos e PDF;

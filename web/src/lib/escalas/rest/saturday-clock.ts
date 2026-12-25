@@ -214,10 +214,14 @@ export function withoutAddedSaturdayShifts(previous: EscalaInput, next: EscalaIn
 }
 
 /** A workbook may bring either FPRE136 clock on a Saturday; both mean the person's standard one. */
-export function withWeekdayClockOnSaturdays<T extends { registration: string; clocks: Map<string, TurnoClockMarks> }>(input: EscalaInput, rows: T[]): T[] {
+export function withWeekdayClockOnSaturdays<T extends { registration: string; employeeId?: string; clocks: Map<string, TurnoClockMarks> }>(
+  input: EscalaInput,
+  rows: T[],
+): T[] {
   const people = new Map(input.employees.map(person => [person.registration, person]));
+  const byId = new Map(input.employees.map(person => [person.id, person]));
   return rows.map(row => {
-    const person = people.get(row.registration),
+    const person = byId.get(row.employeeId ?? "") ?? people.get(row.registration),
       clock = person && saturdayClock(person);
     if (!clock) return row;
     const saturday = markingKey(clock.saturday);

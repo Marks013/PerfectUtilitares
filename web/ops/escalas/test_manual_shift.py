@@ -54,7 +54,9 @@ class ManualShiftTests(unittest.TestCase):
                         hinted.add(day)
             return reused
 
-        with patch('solver._read_assignments', side_effect=read), patch('solver._feasibility_hints', side_effect=hints):
+        with patch('solver._read_assignments', side_effect=read), \
+                patch('seed_hints._read_assignments', side_effect=read), \
+                patch('solver._feasibility_hints', side_effect=hints):
             result = solver.solve(data)
         self.assertIn(result['status'], ('FEASIBLE', 'OPTIMAL'), result)
         self.assertEqual(data, before)

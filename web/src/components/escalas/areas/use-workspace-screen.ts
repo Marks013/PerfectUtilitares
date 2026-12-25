@@ -7,7 +7,7 @@ import { canDisplayEscalaAction } from "../access-context";
 import type { FilesTab } from "../reports/files-area";
 import { LAZY_PANEL_LOADING_ID } from "../shared/lazy-panels";
 import type { ReviewSection } from "../review/results";
-import type { ReviewTarget } from "../review/validation-guidance";
+import type { ReviewTarget } from "../review/review-target";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { recoveryArea, revealRecoveryTarget, type EscalaRecoveryContext, type EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import type { useEscalasWorkspace } from "../workspace/use-escalas-workspace";

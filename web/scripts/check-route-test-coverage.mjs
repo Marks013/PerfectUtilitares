@@ -3,14 +3,9 @@ import path from "node:path";
 
 const API_ROOT = path.resolve("src/app/api");
 const BASELINE_PATH = path.resolve("route-test-baseline.json");
-const SUCCESS_STATUS_PATTERN =
-  /(?:response|result)\.status\)\.toBe\((?:200|201|202|204)\)/;
+const SUCCESS_STATUS_PATTERN = /(?:response|result)\.status\)\.toBe\((?:200|201|202|204)\)/;
 
-async function collectFiles(
-  directory,
-  predicate,
-  files = [],
-) {
+async function collectFiles(directory, predicate, files = []) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const absolute = path.join(directory, entry.name);
     if (entry.isDirectory()) {
@@ -36,16 +31,12 @@ function normalizeRoute(file) {
 }
 
 function manifestRoutes(source) {
-  if (
-    !source.includes("route-success:") ||
-    !source.includes("expect(response.status).toBe(routeCase.expectedStatus)")
-  ) {
+  if (!source.includes("route-success:") || !source.includes("expect(response.status).toBe(routeCase.expectedStatus)")) {
     return [];
   }
 
   const routes = [];
-  const pattern =
-    /route:\s*["'](src\/app\/api\/[^"']+\/route\.ts)["'][\s\S]{0,120}?expectedStatus:\s*(200|201|202|204)/g;
+  const pattern = /route:\s*["'](src\/app\/api\/[^"']+\/route\.ts)["'][\s\S]{0,120}?expectedStatus:\s*(200|201|202|204)/g;
   for (const match of source.matchAll(pattern)) {
     routes.push(match[1]);
   }
@@ -54,16 +45,9 @@ function manifestRoutes(source) {
 
 const baselineDocument = JSON.parse(await readFile(BASELINE_PATH, "utf8"));
 const baseline = new Set(baselineDocument.legacyWithoutTests ?? []);
-const routes = await collectFiles(API_ROOT, (name) => name === "route.ts");
-const tests = await collectFiles(
-  API_ROOT,
-  (name) => name.endsWith(".test.ts") || name.endsWith(".spec.ts"),
-);
-const testSources = new Map(
-  await Promise.all(
-    tests.map(async (test) => [test, await readFile(test, "utf8")]),
-  ),
-);
+const routes = await collectFiles(API_ROOT, name => name === "route.ts");
+const tests = await collectFiles(API_ROOT, name => name.endsWith(".test.ts") || name.endsWith(".spec.ts"));
+const testSources = new Map(await Promise.all(tests.map(async test => [test, await readFile(test, "utf8")])));
 
 const functionalManifest = new Set();
 for (const source of testSources.values()) {
@@ -77,10 +61,7 @@ const missingFunctional = [];
 
 for (const route of routes) {
   const directory = path.dirname(route);
-  const dedicatedCandidates = [
-    path.join(directory, "route.test.ts"),
-    path.join(directory, "route.spec.ts"),
-  ];
+  const dedicatedCandidates = [path.join(directory, "route.test.ts"), path.join(directory, "route.spec.ts")];
   const dedicated = [];
   for (const candidate of dedicatedCandidates) {
     if (await exists(candidate)) dedicated.push(candidate);
@@ -91,9 +72,7 @@ for (const route of routes) {
     missingDedicated.push(normalized);
   }
 
-  const hasDedicatedSuccess = dedicated.some((test) =>
-    SUCCESS_STATUS_PATTERN.test(testSources.get(test) ?? ""),
-  );
+  const hasDedicatedSuccess = dedicated.some(test => SUCCESS_STATUS_PATTERN.test(testSources.get(test) ?? ""));
   if (!hasDedicatedSuccess && !functionalManifest.has(normalized)) {
     missingFunctional.push(normalized);
   }
@@ -102,23 +81,12 @@ for (const route of routes) {
 missingDedicated.sort();
 missingFunctional.sort();
 
-const unexpectedDedicated = missingDedicated.filter(
-  (route) => !baseline.has(route),
-);
-const resolvedBaseline = [...baseline].filter(
-  (route) => !missingDedicated.includes(route),
-);
+const unexpectedDedicated = missingDedicated.filter(route => !baseline.has(route));
+const resolvedBaseline = [...baseline].filter(route => !missingDedicated.includes(route));
 const routeSet = new Set(routes.map(normalizeRoute));
-const staleManifest = [...functionalManifest]
-  .filter((route) => !routeSet.has(route))
-  .sort();
+const staleManifest = [...functionalManifest].filter(route => !routeSet.has(route)).sort();
 
-if (
-  unexpectedDedicated.length > 0 ||
-  resolvedBaseline.length > 0 ||
-  missingFunctional.length > 0 ||
-  staleManifest.length > 0
-) {
+if (unexpectedDedicated.length > 0 || resolvedBaseline.length > 0 || missingFunctional.length > 0 || staleManifest.length > 0) {
   if (unexpectedDedicated.length > 0) {
     console.error("Rotas novas sem teste dedicado:");
     for (const route of unexpectedDedicated) console.error(`- ${route}`);

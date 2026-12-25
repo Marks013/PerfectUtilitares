@@ -1,5 +1,6 @@
 import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { missingClosedHolidayAssignments } from "../calendar/closed-holiday-assignments";
+import { ignoresHolidayRestApproval } from "./holiday-rest-approval";
 import type { EscalaInput } from "../types";
 
 const stillActive = (person: EscalaInput["employees"][number], input: EscalaInput) =>
@@ -28,7 +29,7 @@ export function inheritStandingHolidayRest(target: EscalaInput, source: EscalaIn
   const training = (id: string, date: string) =>
     (target.trainingTransfers ?? []).some(item => item.employeeId === id && item.startDate <= date && date <= item.endDate);
   const approved = missingClosedHolidayAssignments(withFlag, inherited)
-    .filter(day => !training(day.employeeId, day.date))
+    .filter(day => !training(day.employeeId, day.date) && !ignoresHolidayRestApproval(target, day.date))
     .map(day => ({ ...day, holidayRestApproved: true as const }));
   return { ...withFlag, assignments: [...withFlag.assignments, ...approved] };
 }

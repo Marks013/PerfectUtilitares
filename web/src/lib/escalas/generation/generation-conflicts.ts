@@ -251,7 +251,12 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
       sector: group.sector,
       ...(group.role ? { role: group.role } : {}),
       date: [...group.demands].sort((a, b) => a.date.localeCompare(b.date))[0].date,
-      message: `${group.sector + (group.role ? ` / ${group.role}` : "")}: os mínimos exigem ${duration(required)} de atendimento na semana de ${displayDate(group.week)} a ${displayDate(planningWeekEnd(group.week, input))}, mas a equipe com horário tem capacidade de, no máximo, ${duration(capacity)}. ${weeks.length > 1 ? `O conflito se repete em ${weeks.length} semanas do horizonte. ` : ""}Revise os mínimos obrigatórios ou escolha a cobertura automática estimada.`,
+      message:
+        `${group.sector + (group.role ? ` / ${group.role}` : "")}: os mínimos exigem ${duration(required)} de atendimento na ` +
+        `semana de ${displayDate(group.week)} a ${displayDate(planningWeekEnd(group.week, input))}, mas a equipe com horário tem ` +
+        `capacidade de, no máximo, ${duration(capacity)}` +
+        `. ${weeks.length > 1 ? `O conflito se repete em ${weeks.length} semanas do horizonte. ` : ""}Revise os mínimos ` +
+        `obrigatórios ou escolha a cobertura automática estimada.`,
     }));
   return [...individual, ...coverage].slice(0, 20);
 }

@@ -45,7 +45,7 @@ export function createWorkbookPlanContext(
   const closedHolidays = operationalClosedHolidayDates(effectiveCalendar);
   const saved = new Map(input.assignments.map(day => [assignmentKey(day), day])),
     employees = new Map(input.employees.map(person => [person.id, person]));
-  const bindingOf = (row: WorkbookRow) => employees.get(workbookBinding(input.employees, row.registration, row.dates)?.id ?? "");
+  const bindingOf = (row: WorkbookRow) => employees.get(workbookBinding(input.employees, row.registration, row.dates, row.employeeId)?.id ?? "");
   const local = new Map<string, EscalaInput["shifts"]>();
   const legacyPaidClocks = new Map<string, Set<string>>();
   for (const shift of input.shifts) {

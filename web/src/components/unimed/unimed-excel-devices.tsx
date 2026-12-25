@@ -123,7 +123,7 @@ export function UnimedExcelDevices({ token, onToken: setToken }: { token: string
   }
 
   return (
-    <section id="config-excel-section" className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
+    <section id="config-excel-section" className="app-radius-lg border border-app-border bg-app-card p-5 shadow-app sm:p-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-teal-soft text-app-teal">

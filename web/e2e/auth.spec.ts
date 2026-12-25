@@ -7,9 +7,7 @@ test.beforeEach(() => {
   test.skip(!adminEmail || !adminPassword, "Admin credentials are required");
 });
 
-test("login, session projection and authenticated navigation", async ({
-  page,
-}) => {
+test("login, session projection and authenticated navigation", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/login?callbackUrl=%2Fconta");
   const login = page.getByRole("form", { name: "Entrar" });
@@ -33,14 +31,7 @@ test("login, session projection and authenticated navigation", async ({
   await expect(page.locator("body")).not.toContainText("Credenciais inválidas");
 
   const cookies = await page.context().cookies();
-  expect(
-    cookies.some(
-      (cookie) =>
-        cookie.name.includes("authjs.session-token") &&
-        cookie.httpOnly &&
-        cookie.sameSite === "Lax",
-    ),
-  ).toBe(true);
+  expect(cookies.some(cookie => cookie.name.includes("authjs.session-token") && cookie.httpOnly && cookie.sameSite === "Lax")).toBe(true);
 
   // In the isolated dev runner this endpoint may still need its first compile.
   const accountResponse = await page.request.get("/api/account", { timeout: 30_000 });
@@ -49,9 +40,7 @@ test("login, session projection and authenticated navigation", async ({
 });
 
 test("external callback URL cannot become an open redirect", async ({ page }) => {
-  await page.goto(
-    "/login?callbackUrl=https%3A%2F%2Fattacker.example%2Fphishing",
-  );
+  await page.goto("/login?callbackUrl=https%3A%2F%2Fattacker.example%2Fphishing");
   await page.locator('input[name="email"]').fill(adminEmail!);
   await page.locator('input[name="password"]').fill(adminPassword!);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();

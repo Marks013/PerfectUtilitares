@@ -198,7 +198,9 @@ export async function exerciseRaceFlows(page, database, baseURL) {
   await page.route("**/mediapipe/face-detection-frame.html", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<script>addEventListener('message',e=>{if(e.data.type==='photo-3x4:detect-face')window.request=e.data;});window.release=()=>parent.postMessage({type:'photo-3x4:face-detection-result',requestId:window.request.requestId,ok:true,result:{imageWidth:600,imageHeight:800,detections:[{boundingBox:{originX:200,originY:180,width:160,height:200}}]}},location.origin)</script>`,
+      body: `<script>addEventListener('message',e=>` +
+`{if(e.data.type==='photo-3x4:detect-face')window.request=e.data;});window.release=()=>` +
+`parent.postMessage({type:'photo-3x4:face-detection-result',requestId:window.request.requestId,ok:true,result:{imageWidth:600,imageHeight:800,detections:[{boundingBox:{originX:200,originY:180,width:160,height:200}}]}},location.origin)</script>`,
     }),
   );
   for (const kind of usersOnly ? [] : ["single", "batch"]) {

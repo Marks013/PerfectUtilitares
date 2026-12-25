@@ -1,15 +1,50 @@
 [Unit]
 Description=Create and verify a rotated PerfectUtilitares backup
-After=docker.service
-Wants=docker.service
+After=docker.service network-online.target
+Wants=docker.service network-online.target
+ConditionFileIsExecutable=/usr/local/sbin/perfectutilitares-backup
 
 [Service]
 Type=oneshot
 EnvironmentFile=-/etc/perfectutilitares-backup.conf
+Environment=DOCKER_CONFIG=/run/perfectutilitares-backup/docker-config
 ExecStart=/usr/local/sbin/perfectutilitares-backup
 User=root
 Group=root
+UMask=0077
+RuntimeDirectory=perfectutilitares-backup
+RuntimeDirectoryMode=0700
 Nice=10
 IOSchedulingClass=idle
 IOSchedulingPriority=7
 TimeoutStartSec=60min
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=perfectutilitares-backup
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateMounts=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectHostname=true
+ProtectClock=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+AmbientCapabilities=CAP_DAC_OVERRIDE
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+# A pasta do rclone precisa de escrita para renovar o token OAuth. Outros
+# caminhos usados no .conf entram por drop-in (o instalador confere).
+ReadWritePaths=/home/ubuntu/perfectutilitares-backups /run/lock -/root/.config/rclone

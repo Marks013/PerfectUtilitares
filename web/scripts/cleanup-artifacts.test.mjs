@@ -27,7 +27,7 @@ function fixture(t) {
   };
 }
 
-test("cleanup does not traverse rotated directories or temporary folders linked elsewhere", (t) => {
+test("cleanup does not traverse rotated directories or temporary folders linked elsewhere", t => {
   const { root, outside, run } = fixture(t);
   const protectedFile = path.join(outside, "keep");
   fs.writeFileSync(protectedFile, "outside");
@@ -44,7 +44,7 @@ test("cleanup does not traverse rotated directories or temporary folders linked 
   }
 });
 
-test("cleanup retains the latest regular artifact and ignores linked entries", (t) => {
+test("cleanup retains the latest regular artifact and ignores linked entries", t => {
   const { root, outside, run } = fixture(t);
   const artifacts = path.join(root, "artifacts");
   fs.mkdirSync(artifacts);
@@ -67,7 +67,7 @@ test("cleanup retains the latest regular artifact and ignores linked entries", (
   assert.equal(fs.existsSync(path.join(root, "tmp")), false);
 });
 
-test("cleanup refuses invalid retention limits before removing anything", (t) => {
+test("cleanup refuses invalid retention limits before removing anything", t => {
   const { root, run } = fixture(t);
   const temporary = path.join(root, "tmp");
   fs.mkdirSync(temporary);

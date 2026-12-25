@@ -97,7 +97,11 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status, data):
-        body = json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        try:
+            body = json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            # A response we cannot write is our failure, never the caller's input.
+            status, body = 500, b'{"error": "SOLVER_FAILED"}'
         self.close_connection = True
         try:
             self.send_response(status)

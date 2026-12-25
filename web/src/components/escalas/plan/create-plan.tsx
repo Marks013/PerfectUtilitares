@@ -9,7 +9,7 @@ import { createPlanDefaults } from "./create-plan-defaults";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
-import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/workspace-summary";
 import { errorMessage } from "../workspace/workspace-model";
 import type { CreateMonth } from "../workspace/workspace-team-actions";
 import { Button } from "@/components/ui/button";

@@ -4,9 +4,8 @@ import { type ReactNode, useState } from "react";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
-import { controlClass, Field } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import { useBatchWeeklyHours } from "../roster/bulk-controls";
-import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { batchFixedRest, batchPlanning, type BatchRestChoice, type BatchResult, batchSummary, batchWeeklyHours } from "./team-batch";
@@ -84,20 +83,16 @@ export function TeamList({
     <>
       {enabled && selectable.length > 0 && (
         <div className={table.batch}>
-          <label className={formStyles.check}>
-            <input
-              type="checkbox"
-              className={formStyles.checkInput}
-              checked={selected.length === selectable.length}
-              onChange={event =>
-                mark(
-                  selectable.map(person => person.id),
-                  event.target.checked,
-                )
-              }
-            />
-            <span>Selecionar os {selectable.length} listados</span>
-          </label>
+          <Check
+            label={<>Selecionar os {selectable.length} listados</>}
+            checked={selected.length === selectable.length}
+            onChange={checked =>
+              mark(
+                selectable.map(person => person.id),
+                checked,
+              )
+            }
+          />
           {selected.length > 0 && (
             <section className={layoutStyles.stackSmall} aria-label="Ações para as pessoas selecionadas">
               <p>

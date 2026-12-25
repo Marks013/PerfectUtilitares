@@ -41,6 +41,15 @@ ALERT_MAX_SAMPLE_GAP_SECONDS=${ALERT_MAX_SAMPLE_GAP_SECONDS:-600}
 ALERT_QUIET_START_HOUR=${ALERT_QUIET_START_HOUR:-18}
 ALERT_QUIET_END_HOUR=${ALERT_QUIET_END_HOUR:-8}
 ALERT_TIMEZONE=${ALERT_TIMEZONE:-America/Sao_Paulo}
+ALERT_IMPORTANT_ONLY=${ALERT_IMPORTANT_ONLY:-false}
+
+validate_important_only() {
+  case "$ALERT_IMPORTANT_ONLY" in
+    true|false) ;;
+    *) logger -t server-resource-guard 'ALERT_IMPORTANT_ONLY deve ser true ou false'; exit 2 ;;
+  esac
+}
+validate_important_only
 
 validate_integer() {
   name=$1
@@ -420,6 +429,22 @@ if [ "$((now - observed_since))" -ge "$confirmation" ]; then
   fi
 fi
 
+filter_notification_importance() {
+  if [ "$ALERT_IMPORTANT_ONLY" = true ] && [ "$severity" = warning ] &&
+    [ -z "$unhealthy_containers" ]; then
+    alert_candidate=0
+    alert_reason=routine-warning-suppressed
+    if [ "$pending_severity" = warning ]; then
+      pending_severity=none pending_epoch=0 retry_after=0
+    fi
+    # A historical routine warning must not suppress a later unhealthy-service
+    # warning at the same rank. Preserve higher-severity incident history.
+    if [ "$notified" = warning ]; then
+      notified=ok last_sent=0
+    fi
+  fi
+}
+
 save_notification_state() {
   notification_tmp=$(mktemp "$STATE_DIR/notification.XXXXXX")
   jq -n --arg observed "$observed" --arg notified "$notified" --arg pendingSeverity "$pending_severity" \
@@ -429,6 +454,8 @@ save_notification_state() {
   chmod 600 "$notification_tmp"
   mv "$notification_tmp" "$ALERT_STATE_FILE"
 }
+
+filter_notification_importance
 
 if [ "$TEST_ALERT" -eq 1 ]; then
   alert_idempotency_key="guard-test-$(cat /proc/sys/kernel/random/uuid)"
