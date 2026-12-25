@@ -4,6 +4,7 @@ import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isPayrollPeriod } from "@/lib/escalas/calendar/planning-calendar";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { useMutation } from "@tanstack/react-query";
 import {
   OPERATIONAL_REPORT_CONTENT_TYPE,
   OPERATIONAL_REPORT_PATH,
@@ -32,6 +33,30 @@ import { Button } from "@/components/ui/button";
 
 const mapWithTimeline: readonly OperationalReportSection[] = [...OPERATIONAL_REPORT_PRESETS.map.sections, "presence"];
 const reportDateLabel = (day: string) => day.split("-").reverse().join("/");
+
+/** `assertCurrent` recusa a entrega quando o pedido já não vale para a tela. */
+async function requestReport(query: string, filename: string, signal: AbortSignal, assertCurrent: () => void) {
+  const response = await fetch(`${OPERATIONAL_REPORT_PATH}?${query}`, { cache: "no-store", signal });
+  assertCurrent();
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
+    const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+    const revisionChanged = response.status === 409 && body?.error?.code === "ESCALA_INVALID_OPERATIONAL_SELECTION";
+    throw new Error(
+      revisionChanged
+        ? "A revisão mudou. Reabra o planejamento e confira o relatório novamente."
+        : typeof body?.error?.message === "string"
+          ? body.error.message
+          : "Não foi possível preparar o relatório. Tente novamente.",
+    );
+  }
+  if (!(response.headers.get("content-type") ?? "").toLowerCase().includes(OPERATIONAL_REPORT_CONTENT_TYPE))
+    throw new Error("O servidor não retornou um PDF válido.");
+  const blob = await response.blob();
+  assertCurrent();
+  if (!blob.size) throw new Error("O PDF retornado está vazio.");
+  downloadBlob(blob, filename, 60_000);
+}
 
 type ReportFields = { sections: OperationalReportSection[]; selectedSectors: string[]; mapSectors: string[] | null; date: string };
 
@@ -63,21 +88,34 @@ export function OperationalReports({
   const available = OPERATIONAL_REPORT_SECTIONS.filter(section => capabilities.sections.includes(section));
   const sectors = reportContext?.sectors.filter(sector => sector.trim()) ?? [];
   const dates = reportContext?.reportDates ?? [];
-  const inFlight = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
   const context = `${workspace.id}:${workspace.revision}:${needsSync}:${disabled}`;
   const currentContext = useRef(context);
   currentContext.current = context;
+  const [warning, setWarning] = useState("");
+  const report = useMutation({
+    gcTime: 0,
+    retry: false,
+    mutationFn: (request: { query: string; filename: string; signal: AbortSignal; context: string }) =>
+      requestReport(request.query, request.filename, request.signal, () => {
+        request.signal.throwIfAborted();
+        if (currentContext.current !== request.context) throw new DOMException("O planejamento mudou.", "AbortError");
+      }),
+    // Um pedido cancelado não libera a vaga do que veio depois dele.
+    onSettled: (_data, _error, request) => {
+      if (activeRequest.current?.signal === request.signal) activeRequest.current = null;
+    },
+  });
+  const { reset: resetReport } = report;
   useEffect(() => {
     void context;
-    setStage("ready");
-    setMessage("");
+    setWarning("");
+    resetReport();
     return () => {
       activeRequest.current?.abort();
       activeRequest.current = null;
-      inFlight.current = false;
     };
-  }, [context]);
+  }, [context, resetReport]);
   const form = useForm<ReportFields>({
     defaultValues: {
       sections: hasRoster ? [...mapWithTimeline] : [...OPERATIONAL_REPORT_PRESETS.references.sections],
@@ -92,8 +130,10 @@ export function OperationalReports({
   });
   const mapSectorId = useId();
   const sectionStatusId = useId();
-  const [stage, setStage] = useState<"ready" | "processing" | "done" | "warning" | "error">("ready");
-  const [message, setMessage] = useState("");
+  const stage = report.isPending ? "processing" : warning ? "warning" : report.isSuccess ? "done" : report.isError ? "error" : "ready";
+  const message =
+    warning ||
+    (report.isSuccess ? "PDF preparado para download." : report.isError ? clientErrorMessage(report.error, "Não foi possível preparar o relatório.") : "");
   const selected = sections.filter(section => available.includes(section));
   const sectionStatus =
     selected.length === 0
@@ -113,8 +153,8 @@ export function OperationalReports({
   /** A new choice invalidates the outcome shown for the previous one. */
   function choose<Field extends keyof ReportFields>(field: Field, value: ReportFields[Field]) {
     form.setValue(field, value as never);
-    setStage("ready");
-    setMessage("");
+    setWarning("");
+    resetReport();
   }
   function preset(key: keyof typeof OPERATIONAL_REPORT_PRESETS) {
     const presetSections = key === "map" ? mapWithTimeline : OPERATIONAL_REPORT_PRESETS[key].sections;
@@ -127,8 +167,8 @@ export function OperationalReports({
     const previous = form.getValues("sections");
     choose("sections", enabled ? [...new Set([...previous, section])] : previous.filter(value => value !== section));
   }
-  async function download() {
-    if (inFlight.current || disabled || needsSync || !reportContext || mapSectorsMissing) return;
+  function download() {
+    if (activeRequest.current || disabled || needsSync || !reportContext || mapSectorsMissing) return;
     const parsed = operationalReportOptionsSchema.safeParse({
       workspaceId: workspace.id,
       revision: workspace.revision,
@@ -138,60 +178,20 @@ export function OperationalReports({
       sectors: isMap ? selectedMapSectors : selectedValidSectors,
       ...(selectedDate && (usesDate || selected.includes("coverage")) ? { date: selectedDate } : {}),
     });
-    if (!parsed.success) {
-      setStage("warning");
-      setMessage(parsed.error.issues[0]?.message ?? "Confira as opções do relatório.");
-      return;
-    }
-    const issues = validateOperationalReportSelection(parsed.data, reportContext);
-    if (issues.length) {
-      setStage("warning");
-      setMessage(issues[0].message);
-      return;
-    }
-    inFlight.current = true;
+    const issue = parsed.success
+      ? validateOperationalReportSelection(parsed.data, reportContext)[0]?.message
+      : (parsed.error.issues[0]?.message ?? "Confira as opções do relatório.");
+    resetReport();
+    setWarning(issue ?? "");
+    if (!parsed.success || issue) return;
     const controller = new AbortController();
     activeRequest.current = controller;
-    const valid = () => activeRequest.current === controller && !controller.signal.aborted && currentContext.current === context;
-    setStage("processing");
-    setMessage("");
-    try {
-      const response = await fetch(`${OPERATIONAL_REPORT_PATH}?${serializeOperationalReportQuery(parsed.data)}`, {
-        cache: "no-store",
-        signal: controller.signal,
-      });
-      if (!valid()) return;
-      if (!response.ok) {
-        if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
-        const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
-        const revisionChanged = response.status === 409 && body?.error?.code === "ESCALA_INVALID_OPERATIONAL_SELECTION";
-        throw new Error(
-          revisionChanged
-            ? "A revisão mudou. Reabra o planejamento e confira o relatório novamente."
-            : typeof body?.error?.message === "string"
-              ? body.error.message
-              : "Não foi possível preparar o relatório. Tente novamente.",
-        );
-      }
-      if (!(response.headers.get("content-type") ?? "").toLowerCase().includes(OPERATIONAL_REPORT_CONTENT_TYPE))
-        throw new Error("O servidor não retornou um PDF válido.");
-      const blob = await response.blob();
-      if (!valid()) return;
-      if (!blob.size) throw new Error("O PDF retornado está vazio.");
-      downloadBlob(blob, operationalReportFilename(input.branchCode, parsed.data, payroll), 60_000);
-      setStage("done");
-      setMessage("PDF preparado para download.");
-    } catch (cause) {
-      if (valid()) {
-        setStage("error");
-        setMessage(clientErrorMessage(cause, "Não foi possível preparar o relatório."));
-      }
-    } finally {
-      if (activeRequest.current === controller) {
-        activeRequest.current = null;
-        inFlight.current = false;
-      }
-    }
+    report.mutate({
+      query: serializeOperationalReportQuery(parsed.data),
+      filename: operationalReportFilename(input.branchCode, parsed.data, payroll),
+      signal: controller.signal,
+      context,
+    });
   }
   const labels = { ready: "Pronto", processing: "Processando", done: "Concluído", warning: "Aviso", error: "Falha" };
   const presetSections = isMap ? selected.filter(section => section !== "presence") : selected;

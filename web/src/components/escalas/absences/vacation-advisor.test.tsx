@@ -5,6 +5,9 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { VacationAdvisor } from "./vacation-advisor";
 import { VacationReportDownload } from "../reports/vacation-report-download";
 import { newEmployee, newInput } from "../workspace/workspace-model";
+import { resetQueryClient } from "../shared/query-test-support";
+
+vi.mock("@tanstack/react-query", () => import("../shared/query-test-support"));
 
 // Keep real markup and event handlers while exercising consultation state without a DOM dependency.
 const state = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, refs: [] as { current: unknown }[], refCursor: 0 }));
@@ -64,6 +67,7 @@ function findControl(node: ReactNode, predicate: (props: Control) => boolean): C
 }
 
 beforeEach(() => {
+  resetQueryClient();
   state.values = [];
   state.refs = [];
 });

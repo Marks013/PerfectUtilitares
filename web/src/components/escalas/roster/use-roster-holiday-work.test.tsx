@@ -92,7 +92,7 @@ async function show(next: Partial<typeof props>) {
 }
 const entries = (workedMinutes: number) => ({
   status: 200,
-  body: { entries: [{ employeeId: "p1", date: "2026-12-25", workedMinutes, category: "STAFF" }], days: [{ date: "2026-12-25", entryAllowed: true }] },
+  body: { entries: [{ employeeId: "p1", date: "2026-12-25", workedMinutes, category: "EMPLOYEE" }], days: [{ date: "2026-12-25", entryAllowed: true }] },
 });
 const shown = () => current.holidayEntry("p1", "2026-12-25")?.workedMinutes;
 
@@ -134,7 +134,7 @@ describe("lançamentos de feriado na grade", () => {
     requests[0].resolve(entries(440));
     await settle();
     expect(shown()).toBe(440);
-    expect(current.holidayCellAction("STAFF", "2026-12-25", current.holidayEntry("p1", "2026-12-25"))).toContain("Conferir trabalho");
+    expect(current.holidayCellAction("EMPLOYEE", "2026-12-25", current.holidayEntry("p1", "2026-12-25"))).toContain("Conferir trabalho");
   });
 
   it("não mostra na revisão nova a resposta atrasada da anterior", async () => {
@@ -149,7 +149,7 @@ describe("lançamentos de feriado na grade", () => {
 
   it("mantém o que o editor acabou de gravar quando a leitura chega depois", async () => {
     await show({});
-    current.recordHolidayEntry(holidayWorkKey("p1", "2026-12-25"), { workedMinutes: 480, category: "STAFF" });
+    current.recordHolidayEntry(holidayWorkKey("p1", "2026-12-25"), { workedMinutes: 480, category: "EMPLOYEE" });
     await settle();
     expect(shown()).toBe(480);
     requests[0].resolve(entries(440));
