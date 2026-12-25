@@ -36,6 +36,8 @@ export E2E_PDF_OFFICE_SANDBOX_IMAGE="$(docker image inspect --format '{{.Id}}' "
 npm run quality
 ```
 
+O `quality` mede cobertura com a suíte inteira; por isso cada teste do Vitest tem 15 s (`web/vitest.config.ts`). Um teste que estoure esse limite no servidor indica travamento ou lentidão a investigar.
+
 O recibo local da qualidade vale 24 horas. Ele vincula o commit, o conteúdo, o runtime, a seleção do PostgreSQL isolado e o ID da imagem Office escaneada e usada no E2E. Preserve a imagem e o perfil da execução (sem copiar credenciais), inclusive os IDs exportados acima. Execute **um único** `npm run docker:deploy`, que constrói App, worker PDF, Solver e migrador e promove a **mesma** imagem Office já aprovada, sem reconstruí-la. O sandbox precisa ficar saudável na revisão e imagem esperadas antes da atualização do app e do worker. O smoke do script confirma acesso ao socket a partir do worker. Faça também smoke funcional DOCX/XLSX com dados sintéticos. Nunca substituir uma imagem aprovada por outra com apenas o mesmo rótulo de commit.
 
 Não copiar `.env`, dumps ou credenciais para a CI. Verificar volumes e schema antes de alterações de banco.

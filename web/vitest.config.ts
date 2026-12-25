@@ -4,6 +4,9 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    // O quality do servidor mede cobertura com a suíte inteira numa máquina carregada:
+    // testes que geram planilha ou PDF levam várias vezes mais e passavam dos 5 s padrão.
+    testTimeout: 15_000,
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary", "html", "lcov"],
