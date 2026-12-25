@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
 import { describe, expect, it, vi } from "vitest";
 import { ShortMealSimulation } from "../rules/labor-policy-fields";
 import { ValidationResults } from "../review/results";

@@ -23,7 +23,7 @@ export function RosterDayPanel({
   selectedAssignment,
   selectedHolidayRest,
   selectedScheduleStart,
-  holidayWork: { holidayScope, setHolidayData, holidayEntry, selectedHolidayWork },
+  holidayWork: { holidayScope, recordHolidayEntry, holidayEntry, selectedHolidayWork },
   holidayEditorKey,
   holidayHeading,
   workspaceId,
@@ -140,23 +140,7 @@ export function RosterDayPanel({
             revision={revision}
             employeeId={selected.employeeId}
             date={selected.date}
-            onSaved={entry => {
-              const key = holidayWorkKey(selected.employeeId, selected.date);
-              setHolidayData(previous => {
-                const current = previous?.scope === holidayScope ? previous : undefined;
-                const values = new Map(current?.values);
-                const saved = new Map(current?.saved);
-                saved.set(key, entry);
-                if (entry === null) values.delete(key);
-                else values.set(key, entry);
-                return {
-                  scope: holidayScope,
-                  values,
-                  saved,
-                  denied: current?.denied ?? new Set(),
-                };
-              });
-            }}
+            onSaved={entry => recordHolidayEntry(holidayWorkKey(selected.employeeId, selected.date), entry)}
           />
         ))}
       <Button type="button" onClick={closeEditor}>

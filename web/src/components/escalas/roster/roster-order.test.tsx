@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
 import { readSheet } from "read-excel-file/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CellEditor, Roster } from "./roster";
