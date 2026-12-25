@@ -102,7 +102,15 @@ function rehiredInTheMonth(): EscalaWorkspace {
   input.shifts = [baseShift, later];
   const person = { registration: "0001", name: "Pessoa sintética", role: "Operador", scheduleMode: "TIMED" as const };
   input.employees = [
-    { ...newEmployee(42, "base"), ...person, fixedImportedShiftId: "base", id: "antigo", sector: "Padaria", activeFrom: "2026-01-01", activeUntil: "2026-11-08" },
+    {
+      ...newEmployee(42, "base"),
+      ...person,
+      fixedImportedShiftId: "base",
+      id: "antigo",
+      sector: "Padaria",
+      activeFrom: "2026-01-01",
+      activeUntil: "2026-11-08",
+    },
     { ...newEmployee(42, "tarde"), ...person, fixedImportedShiftId: "tarde", id: "novo", sector: "Caixa", activeFrom: "2026-11-16" },
   ];
   input.assignments = input.employees.flatMap(employee =>
