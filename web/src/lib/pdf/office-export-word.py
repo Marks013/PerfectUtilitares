@@ -267,7 +267,7 @@ def positioned_text(document, lines, page, scale):
         write_words(p, line["words"], scale)
 
 
-def artwork_image(page, annotations=False):
+def artwork_image(page, annotations=False, images_only=False):
     """Render graphics without native text, for backgrounds and table images."""
     stream = page.pdf.stream
     offset = stream.tell()
@@ -276,7 +276,8 @@ def artwork_image(page, annotations=False):
     try:
         pdf_page = source[page.page_number-1]
         try:
-            for obj in pdf_page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT]):
+            hidden = [pdfium.raw.FPDF_PAGEOBJ_TEXT] + ([pdfium.raw.FPDF_PAGEOBJ_PATH] if images_only else [])
+            for obj in pdf_page.get_objects(filter=hidden):
                 if not pdfium.raw.FPDFPageObj_SetIsActive(obj, False):
                     raise RuntimeError("Cannot separate artwork from text")
             bitmap = pdf_page.render(scale=2, draw_annots=annotations)
@@ -323,9 +324,9 @@ def positioned_picture(document, image, box, page, scale, image_format="PNG"):
     inline.getparent().replace(inline, anchor)
 
 
-def artwork_background(document, page, scale):
+def artwork_background(document, page, scale, **options):
     """Render artwork alone, retaining native PDF text as editable Word frames."""
-    with artwork_image(page) as image:
+    with artwork_image(page, **options) as image:
         positioned_picture(document, image, page.bbox, page, scale)
 
 
@@ -555,7 +556,7 @@ def page_as_image(document, page, scale):
     image_page_note(document, page, scale)
 
 
-def export_word(pdf, output_path, image_pages=frozenset()):
+def export_word(pdf, output_path, image_pages=frozenset(), backdrop_pages=frozenset()):
     document = Document()
     document.core_properties.author = "PerfectUtilitares"
     document.core_properties.title = "Documento convertido"
@@ -582,7 +583,9 @@ def export_word(pdf, output_path, image_pages=frozenset()):
                 page.close()
             original.close()
             continue
-        scanned = any(is_scanned_background(page, image) for image in page.images)
+        # A letterhead or slide picture stays whole behind the text; only a scan is taken apart.
+        backdrop = index + 1 in backdrop_pages
+        scanned = not backdrop and any(is_scanned_background(page, image) for image in page.images)
         tables = find_tables(page, scanned)
         boxes = graphics(page, tables)
         cell_images = [box for box in boxes if any(
@@ -595,12 +598,12 @@ def export_word(pdf, output_path, image_pages=frozenset()):
         overlay = bool(boxes) and not tables and not artwork and not scanned and any(
             inside(char, box) for char in page.chars for box in boxes
         )
-        if artwork or overlay or scanned and not tables:
+        if artwork or overlay or (scanned or backdrop) and not tables:
             section.left_margin = section.right_margin = Pt(0)
             section.top_margin = section.bottom_margin = Pt(0)
             lines = text_lines(page, [])
-            if artwork:
-                artwork_background(document, page, scale)
+            if artwork or backdrop:
+                artwork_background(document, page, scale, annotations=backdrop)
             elif overlay:
                 with artwork_image(page) as image:
                     position_picture_regions(document, image, page, boxes, scale)
@@ -611,6 +614,9 @@ def export_word(pdf, output_path, image_pages=frozenset()):
                 page.close()
             original.close()
             continue
+        if backdrop:
+            # Table rules are rebuilt by Word; only the pictures go behind them.
+            artwork_background(document, page, scale, annotations=True, images_only=True)
         lines = text_lines(page, [cell for t in tables for cell in t.cells] + boxes)
         events = lines + [{"kind": "table", "table": t, "x0": t.bbox[0], "top": t.bbox[1], "x1": t.bbox[2], "bottom": t.bbox[3]} for t in tables]
         events += [{"kind": "image", "x0": b[0], "top": b[1], "x1": b[2], "bottom": b[3]} for b in boxes]
