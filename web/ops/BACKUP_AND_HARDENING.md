@@ -21,6 +21,15 @@ configuração do host, o arquivo de ambiente do checkout e os modelos Unimed.
 O diretório dos modelos vem do Compose efetivo. O backup falha se faltar um
 item obrigatório. PDFs temporários ficam fora do snapshot.
 
+A única fonte do script e da unidade de backup é este diretório
+(`perfectutilitares-backup` e `perfectutilitares-backup.service`); o
+repositório ServerOps não mantém cópia. O script espera a trava
+`/run/lock/server-operations.lock` (até `BACKUP_LOCK_WAIT_SECONDS`, padrão
+1800 s) e o banco ficar pronto (12 tentativas de 10 s). A unidade roda com o
+sistema de arquivos somente leitura, exceto a raiz dos backups e `/run/lock`,
+e apenas com `CAP_DAC_OVERRIDE`; um remote do rclone que precise gravar
+configuração exige rever a unidade.
+
 Edite `/etc/perfectutilitares-backup.conf` para mudar retenção. Para uma segunda
 cópia, configure um remote do rclone fora do repositório e preencha apenas
 `BACKUP_RCLONE_REMOTE`. Use um destino externo com acesso restrito e criptografia,
@@ -35,9 +44,10 @@ executa a restauração do dump em um banco temporário. Consulte as unidades
 
 Retenção local: no servidor de produção a política do repositório ServerOps
 (`server-backup-retention.py`, ativa desde 30/10/2026, timer a cada cinco minutos)
-mantém no máximo **dois** snapshots diários concluídos. Ela prevalece sobre
-`BACKUP_DAILY_KEEP_DAYS` e `BACKUP_MAX_AGE_DAYS`, que só descrevem a rotação do
-próprio script de backup. Por isso restam poucos snapshots locais mesmo com 14
+mantém no máximo **dois** snapshots diários concluídos. O script de backup
+chama essa política quando ela está instalada; `BACKUP_DAILY_KEEP_DAYS` e
+`BACKUP_MAX_AGE_DAYS` só valem onde ela não existe (ou com `BACKUP_ROOT`
+diferente do padrão). Por isso restam poucos snapshots locais mesmo com 14
 dias configurados; não é perda por falta de disco. A cópia off-site em GitHub
 Releases tem retenção própria. Para conferir sem alterar nada:
 
