@@ -47,7 +47,7 @@ export type RosterHolidays = {
   hoursEditDisabled?: boolean;
   changeClosedRest?: (command: ClosedHolidayRestCommand) => void;
 };
-export type RosterShifts = {
+type RosterShifts = {
   onSwap?: (employee: EscalaEmployee, effectiveFrom: string) => void;
   swapDisabled?: boolean;
 };
@@ -75,7 +75,4 @@ export type RosterIndexes = {
   dateIndexes: ReadonlyMap<string, number>;
 };
 
-export type TrainingDays = ReadonlyMap<
-  string,
-  { readonly day: NonNullable<EscalaInput["trainingTransfers"]>[number]["days"][number]; readonly branchCode: string }
->;
+type TrainingDays = ReadonlyMap<string, { readonly day: NonNullable<EscalaInput["trainingTransfers"]>[number]["days"][number]; readonly branchCode: string }>;
