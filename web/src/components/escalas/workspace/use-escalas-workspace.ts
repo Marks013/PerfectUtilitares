@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { type DraftSaveQueue, parseSavedWorkspace, sameDraft } from "../plan/draft-persistence";
 import type { SaveState } from "../plan/save-state";
 import { recoveryFor, type RecoverableDraft } from "../plan/draft-recovery";
@@ -12,7 +13,7 @@ import type { GenerationOperation } from "./generation-operation";
 import { EscalaRequestError, generationBlockReason, invalidatesCandidate, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { postWorkspaceCommand } from "./workspace-client";
-import { loadWorkspaceIndex } from "./workspace-index";
+import { useWorkspaceIndex } from "./use-workspace-index";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 import { workspaceImportAction } from "./workspace-import-action";
 import { workspaceTeamActions } from "./workspace-team-actions";
@@ -30,10 +31,7 @@ export function useEscalasWorkspace() {
   const access = useEscalaClientAccess();
   // OperationalAccess remounts the workspace on every change of identity.
   const [{ readRecovery, saveRecovery, clearRecovery }] = useState(() => recoveryFor(access?.recoveryScope));
-  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
-  const [indexFailed, setIndexFailed] = useState(false);
   const [deferredRecovery, setDeferredRecovery] = useState(false);
-  const [canCreate, setCanCreate] = useState(false);
   const [workspace, setWorkspace] = useState<EscalaWorkspace | null>(null);
   const [input, setInput] = useState<EscalaInput | null>(null);
   const [validation, setValidation] = useState<EscalaValidation | null>(null);
@@ -62,7 +60,6 @@ export function useEscalasWorkspace() {
   const [recovery, setRecovery] = useState<RecoverableDraft | null>(null);
   const [sessionLocked, setSessionLocked] = useState(false);
   const accessLocked = useRef(false);
-  const indexVersion = useRef(0);
   const [localBackup, setLocalBackup] = useState(true);
   const [conflict, setConflict] = useState<EscalaWorkspace | null>(null);
   const unresolvedRecovery = useRef(recovery);
@@ -77,29 +74,38 @@ export function useEscalasWorkspace() {
   latestDirty.current = dirty;
   const saver = useRef<DraftSaveQueue | null>(null);
   const sessionRequests = useRef(new AbortController());
+  const { workspaces, canCreate, indexFailed, setWorkspaces, refreshIndex, cancelIndex } = useWorkspaceIndex(failure => {
+    if (!mounted.current || sessionRequests.current.signal.aborted) return;
+    if (failure) {
+      const next = toEscalaProblem(failure, "Listar planejamentos");
+      setProblem(next);
+      setError(next.message);
+    }
+    if (!working.current) setBusy("");
+  });
+  const { mutateAsync: execute } = useMutation({ gcTime: 0, retry: false, mutationFn: (command: () => Promise<void>) => command() });
   if (!saver.current)
-    if (!saver.current)
-      saver.current = createWorkspaceDraftSaver({
-        sessionRequests,
-        mounted,
-        setSaveState,
-        generatedReference,
-        setGenerated,
-        latestWorkspace,
-        latestInput,
-        latestDirty,
-        setWorkspace,
-        setInput,
-        setDirty,
-        setValidation,
-        clearRecovery,
-        setLocalBackup,
-        saveRecovery,
-        setWorkspaces,
-        setOutdated,
-        setError,
-        setProblem,
-      });
+    saver.current = createWorkspaceDraftSaver({
+      sessionRequests,
+      mounted,
+      setSaveState,
+      generatedReference,
+      setGenerated,
+      latestWorkspace,
+      latestInput,
+      latestDirty,
+      setWorkspace,
+      setInput,
+      setDirty,
+      setValidation,
+      clearRecovery,
+      setLocalBackup,
+      saveRecovery,
+      setWorkspaces,
+      setOutdated,
+      setError,
+      setProblem,
+    });
 
   const saveQueue = saver.current;
   useEffect(() => {
@@ -161,42 +167,9 @@ export function useEscalasWorkspace() {
     return latestWorkspace.current;
   }
 
-  const refreshIndex = useCallback(async (signal: AbortSignal) => {
-    const version = ++indexVersion.current;
-    try {
-      const result = await loadWorkspaceIndex(signal);
-      if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
-      setIndexFailed(false);
-      setWorkspaces(result.workspaces);
-      setCanCreate(result.canCreate);
-      return result.workspaces;
-    } catch (cause) {
-      if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
-      if (cause instanceof EscalaRequestError && (cause.status === 401 || cause.status === 403)) {
-        setCanCreate(false);
-        setWorkspaces([]);
-        window.dispatchEvent(new Event("escalas:unlock-required"));
-      } else setIndexFailed(true);
-      throw cause;
-    }
-  }, []);
-
   useEffect(() => {
     mounted.current = true;
     if (sessionRequests.current.signal.aborted) sessionRequests.current = new AbortController();
-    const initial = new AbortController();
-    const loadSignal = AbortSignal.any([initial.signal, sessionRequests.current.signal]);
-    void refreshIndex(loadSignal)
-      .catch(cause => {
-        if (!loadSignal.aborted) {
-          const next = toEscalaProblem(cause, "Listar planejamentos");
-          setProblem(next);
-          setError(next.message);
-        }
-      })
-      .finally(() => {
-        if (!loadSignal.aborted && !working.current) setBusy("");
-      });
     const stopGeneration = () => {
       void generationOperation.current?.cancel().catch(() => undefined);
       controller.current?.abort();
@@ -206,11 +179,10 @@ export function useEscalasWorkspace() {
       if (latestDirty.current && latestWorkspace.current && latestInput.current) saveRecovery(latestWorkspace.current, latestInput.current);
       mounted.current = false;
       sessionRequests.current.abort();
-      initial.abort();
       window.removeEventListener("pagehide", stopGeneration);
       stopGeneration();
     };
-  }, [refreshIndex, saveRecovery]);
+  }, [saveRecovery]);
 
   const acceptWorkspace = useCallback(
     (value: EscalaWorkspace, preserveOutdated = false) => {
@@ -245,50 +217,54 @@ export function useEscalasWorkspace() {
       setGenerated(null);
       setWorkspaces(previous => [next, ...previous.filter(item => item.id !== next.id)]);
     },
-    [saveQueue, readRecovery],
+    [saveQueue, readRecovery, setWorkspaces],
   );
 
-  const run = useCallback(async (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>, canCancel = false) => {
-    if (working.current || sessionRequests.current.signal.aborted) return;
-    working.current = true;
-    const version = ++requestVersion.current;
-    const abort = new AbortController();
-    controller.current = abort;
-    const isCurrent = () => mounted.current && isCurrentResponse(abort.signal, version, requestVersion.current);
-    setBusy(label);
-    setCancellable(canCancel);
-    setCancelLabel("Cancelar análise");
-    setError("");
-    setProblem(null);
-    setNotice("");
-    try {
-      await operation(abort.signal, isCurrent);
-    } catch (cause) {
-      if (isCurrent()) {
-        if (invalidatesCandidate(cause)) {
-          generatedReference.current = null;
-          setGenerated(null);
+  const run = useCallback(
+    async (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>, canCancel = false) => {
+      if (working.current || sessionRequests.current.signal.aborted) return;
+      working.current = true;
+      const version = ++requestVersion.current;
+      const abort = new AbortController();
+      controller.current = abort;
+      const isCurrent = () => mounted.current && isCurrentResponse(abort.signal, version, requestVersion.current);
+      setBusy(label);
+      setCancellable(canCancel);
+      setCancelLabel("Cancelar análise");
+      setError("");
+      setProblem(null);
+      setNotice("");
+      try {
+        // Comando do usuário: uma vez só. O AbortController continua porque cancelar e bloquear precisam interrompê-lo.
+        await execute(() => operation(abort.signal, isCurrent));
+      } catch (cause) {
+        if (isCurrent()) {
+          if (invalidatesCandidate(cause)) {
+            generatedReference.current = null;
+            setGenerated(null);
+          }
+          const next = toEscalaProblem(cause, label);
+          setProblem(next);
+          setError(next.message);
         }
-        const next = toEscalaProblem(cause, label);
-        setProblem(next);
-        setError(next.message);
-      }
-    } finally {
-      if (mounted.current && version === requestVersion.current) {
-        if (generationOperation.current?.cancellationPending) {
-          setBusy("O cancelamento ainda não foi confirmado. Confira sua conexão e use Conferir cancelamento. Sua escala foi preservada.");
-          setCancellable(true);
-          setCancelLabel("Conferir cancelamento");
-        } else {
-          working.current = false;
-          setBusy("");
-          setCancellable(false);
-          generationOperation.current = null;
-          controller.current = null;
+      } finally {
+        if (mounted.current && version === requestVersion.current) {
+          if (generationOperation.current?.cancellationPending) {
+            setBusy("O cancelamento ainda não foi confirmado. Confira sua conexão e use Conferir cancelamento. Sua escala foi preservada.");
+            setCancellable(true);
+            setCancelLabel("Conferir cancelamento");
+          } else {
+            working.current = false;
+            setBusy("");
+            setCancellable(false);
+            generationOperation.current = null;
+            controller.current = null;
+          }
         }
       }
-    }
-  }, []);
+    },
+    [execute],
+  );
 
   const update = useCallback(
     (next: EscalaInput) => {
@@ -475,6 +451,7 @@ export function useEscalasWorkspace() {
       generatedReference.current = null;
       setGenerated(null);
       sessionRequests.current.abort();
+      cancelIndex();
       controller.current?.abort();
       const lockedProblem = toEscalaProblem(new EscalaRequestError("ESCALA_ACCESS_REQUIRED", 401, "O acesso expirou. Entre novamente para continuar."));
       setProblem(lockedProblem);
@@ -489,8 +466,8 @@ export function useEscalasWorkspace() {
       if (latestDirty.current) save();
       else if (latestWorkspace.current) open(latestWorkspace.current.id);
       else
-        void run("Atualizando planejamentos…", async signal => {
-          await refreshIndex(signal);
+        void run("Atualizando planejamentos…", async () => {
+          await refreshIndex();
         });
     };
     window.addEventListener("escalas:unlocked", unlocked);
@@ -521,8 +498,8 @@ export function useEscalasWorkspace() {
     indexFailed,
     retryIndex: () => {
       if (indexFailed)
-        void run("Listar planejamentos", async signal => {
-          await refreshIndex(signal);
+        void run("Listar planejamentos", async () => {
+          await refreshIndex();
         });
     },
     recovery,

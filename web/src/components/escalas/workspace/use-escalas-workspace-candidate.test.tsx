@@ -6,8 +6,11 @@ import type { GeneratedProposal } from "./generated-proposal";
 import { newEmployee, newInput } from "./workspace-model";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { EscalaAccessProvider } from "../access-context";
+import { resetQueryClient } from "../shared/query-test-support";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
+
+vi.mock("@tanstack/react-query", () => import("../shared/query-test-support"));
 
 // Run the real hook, queue, requests and generation helper with stateful hook primitives.
 // This exercises async lifecycles without installing a DOM/browser test dependency.
@@ -190,6 +193,7 @@ function generations() {
 }
 
 beforeEach(async () => {
+  resetQueryClient();
   hooks.slots = [];
   hooks.deps = [];
   hooks.cleanup = [];

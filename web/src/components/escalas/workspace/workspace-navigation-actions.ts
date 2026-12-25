@@ -196,7 +196,7 @@ export function workspaceNavigationActions({
       } catch (cause) {
         if (!(cause instanceof EscalaRequestError) || cause.status !== 409 || cause.code !== "ESCALA_ALREADY_EXISTS") throw cause;
         if (!isCurrent() || !canDisplayEscalaAction(latestAccess.current, "workspace.read", next.branchCode)) throw cause;
-        const plans = await refreshIndex(signal).catch(() => undefined);
+        const plans = await refreshIndex().catch(() => undefined);
         if (!isCurrent()) return;
         const matches = plans?.filter(plan => sameWorkspacePeriod(plan.input, next));
         if (matches?.length !== 1 || !(await openSavedWorkspace(matches[0].id, signal, isCurrent, next))) throw cause;

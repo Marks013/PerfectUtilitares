@@ -28,7 +28,7 @@ export type WorkspaceActionContext = Pick<ReturnType<typeof recoveryFor>, "clear
   sessionLocked: boolean;
   conflict: EscalaWorkspace | null;
   canGenerate: boolean;
-  setWorkspaces: Setter<WorkspaceSummary[]>;
+  setWorkspaces: (next: (previous: WorkspaceSummary[]) => WorkspaceSummary[]) => void;
   setWorkspace: Setter<EscalaWorkspace | null>;
   setInput: Setter<EscalaInput | null>;
   setValidation: Setter<EscalaValidation | null>;
@@ -67,7 +67,7 @@ export type WorkspaceActionContext = Pick<ReturnType<typeof recoveryFor>, "clear
   post: <T>(body: Record<string, unknown>, signal: AbortSignal) => Promise<T>;
   run: (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>, canCancel?: boolean) => Promise<void>;
   flushDraft: () => Promise<EscalaWorkspace | null>;
-  refreshIndex: (signal: AbortSignal) => Promise<WorkspaceSummary[] | undefined>;
+  refreshIndex: () => Promise<WorkspaceSummary[] | undefined>;
   acceptWorkspace: (value: EscalaWorkspace, preserveOutdated?: boolean) => void;
   update: (next: EscalaInput) => void;
 };

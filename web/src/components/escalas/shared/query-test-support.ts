@@ -1,27 +1,44 @@
 import { useEffect, useState } from "react";
+import { vi } from "vitest";
+import type { MutationObserverOptions, QueryObserverOptions } from "@tanstack/react-query";
 
 // The query library keeps its state in its own copy of React, which the interaction harnesses that replace React's primitives
-// cannot reach. This stand-in loads once per key between their manual renders; the browser suite drives the real library.
-type Query = { queryKey: readonly unknown[]; enabled?: boolean; queryFn: (context: { signal: AbortSignal }) => Promise<unknown> };
-type Settled = { key: string; data?: unknown; error?: Error } | null;
+// cannot reach. These stand-ins drive the library's own observers with the harness's primitives, so cache, cancellation and
+// retry behaviour are the real ones; only the React binding differs. The browser suite drives the real binding.
+const library = await vi.importActual<typeof import("@tanstack/react-query")>("@tanstack/react-query");
+// The default scheduler waits for a timer, which the fake clock of these tests would hold back.
+library.notifyManager.setScheduler(queueMicrotask);
 
-export function useQuery({ queryKey, queryFn, enabled = true }: Query) {
-  const key = JSON.stringify(queryKey);
-  const [settled, setSettled] = useState<Settled>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: one load per key, as the library does
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    queryFn({ signal: controller.signal }).then(
-      data => {
-        if (!controller.signal.aborted) setSettled({ key, data });
-      },
-      (error: Error) => {
-        if (!controller.signal.aborted) setSettled({ key, error });
-      },
-    );
-    return () => controller.abort();
-  }, [key, enabled]);
-  const current = settled?.key === key ? settled : null;
-  return { data: current?.data, error: current?.error ?? null, isError: Boolean(current?.error) };
+const newClient = () => new library.QueryClient({ defaultOptions: { queries: { networkMode: "always" }, mutations: { networkMode: "always" } } });
+let client = newClient();
+
+export function resetQueryClient() {
+  client.clear();
+  client = newClient();
+}
+
+export const useQueryClient = () => client;
+
+// Some harnesses keep the initial value as given and take only plain values in setters, so neither uses a function here.
+function useObserver<Observer extends { subscribe: (listener: () => void) => () => void }>(create: () => Observer): Observer {
+  const [box] = useState<{ observer?: Observer; version: number }>({ version: 0 });
+  box.observer ??= create();
+  const observer = box.observer;
+  const [, setVersion] = useState(0);
+  useEffect(() => observer.subscribe(() => setVersion(++box.version)), [observer, box]);
+  return observer;
+}
+
+export function useQuery(options: QueryObserverOptions) {
+  const observer = useObserver(() => new library.QueryObserver(client, options));
+  useEffect(() => observer.setOptions(options), [observer, options]);
+  return observer.getOptimisticResult(client.defaultQueryOptions(options));
+}
+
+export function useMutation(options: MutationObserverOptions<unknown, Error, unknown>) {
+  const observer = useObserver(() => new library.MutationObserver(client, options));
+  useEffect(() => observer.setOptions(options), [observer, options]);
+  const result = observer.getCurrentResult();
+  const mutate = (...call: Parameters<typeof result.mutate>) => void result.mutate(...call).catch(() => undefined);
+  return { ...result, mutate, mutateAsync: result.mutate };
 }
