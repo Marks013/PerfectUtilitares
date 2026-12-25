@@ -3,7 +3,7 @@
 import { CheckCircle2, Clock3, Loader2, RotateCcw } from "lucide-react";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { ResultCard } from "./jornada-result-card";
-import type { useJornadaValidationFormController } from "./jornada-validation-form";
+import type { useJornadaValidationFormController } from "./use-jornada-validation-form";
 import {
   getCombinedMonthlyHours,
   getCombinedWeeklyHours,

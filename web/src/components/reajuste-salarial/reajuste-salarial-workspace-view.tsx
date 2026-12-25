@@ -4,7 +4,7 @@ import type { KeyboardEvent } from "react";
 
 import { CheckCircle2, Download, FileSpreadsheet, Loader2, Percent, RotateCcw, ShieldCheck, Trash2, TrendingUp, UploadCloud } from "lucide-react";
 import { bytesLabel, competencyFromFileName, fileKey, normalizePercentageInput } from "./reajuste-salarial-workspace-model";
-import type { useSalaryAdvanceWorkspaceController } from "./reajuste-salarial-workspace";
+import type { useSalaryAdvanceWorkspaceController } from "./use-salary-advance-workspace";
 import { ReajusteSalarialAccessLogoutButton } from "./reajuste-salarial-access-logout-button";
 import type { useSalaryRevisionWorkspaceController } from "./salary-revision-workspace";
 import { SalaryRevisionWorkspaceView } from "./salary-revision-workspace-view";

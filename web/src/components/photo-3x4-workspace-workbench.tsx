@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Loader2, ScanFace, Upload } from "lucide-react";
-import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
+import type { usePhoto3x4WorkspaceController } from "./use-photo-3x4-workspace";
 import type { EditorState, WorkProgress } from "./photo-3x4-workspace-model";
 import buttonsStyles from "./photo-3x4/buttons.module.css";
 import studioStyles from "./photo-3x4/studio.module.css";

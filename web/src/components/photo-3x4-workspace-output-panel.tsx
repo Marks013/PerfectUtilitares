@@ -3,7 +3,7 @@
 import { Archive, Download, Loader2, RotateCcw, Scissors } from "lucide-react";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 import { maxPhotoBorderWidth, PHOTO_DEFAULTS, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
-import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
+import type { usePhoto3x4WorkspaceController } from "./use-photo-3x4-workspace";
 import { downloadResult, getPhotoFormErrorMessages, PhotoWorkspaceError } from "./photo-3x4-workspace-model";
 import buttonsStyles from "./photo-3x4/buttons.module.css";
 import outputStyles from "./photo-3x4/output-panel.module.css";

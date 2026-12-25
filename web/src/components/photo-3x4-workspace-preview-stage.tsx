@@ -3,7 +3,7 @@
 import { Image as ImageIcon, Loader2 } from "lucide-react";
 import Cropper from "react-easy-crop";
 import { PHOTO_DEFAULTS } from "@/lib/photos/schema";
-import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
+import type { usePhoto3x4WorkspaceController } from "./use-photo-3x4-workspace";
 import { PHOTO_ASPECT } from "./photo-3x4-workspace-model";
 import previewStyles from "./photo-3x4/preview-stage.module.css";
 

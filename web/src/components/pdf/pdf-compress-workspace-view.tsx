@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
-import type { usePdfCompressWorkspaceController } from "./pdf-compress-workspace";
+import type { usePdfCompressWorkspaceController } from "./use-pdf-compress-workspace";
 import {
   COLOR_OPTIONS,
   formatBytes,

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { PDF_RESULT_RETENTION_MINUTES } from "@/lib/pdf/constants";
-import type { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspace";
+import type { usePdfOrganizerWorkspaceController } from "./use-pdf-organizer-workspace";
 import { SortablePage } from "./pdf-organizer-workspace-model";
 import { PdfVisualCropEditor } from "./pdf-visual-crop-editor";
 import organizerStyles from "./styles/organizer.module.css";
